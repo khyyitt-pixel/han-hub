@@ -653,6 +653,43 @@ def sb_req(method, path, body=None):
         LASTERR.append("sb " + str(e.code) + ": " + e.read().decode("utf-8", "ignore")[:200])
         raise
 
+def db_exec(fn, label):
+    try:
+        return fn()
+    except Exception as e:
+        LASTERR.append(label + ": " + str(e)[:120])
+        return None
+
+def db_save_msg(user_id, role, txt):
+    if not user_id or not SB_URL or not txt:
+        return
+    db_exec(lambda: sb_req("POST", "messages", {"user_id": user_id[:80], "role": role, "txt": txt[:3900], "ts": int(time.time())}), "savemsg")
+
+def db_save_mem(user_id, facts):
+    if not user_id or not SB_URL:
+        return
+    for f in (facts or [])[:3]:
+        db_exec(lambda: sb_req("POST", "memories", {"user_id": user_id[:80], "fact": f[:300], "ts": int(time.time())}), "savemem")
+
+def db_load_mem(user_id):
+    if not user_id or not SB_URL:
+        return "", []
+    rows = db_exec(lambda: sb_req("GET", "memories?user_id=eq." + urllib.parse.quote(user_id) + "&order=ts.desc&limit=30&select=fact"), "loadmem") or []
+    facts = [r.get("fact", "") for r in reversed(rows) if r.get("fact")]
+    srow = db_exec(lambda: sb_req("GET", "memsum?user_id=eq." + urllib.parse.quote(user_id) + "&select=summary"), "loadsum") or []
+    return (srow[0].get("summary", "") if srow else ""), facts
+
+def merge_mem(client_facts, user_id):
+    facts = [x[:200] for x in (client_facts or [])[:30]]
+    summary, dbfacts = db_load_mem(user_id)
+    seen, merged = set(), []
+    for f in ([summary] if summary else []) + dbfacts + facts:
+        k = (f or "").strip()[:80]
+        if k and k not in seen:
+            seen.add(k)
+            merged.append(f)
+    return merged[:35]
+
 def send_push(sub, title, body, url="/"):
     if not VAPID_PRIV:
         return False
@@ -717,7 +754,39 @@ def tick(secret: str = ""):
             sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"done": True})
     except Exception as e:
         LASTERR.append("tick: " + str(e)[:150])
-    return {"ok": True, "sent": sent}
+    jobs_done = 0
+    rows = db_exec(lambda: sb_req("GET", "jobs?status=eq.pending&created=lt." + str(int(time.time()) - 90) + "&attempts=lt.3&order=id.asc&limit=2&select=id,user_id,payload,attempts"), "tickjobs") or []
+    for j in rows:
+        db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(j["id"]), {"attempts": (j.get("attempts") or 0) + 1}), "jobatt")
+        try:
+            out = sweep_generate(j.get("payload") or {}, j.get("user_id", ""))
+            db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(j["id"]), {"status": "done"}), "jobdone")
+            jobs_done += 1
+        except Exception as e:
+            LASTERR.append("jobrun: " + str(e)[:150])
+            if (j.get("attempts") or 0) + 1 >= 3:
+                db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(j["id"]), {"status": "failed"}), "jobfail")
+    try:
+        from collections import Counter
+        allm = sb_req("GET", "memories?select=user_id&limit=500") or []
+        cnt = Counter(r["user_id"] for r in allm)
+        for uid, c in cnt.items():
+            if c > 60:
+                old = sb_req("GET", "memories?user_id=eq." + urllib.parse.quote(uid) + "&order=ts.asc&limit=40&select=id,fact") or []
+                if len(old) >= 40:
+                    srow = sb_req("GET", "memsum?user_id=eq." + urllib.parse.quote(uid) + "&select=summary") or []
+                    base = (srow[0].get("summary", "") if srow else "")
+                    pr = "لخص المعلومات دي عن المستخدم في فقرة واحدة قصيرة بالعربي (أهم الحقائق والتفضيلات والمشاريع، من غير حشو): " + (base + " | " if base else "") + " | ".join(x["fact"] for x in old)
+                    rr = client().models.generate_content(model=MODELS[-1], contents=pr)
+                    summ = (rr.text or "").strip()[:1500]
+                    if summ:
+                        sb_req("DELETE", "memsum?user_id=eq." + urllib.parse.quote(uid))
+                        sb_req("POST", "memsum", {"user_id": uid, "summary": summ, "updated": int(time.time())})
+                        ids = ",".join(str(x["id"]) for x in old)
+                        sb_req("DELETE", "memories?id=in.(" + ids + ")")
+    except Exception as e:
+        LASTERR.append("memsum: " + str(e)[:150])
+    return {"ok": True, "sent": sent, "jobs": jobs_done}
 
 def push_reply(user_id, preview):
     if not user_id:
@@ -741,6 +810,9 @@ def post_process(reply, settings, m):
     rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
     out = {"reply": clean, "settings": settings, "remember": rem}
     if m.user_id:
+        db_save_msg(m.user_id, "model", clean)
+        if rem:
+            db_save_mem(m.user_id, rem)
         try:
             push_reply(m.user_id, clean)
         except Exception:
@@ -756,6 +828,66 @@ def post_process(reply, settings, m):
         out["image_prompt"] = img.group(1).strip()
         out["use_last"] = use_last
     return out
+
+def build_grounding_extra(text, persona):
+    extra = ""
+    nt = norm(text)
+    early = None
+    if persona.startswith("lang:"):
+        lg = re.sub(r"[^\w \u0600-\u06FF()-]", "", persona[5:])[:30]
+        extra += (" [وضع معلم لغات: " + lg + "] انت معلم " + lg + " صبور. اشرح بالعربي المصري وعلّم من مستوى A1 وطلع تدريجيا. ابدأ بسؤاله عن مستواه لو لسه معرفتش. "
+                  "كل رد: جملة او اتنين بـ" + lg + " بسيطة على مستواه، وتحتها نطقها بحروف عربي لو اللغة مش بحروف عربي، وتحتها معناها بالمصري. "
+                  "لو بعتلك ريكورد صوتي: قوله سمعت ايه، وصحح النطق حرف حرف بالمصري (اللي غلط، الصح، ازاي تنطقه). لو كتب غلط: الغلط، الصح، وليه. "
+                  "اعمل تمرين صغير واحد او سؤال متابعة في الاخر. من غير ما تألف كلمات: استخدم بس لغة وكلمات انت متأكد منها.")
+    else:
+        extra += PERSONAS.get(persona, "")
+        if persona == "nafsy":
+            g = cached("psy:" + nt[:60], ground_psych, text)
+            if g:
+                extra += " إرشادات مؤكدة من مصادر صحة نفسية (استند ليها واذكر المصدر):" + g
+    if MED_RX.search(nt):
+        g = cached("med:" + nt[:60], ground_medical, text)
+        extra += (" نصوص طبية مؤكدة من مصادر معتمدة (اقتبس منها فقط واذكر المصدر والرابط لكل معلومة):" + g + " ممنوع تماما تخترع جرعة أو معلومة طبية من عندك؛ لو سأل عن جرعة قوله يتبع النشرة أو يسأل دكتور أو صيدلي. لو فيه تنبيه طارئ ابدأ بيه. من الأعراض ممكن تقترح أقرب احتمالات بنسب تقريبية مع التأكيد إنها تقديرات أولية مش تشخيص. اختم دايما بـ: دي معلومات عامة مش تشخيص، واستشير طبيب.") if g else " السؤال طبي وملقتش نص موثوق دلوقتي. قول للمستخدم بصراحة إنك ملقتش مصدر مؤكد المرة دي، ومتكتبش أي معلومة طبية أو جرعة من عندك، وانصحه باستشارة طبيب."
+    elif REL_RX.search(nt):
+        g = cached("rel:" + nt[:60], ground_religion, text)
+        if g:
+            extra += " نص ديني مؤكد (اقتبس منه فقط حرفيا، ممنوع تأليف آية أو حديث):" + g + " اذكر المصدر في ردك. لو السؤال فتوى أو حكم شرعي: انقل حكم المصدر المرفق وانصحه يسأل عالم أو دار الإفتاء."
+        else:
+            early = {"reply": "للأسف ملقتش نص مؤكد لسؤالك الديني من مصادري دلوقتي، ومش هقدر أجاوب من الذاكرة عشان متلقبطش معلومة دينية. جرب تسأل بطريقة تانية أو حدد اسم السورة أو رقم الآية 🙏", "settings": {}, "remember": []}
+    elif POEM_RX.search(text) or POEM_RX.search(nt):
+        g = ground_poem(text)
+        extra += (" نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر):" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
+    if LINK_RX.search(text):
+        g = cached("lnk:" + nt[:60], ground_links, text)
+        extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
+    return extra, early
+
+def sweep_generate(p, user_id):
+    text = (p.get("text") or "")[:4000]
+    turns = []
+    for t in (p.get("history") or [])[-MAX_TURNS * 2:]:
+        role = "model" if t.get("role") == "model" else "user"
+        if turns and turns[-1]["role"] == role:
+            continue
+        turns.append({"role": role, "text": (t.get("text") or "")[:4000]})
+    while turns and turns[0]["role"] != "user":
+        turns.pop(0)
+    turns.append({"role": "user", "text": text})
+    settings = rules(text)
+    g_extra, early = build_grounding_extra(text, p.get("persona", ""))
+    if early is not None:
+        return {"reply": early["reply"], "settings": settings, "remember": []}
+    merged = merge_mem(p.get("memory"), user_id)
+    mem = (" معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged) + ". ") if merged else ""
+    reply = call_model(turns, [], bool(p.get("voice")), g_extra, mem)
+    return post_process(reply, settings, Msg(user_id=user_id, text=text, voice=bool(p.get("voice"))))
+
+@app.get("/sync")
+def sync(user_id: str = "", after: int = 0, limit: int = 100):
+    if not user_id or not SB_URL:
+        return {"messages": [], "now": int(time.time())}
+    rows = db_exec(lambda: sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(user_id) + "&id=gt." + str(after) + "&order=id.asc&limit=" + str(min(max(limit, 1), 200)) + "&select=id,role,txt,ts"), "sync") or []
+    return {"messages": rows, "now": int(time.time())}
 
 @app.post("/chat")
 def chat(m: Msg, request: Request):
@@ -790,49 +922,37 @@ def chat(m: Msg, request: Request):
         turns.pop()
     if m.reply_to.strip():
         text = "[المستخدم بيرد على الرسالة دي من المحادثة: «" + m.reply_to.strip()[:600] + "»] " + text
+    if m.user_id and not atts:
+        db_save_msg(m.user_id, "user", text)
     nq0 = norm(text)
     if SELFHARM_RX.search(nq0):
-        return {"reply": "حشتني، وأنا معاك اسمعك لأي حاجة. اللي بتحس بيه ده صعب فعلا، ومحدش يستاهل يحمله لوحده. لو سمحت اعمل حاجتين دلوقتي: كلم حد قريب منك تثق فيه حالا ومتفضلش لوحدك، ولو الأفكار دي قوية أو في خطر قريب اتصل بالإسعاف فورا على 123. كمان في خط ساخن للصحة النفسية في مصر شغال 24 ساعة: 08008880700، ورقم تاني 0220816831 (المصدر: منظمة الصحة العالمية - المكتب الإقليمي لشرق المتوسط). أنا فاضيلك تحكيلي، بس دي خطوة تستاهل تعملها لنفسك.", "settings": {}, "remember": []}
+        _out = {"reply": "حشتني، وأنا معاك اسمعك لأي حاجة. اللي بتحس بيه ده صعب فعلا، ومحدش يستاهل يحمله لوحده. لو سمحت اعمل حاجتين دلوقتي: كلم حد قريب منك تثق فيه حالا ومتفضلش لوحدك، ولو الأفكار دي قوية أو في خطر قريب اتصل بالإسعاف فورا على 123. كمان في خط ساخن للصحة النفسية في مصر شغال 24 ساعة: 08008880700، ورقم تاني 0220816831 (المصدر: منظمة الصحة العالمية - المكتب الإقليمي لشرق المتوسط). أنا فاضيلك تحكيلي، بس دي خطوة تستاهل تعملها لنفسك.", "settings": {}, "remember": []}
+        db_save_msg(m.user_id, "model", _out["reply"])
+        return _out
     turns.append({"role": "user", "text": text})
     settings = rules(text)
     nq = norm(text)
     if len(nq) < 60 and re.search(r"مين (اللي )?(عملك|طورك|صنعك|برمجك|مطورك|صانعك)|مين المطور|مين مطورك|عرفني بنفسك|اتكلم عن نفسك|انت مين|مين انت|عرف نفسك", nq):
-        return {"reply": "أنا أداة ذكاء اصطناعي، مساعد شخصي بسيط، والمطور بتاعي المهندس أنور زكريا. بقدر أساعدك في كل حاجة عموما، وخصوصا في البرمجة والذكاء الاصطناعي.", "settings": {}, "remember": []}
+        _out = {"reply": "أنا أداة ذكاء اصطناعي، مساعد شخصي بسيط، والمطور بتاعي المهندس أنور زكريا. بقدر أساعدك في كل حاجة عموما، وخصوصا في البرمجة والذكاء الاصطناعي.", "settings": {}, "remember": []}
+        db_save_msg(m.user_id, "model", _out["reply"])
+        return _out
     if settings.get("mode") and len(nq) < 45 and not atts:
-        return {"reply": "تمام، هرد عليك بالكتابة من دلوقتي ✍️" if settings["mode"] == "text" else "تمام، هرد عليك بريكورد من دلوقتي 🎙️ وهفضل كده لحد ما تقولي رد بكتابة.", "settings": settings, "remember": []}
+        _out = {"reply": "تمام، هرد عليك بالكتابة من دلوقتي ✍️" if settings["mode"] == "text" else "تمام، هرد عليك بريكورد من دلوقتي 🎙️ وهفضل كده لحد ما تقولي رد بكتابة.", "settings": settings, "remember": []}
+        db_save_msg(m.user_id, "model", _out["reply"])
+        return _out
+    job_id = None
     try:
         extra = (" المستخدم لسه غير اعدادات الصوت وتم تنفيذها فعلا، اكد بجملة قصيرة." if settings else "")
         mem = ""
-        if m.memory:
-            mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(x[:200] for x in m.memory[:30]) + ". "
-        if m.persona.startswith("lang:"):
-            lg = re.sub(r"[^\w \u0600-\u06FF()-]", "", m.persona[5:])[:30]
-            extra += (" [وضع معلم لغات: " + lg + "] انت معلم " + lg + " صبور. اشرح بالعربي المصري وعلّم من مستوى A1 وطلع تدريجيا. ابدأ بسؤاله عن مستواه لو لسه معرفتش. "
-                      "كل رد: جملة او اتنين بـ" + lg + " بسيطة على مستواه، وتحتها نطقها بحروف عربي لو اللغة مش بحروف عربي، وتحتها معناها بالمصري. "
-                      "لو بعتلك ريكورد صوتي: قوله سمعت ايه، وصحح النطق حرف حرف بالمصري (اللي غلط، الصح، ازاي تنطقه). لو كتب غلط: الغلط، الصح، وليه. "
-                      "اعمل تمرين صغير واحد او سؤال متابعة في الاخر. من غير ما تألف كلمات: استخدم بس لغة وكلمات انت متأكد منها.")
-        else:
-            extra += PERSONAS.get(m.persona, "")
-            if m.persona == "nafsy":
-                g = cached("psy:" + nt[:60], ground_psych, text)
-                if g:
-                    extra += " إرشادات مؤكدة من مصادر صحة نفسية (استند ليها واذكر المصدر):" + g
-        nt = norm(text)
-        if MED_RX.search(nt):
-            g = cached("med:" + nt[:60], ground_medical, text)
-            extra += (" نصوص طبية مؤكدة من مصادر معتمدة (اقتبس منها فقط واذكر المصدر والرابط لكل معلومة):" + g + " ممنوع تماما تخترع جرعة أو معلومة طبية من عندك؛ لو سأل عن جرعة قوله يتبع النشرة أو يسأل دكتور أو صيدلي. لو فيه تنبيه طارئ ابدأ بيه. من الأعراض ممكن تقترح أقرب احتمالات بنسب تقريبية مع التأكيد إنها تقديرات أولية مش تشخيص. اختم دايما بـ: دي معلومات عامة مش تشخيص، واستشير طبيب.") if g else " السؤال طبي وملقتش نص موثوق دلوقتي. قول للمستخدم بصراحة إنك ملقتش مصدر مؤكد المرة دي، ومتكتبش أي معلومة طبية أو جرعة من عندك، وانصحه باستشارة طبيب."
-        elif REL_RX.search(nt):
-            g = cached("rel:" + nt[:60], ground_religion, text)
-            if g:
-                extra += " نص ديني مؤكد (اقتبس منه فقط حرفيا، ممنوع تأليف آية أو حديث):" + g + " اذكر المصدر في ردك. لو السؤال فتوى أو حكم شرعي: انقل حكم المصدر المرفق وانصحه يسأل عالم أو دار الإفتاء."
-            else:
-                return JSONResponse({"reply": "للأسف ملقتش نص مؤكد لسؤالك الديني من مصادري دلوقتي، ومش هقدر أجاوب من الذاكرة عشان متلقبطش معلومة دينية. جرب تسأل بطريقة تانية أو حدد اسم السورة أو رقم الآية 🙏", "settings": settings, "remember": []})
-        elif POEM_RX.search(text) or POEM_RX.search(nt):
-            g = ground_poem(text)
-            extra += (" نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر):" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
-        if LINK_RX.search(text):
-            g = cached("lnk:" + nt[:60], ground_links, text)
-            extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
+        merged_mem = merge_mem(m.memory, m.user_id) if (m.user_id and SB_URL) else [x[:200] for x in (m.memory or [])[:30]]
+        if merged_mem:
+            mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged_mem) + ". "
+        g_extra, early = build_grounding_extra(text, m.persona)
+        if early is not None:
+            early["settings"] = settings
+            db_save_msg(m.user_id, "model", early["reply"])
+            return JSONResponse(early)
+        extra += g_extra
         cid = (request.headers.get("x-client-id", "") or request.client.host or "x")[:60]
         if not USER_KEY.get():
             now = time.time()
@@ -841,6 +961,10 @@ def chat(m: Msg, request: Request):
                 return JSONResponse({"reply": "وصلت للحد الاقصى من الرسايل بمفتاح التطبيق (%d في الساعة). اعمل مفتاحك الخاص من القائمة (استخدم مفتاح Gemini الخاص بيا) وكمّل من غير حدود، او جرب بعد شوية 🙏" % HOURLY_CAP})
             hist_.append(now)
             USAGE[cid] = hist_
+        if m.user_id and SB_URL and not atts:
+            db_exec(lambda: sb_req("POST", "jobs", {"user_id": m.user_id[:80], "payload": {"text": text, "persona": m.persona, "voice": m.voice, "memory": merged_mem, "history": turns[:-1][-MAX_TURNS * 2:]}, "status": "pending", "attempts": 0, "created": int(time.time())}), "job")
+            jr = db_exec(lambda: sb_req("GET", "jobs?user_id=eq." + urllib.parse.quote(m.user_id) + "&status=eq.pending&order=id.desc&limit=1&select=id"), "jobid") or []
+            job_id = jr[0]["id"] if jr else None
         if (m.stream or request.query_params.get("stream")) and not atts:
             def gen():
                 full = ""
@@ -855,7 +979,10 @@ def chat(m: Msg, request: Request):
                     except Exception as e2:
                         LASTERR.append("pool: " + str(e2)[:200])
                         full = ""
-                yield json.dumps({"final": post_process(full, settings, m)}, ensure_ascii=False) + "\n"
+                fout = post_process(full, settings, m)
+                if job_id:
+                    db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
+                yield json.dumps({"final": fout}, ensure_ascii=False) + "\n"
             return StreamingResponse(gen(), media_type="application/x-ndjson")
         try:
             reply = call_model(turns, atts, m.voice, extra, mem)
@@ -875,7 +1002,10 @@ def chat(m: Msg, request: Request):
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
-    return post_process(reply, settings, m)
+    out = post_process(reply, settings, m)
+    if job_id:
+        db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
+    return out
 
 _tc = None
 def tts_client():
@@ -1031,7 +1161,7 @@ def i192():
 def i512():
     return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
-SW = """const C='hanhub-v4';
+SW = """const C='hanhub-v5';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.allSettled(['/','/icon-192.png','/icon-512.png','/manifest.json'].map(u=>c.add(u)))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
