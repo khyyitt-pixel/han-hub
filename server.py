@@ -447,6 +447,8 @@ def dbg(kind: str = "yt", q: str = ""):
         if kind == "fetch":
             u, h = http_get(q, 200000, 8)
             return {"url": u, "len": len(h), "head": strip_html(h)[:700], "raw": h[:300]}
+        if kind == "bing":
+            return {"r": ddg(q, 8), "err": LASTERR[-2:]}
         if kind == "yt":
             return {"yt": yt_search(q)}
         if kind == "poem":
