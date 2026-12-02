@@ -212,7 +212,13 @@ async function startRec(){
 tr.onclick=()=>{if(mr){cancelled=true;mr.stop()}};
 act.onclick=()=>{if(mr){mr.stop();return}if(t.value.trim()||pends.length){doSend();return}startRec()};
 act.addEventListener("pointerdown",e=>{if(t.value.trim()||pends.length)e.preventDefault()});
-function doSend(){const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);send(v,fl,null)}
+function doSend(){const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);
+if(!navigator.onLine){if(fl.length){alert("المرفقات محتاجة نت، ابعت نص بس وهو هيتنفذ لما النت يرجع");return}
+ obAdd({v:v,rp:window.__rp||""});window.__rp="";window.__rpbar&&window.__rpbar();
+ const w=add(v,"u");const mt=w.closest(".m").querySelector(".meta")||w.parentElement;
+ const b=add("⏳ في الانتظار: هيتبعت ويتنفذ أول ما النت يرجع، والرد هيوصلك بإشعار.","a");b.style.opacity=".75";
+ return}
+send(v,fl,null)}
 document.getElementById("f").onsubmit=e=>{e.preventDefault();doSend()};
 function addImage(c,src,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";m.style.padding="4px 4px 3px";
   m.innerHTML='<a target="_blank"><img class="pic"></a>'+meta(c,time||hm(new Date()),c==="u");m.querySelector("img").src=src;m.querySelector("a").href=src;m.querySelector("a").download="hanhub.png";r.appendChild(m);log.appendChild(r);setTimeout(scroll,60);return r}
@@ -376,6 +382,15 @@ let sub=await reg.pushManager.getSubscription();
 if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(j.key)});
 await fetch("/push-sub",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid,sub:sub.toJSON()})});
 }catch(e){}})();
+
+// offline outbox
+async function obAll(){const d=await idb;if(!d)return[];return new Promise(r=>{const x=d.transaction("m").objectStore("m").get("outbox");x.onsuccess=()=>r(x.result||[]);x.onerror=()=>r([])})}
+async function obPut(a){const d=await idb;if(!d)return;return new Promise(r=>{const x=d.transaction("m","readwrite").objectStore("m").put(a,"outbox");x.onsuccess=x.onerror=()=>r()})}
+async function obAdd(o){const a=await obAll();a.push(o);await obPut(a);if("serviceWorker" in navigator){try{const rg=await navigator.serviceWorker.ready;if("sync" in rg)await rg.sync.register("outbox")}catch(e){}}}
+async function obFlush(){if(!navigator.onLine)return;const a=await obAll();if(!a.length)return;await obPut([]);for(const o of a){try{window.__rp=o.rp||"";send(o.v,[],null)}catch(e){const r=await obAll();r.push(o);await obPut(r)}}}
+window.addEventListener("online",()=>obFlush());
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type==="flush")obFlush()});
+setTimeout(()=>{if(navigator.onLine)obFlush()},3000);
 </script>
 </body>
 </html>
