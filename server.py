@@ -52,6 +52,7 @@ def http_get(url, n=400000, t=7):
     with urllib.request.urlopen(req, timeout=t) as r:
         return r.geturl(), r.read(n).decode("utf-8", "ignore")
 
+LASTERR = []
 def grounded_urls(prompt):
     """Ask Gemini with Google Search; return (text, list of real resolved urls)."""
     cfg = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())])
@@ -69,6 +70,7 @@ def grounded_urls(prompt):
             return (r.text or ""), urls
         except Exception as e:
             last = e
+            LASTERR.append(model + ": " + str(e)[:200])
     return "", []
 
 def resolve(u):
@@ -401,7 +403,7 @@ def dbg(kind: str = "yt", q: str = ""):
             return {"yt": yt_search(q)}
         if kind == "poem":
             t, urls = grounded_urls("ابحث عن صفحة القصيدة المطلوبة على موقع aldiwan.net وارجع رابط الصفحة فقط. الطلب: " + q)
-            return {"t": t[:300], "urls": urls[:6], "g": ground_poem(q)[:800]}
+            return {"err": LASTERR[-3:], "t": t[:300], "urls": urls[:6], "g": ground_poem(q)[:800]}
         return {"links": ground_links(q)}
     except Exception:
         return {"err": traceback.format_exc()[-600:]}
