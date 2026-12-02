@@ -582,13 +582,6 @@ def pool_call(turns, voice=False, extra="", mem=""):
             last = "cf:" + str(e)[:120]
     raise RuntimeError(last)
 
-@app.get("/pool")
-def pool_test():
-    try:
-        return {"ok": True, "reply": pool_call([{"role": "user", "text": "قول مرحبا في كلمة واحدة"}])[:80]}
-    except Exception as e:
-        return {"ok": False, "err": str(e)[:300]}
-
 def call_model(turns, att=None, voice=False, extra="", mem=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     if att:
@@ -1329,47 +1322,6 @@ def image(r: ImgReq):
     elif "NOT_FOUND" in last or "404" in last or "not supported" in last.lower():
         msg = "موديل الصور مش متاح على المفتاح المجاني ده."
     return JSONResponse({"message": msg, "error": last[:1200]}, status_code=502)
-
-@app.get("/probe")
-def probe():
-    out = {}
-    for m in ["gemini-3.1-pro-preview", "gemini-2.5-pro", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"]:
-        t0 = time.time()
-        try:
-            r = tts_client().models.generate_content(model=m, contents="اكتب جملة واحدة: ٢+٣ كام؟")
-            out[m] = {"ok": True, "s": round(time.time() - t0, 1), "t": (r.text or "")[:40]}
-        except Exception as e:
-            out[m] = {"ok": False, "s": round(time.time() - t0, 1), "e": str(e)[:110]}
-    return out
-
-@app.get("/models")
-def models():
-    out = []
-    for m in tts_client().models.list():
-        n = m.name or ""
-        if any(k in n for k in ("image", "tts", "imagen", "flash", "pro")):
-            out.append(n)
-    return {"models": out}
-
-@app.get("/dbg")
-def dbg(kind: str = "yt", q: str = ""):
-    import traceback
-    try:
-        if kind == "fetch":
-            u, h = http_get(q, 200000, 8)
-            return {"url": u, "len": len(h), "head": strip_html(h)[:700], "raw": h[:300]}
-        if kind == "bing":
-            return {"r": ddg(q, 8), "err": LASTERR[-2:]}
-        if kind == "last":
-            return {"e": LASTERR[-5:]}
-        if kind == "yt":
-            return {"yt": yt_search(q)}
-        if kind == "poem":
-            g = ground_poem(q)
-            return {"err": LASTERR[-4:], "g": g[:600]}
-        return {"links": ground_links(q)}
-    except Exception:
-        return {"err": traceback.format_exc()[-600:]}
 
 @app.get("/health")
 def health():
