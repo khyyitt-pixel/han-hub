@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0b10">
+<meta name="theme-color" content="#0a0b10"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="HanHub">
 <title>HanHub</title>
 <style>
 :root{--gold:#d8b46a;--gold2:#f3dca2;--gold3:#8a6a2c;--bg:#0a0b10;--panel:#161922;--line:rgba(216,180,106,.22)}
@@ -121,8 +121,12 @@ if(!chats.length){let old=[];try{old=JSON.parse(localStorage.getItem("hist2")||"
 let curId=localStorage.getItem("curChat");const latest=()=>[...chats].sort((a,b)=>b.ts-a.ts)[0].id;if(!chats.find(c=>c.id===curId))curId=latest();localStorage.setItem("curChat",curId);
 const cur=()=>chats.find(c=>c.id===curId);
 chats.forEach(c=>{c.title=(c.title||"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"").trim()||"محادثة"});
+const _la=+localStorage.getItem("lastAct")||0;
+if(_la&&Date.now()-_la>3600000&&cur().msgs.length){const c={id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()};chats.push(c);curId=c.id;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId)}
+localStorage.setItem("lastAct",Date.now());
+setInterval(()=>localStorage.setItem("lastAct",Date.now()),30000);document.addEventListener("visibilitychange",()=>localStorage.setItem("lastAct",Date.now()));
 let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
-function saveChats(){cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
+function saveChats(){localStorage.setItem("lastAct",Date.now());cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
 const cp=(s,n)=>Array.from(s).slice(0,n).join("");
 function hdrs(){const o={"Content-Type":"application/json"};const k=localStorage.getItem("ukey");if(k)o["X-Gemini-Key"]=k;return o}
 const SB_URL="https://jbshqneilsfkgfunheoe.supabase.co",SB_KEY="sb_publishable_NCZdYIS8l3u32HLzYqvf5g_upy7eBi4";
@@ -273,6 +277,12 @@ renderAcc();
 k.onclick=()=>{const v=prompt("الصق مفتاح Gemini الخاص بيك (بيتخزن في متصفحك بس، سيبه فاضي لو عايز تلغيه):","");if(v===null)return;const t=v.trim();if(t)localStorage.setItem("ukey",t);else localStorage.removeItem("ukey");upd()};
 document.getElementById("cl").after(k)})();
 document.querySelector(".brand").onclick=()=>{const c=cur();const n=prompt("اسم المحادثة:",c.title);if(n&&n.trim()){c.title=cp(n.trim(),60);saveChats();renderList()}};
+if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+(function(){const sa=matchMedia("(display-mode: standalone)").matches||navigator.standalone;if(sa)return;let dp=null;
+const b=document.createElement("button");b.className="kb";b.textContent="📲 ثبّت التطبيق على موبايلك";
+b.onclick=async()=>{if(dp){dp.prompt();dp=null;return}
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);alert(ios?"على الايفون: افتح اللينك في Safari، اضغط زر المشاركة (المربع والسهم)، بعدين اختار «إضافة إلى الشاشة الرئيسية».":"على الاندرويد: افتح اللينك في Chrome، اضغط ⋮ فوق على اليمين، بعدين «تثبيت التطبيق» او «إضافة إلى الشاشة الرئيسية».")};
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();dp=e});document.getElementById("cl").after(b)})();
 renderList();
 upd();
 </script>
