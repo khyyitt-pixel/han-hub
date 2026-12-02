@@ -235,6 +235,18 @@ def image(r: ImgReq):
         msg = "موديل الصور مش متاح على المفتاح المجاني ده."
     return JSONResponse({"message": msg, "error": last[:1200]}, status_code=502)
 
+@app.get("/probe")
+def probe():
+    out = {}
+    for m in ["gemini-3.1-pro-preview", "gemini-2.5-pro", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"]:
+        t0 = time.time()
+        try:
+            r = tts_client().models.generate_content(model=m, contents="اكتب جملة واحدة: ٢+٣ كام؟")
+            out[m] = {"ok": True, "s": round(time.time() - t0, 1), "t": (r.text or "")[:40]}
+        except Exception as e:
+            out[m] = {"ok": False, "s": round(time.time() - t0, 1), "e": str(e)[:110]}
+    return out
+
 @app.get("/models")
 def models():
     out = []
