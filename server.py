@@ -187,6 +187,7 @@ def cached(key, fn, arg, ttl=3600):
 
 
 _EN_CACHE = {}
+EN_MAP = {"قلق": "anxiety", "توتر": "stress", "ضغط نفسي": "stress", "أرق": "insomnia", "ارق": "insomnia", "نوم": "sleep", "اكتئاب": "depression", "حزن": "sadness", "خوف": "fear", "فوبيا": "phobia", "ضربات قلب": "palpitations", "وسواس": "OCD", "صدمه": "trauma", "صدمة": "trauma", "وحده": "loneliness", "وحدة": "loneliness", "غضب": "anger management", "ثقه بالنفس": "self esteem", "ثقة بالنفس": "self esteem", "سكر": "diabetes", "السكر": "diabetes", "ضغط دم": "high blood pressure", "ضغطي": "blood pressure", "صداع": "headache", "سخونيه": "fever", "سخونية": "fever", "كحه": "cough", "كحة": "cough", "زكام": "common cold", "انفلونزا": "flu", "معده": "stomach", "معدة": "stomach", "قولون": "irritable bowel syndrome", "ربو": "asthma", "حساسيه": "allergy", "حساسية": "allergy", "سرطان": "cancer", "حمل": "pregnancy", "حامل": "pregnancy", "فيتامين": "vitamin", "انيميا": "anemia", "أنيميا": "anemia", "غده درقيه": "thyroid", "غدة درقية": "thyroid", "كولسترول": "cholesterol", "وزن": "weight loss", "رشاقه": "fitness", "ظهر": "back pain", "مفاصل": "joint pain", "اسنان": "tooth", "أسنان": "tooth", "عين": "eye", "جلديه": "skin", "جلدية": "skin", "شعر": "hair loss", "دوخه": "dizziness", "دوخة": "dizziness", "غثيان": "nausea", "اسهال": "diarrhea", "إسهال": "diarrhea", "امساك": "constipation", "إمساك": "constipation"}
 def en_q(ar):
     """Translate an Arabic query into a short English search query via Gemini (cached)."""
     ar = (ar or "").strip()
@@ -206,6 +207,13 @@ def en_q(ar):
                 break
         except Exception as e:
             LASTERR.append("enq: " + str(e)[:100])
+    if out == ar[:120]:
+        terms = []
+        for k, v in EN_MAP.items():
+            if k in ar:
+                terms.append(v)
+        if terms:
+            out = " ".join(terms[:4])
     _EN_CACHE[ar] = out
     return out
 
