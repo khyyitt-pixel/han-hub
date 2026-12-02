@@ -213,7 +213,7 @@ def image(r: ImgReq):
                     return {"image": base64.b64encode(p.inline_data.data).decode(), "mime": p.inline_data.mime_type, "model": model}
             last = "no image returned"
         except Exception as e:
-            last = str(e)
+            last = model + ": " + str(e)[:160] + " || " + last
             continue
     msg = "معرفتش أعمل الصورة دلوقتي."
     if "429" in last or "RESOURCE_EXHAUSTED" in last:
@@ -221,6 +221,15 @@ def image(r: ImgReq):
     elif "NOT_FOUND" in last or "404" in last or "not supported" in last.lower():
         msg = "موديل الصور مش متاح على المفتاح المجاني ده."
     return JSONResponse({"message": msg, "error": last[:300]}, status_code=502)
+
+@app.get("/models")
+def models():
+    out = []
+    for m in tts_client().models.list():
+        n = m.name or ""
+        if any(k in n for k in ("image", "tts", "imagen", "flash", "pro")):
+            out.append(n)
+    return {"models": out}
 
 @app.get("/health")
 def health():
