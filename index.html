@@ -494,6 +494,49 @@ sb2.onclick=async()=>{
   else add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}catch(e){add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}};
 const nb4=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("تحدياتي"));
 if(nb4)nb4.after(sb2)})();
+// projects board: cards move between todo / doing / done, synced
+(function(){const uid=()=>localStorage.getItem("uid")||"";
+function pel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
+async function papi(p,m,b){try{const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});return await r.json()}catch(e){return{ok:false}}}
+const PBTN="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+const PINP="display:block;width:100%;box-sizing:border-box;margin:4px 0;padding:8px;border-radius:8px;border:1px solid #3a3322;background:#101018;color:#e8dfc8;font-size:13px";
+const pb=pel("button",PBTN,"🗂 مشاريعي");
+const ppan=pel("div","display:none;background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");
+ppan.appendChild(pel("div","font-size:14px;margin-bottom:8px;color:#f2d77c","🗂 بورد مشاريعي — متزامن على كل اجهزتك"));
+const ar2=pel("div","display:flex;gap:6px;margin-bottom:10px");const pt=pel("input",PINP,"");pt.placeholder="اسم مشروع جديد";pt.style.flex="1";pt.style.margin="0";
+const pab=pel("button",PBTN,"➕ اضف");pab.style.margin="0";ar2.appendChild(pt);ar2.appendChild(pab);ppan.appendChild(ar2);
+const colsWrap=pel("div","display:flex;flex-direction:column;gap:12px");ppan.appendChild(colsWrap);
+const COLS=[["todo","📋 لسه"],["doing","🔨 شغال"],["done","✅ خلص"]];
+function card(n){const box=pel("div","background:#101018;border:1px solid #3a3322;border-radius:10px;padding:10px;margin:6px 0");
+ const hd=pel("div","display:flex;justify-content:space-between;align-items:center;margin-bottom:4px");
+ hd.appendChild(pel("div","font-weight:700;color:#f2d77c;font-size:13.5px",n.title));
+ const mv=pel("div","display:flex;gap:4px");
+ const order=["todo","doing","done"];const i=order.indexOf(n.status||"todo");
+ if(i>0){const b1=pel("button",PBTN,"◀");b1.style.padding="2px 7px";b1.style.margin="0";b1.onclick=async()=>{await papi("/notes/update","POST",{user_id:uid(),id:n.id,status:order[i-1]});pload()};mv.appendChild(b1)}
+ if(i<2){const b2=pel("button",PBTN,"▶");b2.style.padding="2px 7px";b2.style.margin="0";b2.onclick=async()=>{await papi("/notes/update","POST",{user_id:uid(),id:n.id,status:order[i+1]});pload()};mv.appendChild(b2)}
+ const del=pel("button",PBTN,"🗑");del.style.padding="2px 7px";del.style.margin="0";del.onclick=async()=>{await papi("/notes/delete","POST",{user_id:uid(),id:n.id});pload()};mv.appendChild(del);
+ hd.appendChild(mv);box.appendChild(hd);
+ const items=n.items||[];
+ items.forEach((it,ix)=>{const row=pel("div","display:flex;gap:6px;align-items:center;margin:3px 0");
+  const chk=pel("input",null,"");chk.type="checkbox";chk.checked=!!it.done;
+  chk.onchange=async()=>{items[ix].done=chk.checked;await papi("/notes/update","POST",{user_id:uid(),id:n.id,items:items})};
+  const lbl=pel("span","font-size:12px;color:"+(it.done?"#9a8f6f;text-decoration:line-through":"#e8dfc8"),it.t);
+  row.appendChild(chk);row.appendChild(lbl);box.appendChild(row)});
+ const sr=pel("div","display:flex;gap:6px;margin-top:6px");const si=pel("input",PINP,"");si.placeholder="اضف خطوة...";si.style.flex="1";si.style.margin="0";
+ const sp=pel("button",PBTN,"➕");sp.style.padding="6px 10px";sp.style.margin="0";
+ sp.onclick=async()=>{if(!si.value.trim())return;items.push({t:si.value.trim(),done:false});await papi("/notes/update","POST",{user_id:uid(),id:n.id,items:items});pload()};
+ sr.appendChild(si);sr.appendChild(sp);box.appendChild(sr);
+ return box}
+async function pload(){colsWrap.innerHTML="";const d=await papi("/notes?user_id="+encodeURIComponent(uid()));
+ const rows=(d.notes||[]).filter(n=>n.kind==="project");
+ COLS.forEach(([st,lbl])=>{const col=pel("div","");col.appendChild(pel("div","font-size:12.5px;color:#b09a55;font-weight:700;margin-bottom:2px",lbl+" ("+rows.filter(n=>(n.status||"todo")===st).length+")"));
+  rows.filter(n=>(n.status||"todo")===st).forEach(n=>col.appendChild(card(n)));colsWrap.appendChild(col)});
+ if(!rows.length)colsWrap.appendChild(pel("div","font-size:12.5px;color:#9a8f6f","مفيش مشاريع لسه. اضف اول مشروع من فوق."))}
+pab.onclick=async()=>{if(!pt.value.trim())return;
+ await papi("/notes","POST",{user_id:uid(),kind:"project",title:pt.value.trim(),body:"",items:[]});pt.value="";pload()};
+pb.onclick=()=>{const vis=ppan.style.display!=="none";ppan.style.display=vis?"none":"block";if(!vis)pload()};
+const nb5=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("شارك المحادثة"));
+if(nb5)nb5.after(pb);pb.after(ppan)})();
 // notes & lists: synced per user across devices
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function nel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
@@ -528,8 +571,8 @@ function noteEl(n){const box=nel("div","background:#101018;border:1px solid #3a3
   ta.onblur=async()=>{if(ta.value!==(n.body||""))await napi("/notes/update","POST",{user_id:uid(),id:n.id,body:ta.value})};box.appendChild(ta)}
  return box}
 async function load(){list.innerHTML="";const d=await napi("/notes?user_id="+encodeURIComponent(uid()));
- (d.notes||[]).forEach(n=>list.appendChild(noteEl(n)));
- if(!(d.notes||[]).length)list.appendChild(nel("div","font-size:12.5px;color:#9a8f6f","مفيش ملاحظات لسه. اضف اول واحدة من فوق."))}
+ const rows=(d.notes||[]).filter(n=>n.kind!=="project");rows.forEach(n=>list.appendChild(noteEl(n)));
+ if(!rows.length)list.appendChild(nel("div","font-size:12.5px;color:#9a8f6f","مفيش ملاحظات لسه. اضف اول واحدة من فوق."))}
 ab.onclick=async()=>{if(!ti.value.trim())return;
  await napi("/notes","POST",{user_id:uid(),kind:kind.value,title:ti.value.trim(),body:"",items:[]});ti.value="";load()};
 nb.onclick=()=>{const vis=pan.style.display!=="none";pan.style.display=vis?"none":"block";if(!vis)load()};
