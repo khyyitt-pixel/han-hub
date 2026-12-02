@@ -116,6 +116,7 @@ function addVoice(c,src,peaks,dur,time){const r=document.createElement("div");r.
   r.appendChild(m);log.appendChild(r);scroll();return m}
 add("أهلاً! أنا HanHub، اسألني أي حاجة 👋","b");
 hist.forEach(h=>add(h.text,h.role==="user"?"u":"b",h.t));
+let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
 let pends=[],lastImg=null,mode=localStorage.getItem("mode")||"text";
 function stat(){document.querySelector(".st").textContent="متصل · "+(vsel==="f"?"صوت نسائي":"صوت رجالي")+" · "+(mode==="voice"?"رد بالصوت":"رد كتابة")}
 function setPend(a){pends=a||[];chip.style.display=pends.length?"block":"none";chip.textContent=pends.length?"📎 "+pends.map(p=>p.name).join("، ")+" (اضغط للإلغاء)":"";upd()}
@@ -166,9 +167,10 @@ async function send(v,fl,voice){
   const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.map(f=>f.name).join("، "));
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   try{
-    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg})});
+    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg,memory:mem})});
     const j=await r.json();w.classList.remove("typing");
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
+    if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
     const busy=(j.reply||"").startsWith("السيرفر مشغول");
     if(j.image_prompt){
       w.textContent=j.reply||"🎨 بجهز الصورة...";w.classList.add("typing");
