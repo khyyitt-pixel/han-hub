@@ -183,6 +183,30 @@ def cached(key, fn, arg, ttl=3600):
     _GC[key] = (now, r)
     return r
 
+
+_EN_CACHE = {}
+def en_q(ar):
+    """Translate an Arabic query into a short English search query via Gemini (cached)."""
+    ar = (ar or "").strip()
+    if not ar:
+        return ""
+    if re.search(r"[A-Za-z]{3}", ar) and not re.search(r"[\u0600-\u06FF]", ar):
+        return ar[:120]
+    if ar in _EN_CACHE:
+        return _EN_CACHE[ar]
+    out = ar[:120]
+    for model in MODELS:
+        try:
+            r = client().models.generate_content(model=model, contents="Translate this Arabic question into a short English web search query. Output ONLY the English query (3-8 words), no quotes, no punctuation at the end: " + ar[:250])
+            t = (r.text or "").strip().strip('"').strip().rstrip(".")
+            if 3 <= len(t) <= 150 and re.search(r"[A-Za-z]{3}", t):
+                out = t
+                break
+        except Exception as e:
+            LASTERR.append("enq: " + str(e)[:100])
+    _EN_CACHE[ar] = out
+    return out
+
 def medlineplus(q):
     out = []
     try:
@@ -219,15 +243,16 @@ def fetch_trusted(site, q, label, k=1):
 
 def ground_medical(text):
     parts = []
+    eq = en_q(text)
     if REDFLAG_RX.search(norm(text)):
         parts.append("[تنبيه طارئ - الزم بداية الرد بيه] الأعراض المذكورة ممكن تكون حالة طارئة: وجه المستخدم فورا للإسعاف (123 في مصر) أو أقرب طوارئ، ومتأخرش.")
     try:
-        for t, u, x in medlineplus(text):
+        for t, u, x in medlineplus(eq):
             parts.append("[MedlinePlus (NIH): " + t + "]\n" + x + "\nالمصدر: " + u)
     except Exception:
         pass
     for site, label in (("who.int", "WHO"), ("nhs.uk", "NHS")):
-        for t, u, x in fetch_trusted(site, text, label, 1):
+        for t, u, x in fetch_trusted(site, eq, label, 1):
             parts.append("[" + t + "]\n" + x + "\nالمصدر: " + u)
     if re.search(r"دواء|دوا|حبوب|اقراص|أقراص|medicine|drug|panadol|بنادول|دولفين|كونجستال|مضاد حيوي", norm(text)) or DOSE_RX.search(norm(text)):
         latin = " ".join(re.findall(r"[A-Za-z]{3,}", text))[:60]
@@ -243,7 +268,7 @@ def ground_medical(text):
                 LASTERR.append("openfda: " + str(e)[:120])
     if re.search(r"دراسة|دراسات|ابحاث|أبحاث|بحث علمي|research|study", norm(text)):
         try:
-            _, h = bot_get("https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=" + urllib.parse.quote(text[:80]) + "&format=json&pageSize=2", 300000, 8)
+            _, h = bot_get("https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=" + urllib.parse.quote(eq[:80]) + "&format=json&pageSize=2", 300000, 8)
             for r in json.loads(h).get("resultList", {}).get("result", [])[:2]:
                 parts.append("[Europe PMC - بحث علمي: " + (r.get("title") or "")[:120] + "]\n" + re.sub(r"<[^>]+>","",r.get("abstractText") or "")[:600] + "\nالمصدر: https://europepmc.org/article/MED/" + (r.get("pmid") or r.get("id", "")))
         except Exception as e:
@@ -266,8 +291,9 @@ def ground_medical(text):
 
 def ground_psych(text):
     parts = []
+    eq = en_q(text)
     for site, label in (("who.int", "WHO"), ("www.nimh.nih.gov", "NIMH"), ("nhs.uk", "NHS"), ("www.mind.org.uk", "Mind")):
-        for t, u, x in fetch_trusted(site, text + " mental health", label, 1):
+        for t, u, x in fetch_trusted(site, eq + " mental health", label, 1):
             parts.append("[" + t + "]\n" + x[:800] + "\nالمصدر: " + u)
         if parts:
             break
