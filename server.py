@@ -52,12 +52,31 @@ def http_get(url, n=400000, t=7):
     with urllib.request.urlopen(req, timeout=t) as r:
         return r.geturl(), r.read(n).decode("utf-8", "ignore")
 
+def ddg(q, k=6):
+    try:
+        _, h = http_get("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(q), 300000, 8)
+        out = []
+        for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', h, re.S):
+            u = m.group(1)
+            mm = re.search(r"uddg=([^&]+)", u)
+            if mm:
+                u = urllib.parse.unquote(mm.group(1))
+            if u.startswith("//"):
+                u = "https:" + u
+            out.append((htmllib.unescape(re.sub(r"<[^>]+>", "", m.group(2))).strip(), u))
+            if len(out) >= k:
+                break
+        return out
+    except Exception as e:
+        LASTERR.append("ddg: " + str(e)[:150])
+        return []
+
 LASTERR = []
 def grounded_urls(prompt):
     """Ask Gemini with Google Search; return (text, list of real resolved urls)."""
     cfg = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())])
     last = None
-    for model in (MODELS[2], MODELS[0]):
+    for model in (MODELS[0], MODELS[3], MODELS[2]):
         try:
             r = client().models.generate_content(model=model, contents=prompt, config=cfg)
             urls = []
@@ -113,8 +132,11 @@ LINK_RX = re.compile(r"لينك|رابط|link|url|يوتيوب|youtube|فيدي�
 def ground_poem(text):
     out = ""
     try:
-        t, urls = grounded_urls("ابحث عن صفحة القصيدة المطلوبة على موقع aldiwan.net (ديوان العرب) وارجع رابط الصفحة فقط. الطلب: " + text[:300])
-        cands = [resolve(u) for _, u in urls][:6] + re.findall(r"https?://(?:www\.)?aldiwan\.net/[^\s)\]]+", t)
+        q = re.sub(r"(اكتبلي|اكتب|هاتلي|عايز|ابعتلي|قصيدة|قصيده|القصيدة|كاملة|بالابيات|الابيات|ابيات)\s*", " ", text)[:100].strip()
+        cands = [u for _, u in ddg("site:aldiwan.net " + q)]
+        if not [u for u in cands if "aldiwan.net" in u]:
+            t, urls = grounded_urls("ابحث عن صفحة القصيدة المطلوبة على موقع aldiwan.net (ديوان العرب) وارجع رابط الصفحة فقط. الطلب: " + text[:300])
+            cands = [resolve(u) for _, u in urls][:6] + re.findall(r"https?://(?:www\.)?aldiwan\.net/[^\s)\]]+", t)
         cands = [u for u in cands if "aldiwan.net" in u]
         for u in cands[:2]:
             try:
@@ -135,9 +157,12 @@ def ground_links(text):
             yt = yt_search(re.sub(r"(ابعتلي|هاتلي|عايز|لينك|رابط|يوتيوب|youtube|فيديو|video|على|علي|ل)\s*", " ", text)[:120].strip() or text[:100])
             for ti, u in yt:
                 out += "\n- " + ti + " : " + u
-        t, urls = grounded_urls("ابحث وارجع مصادر حقيقية للطلب ده: " + text[:300])
-        for ti, u in urls[:4]:
-            out += "\n- " + ti + " : " + resolve(u)
+        res = ddg(text[:150])
+        if not res:
+            t, urls = grounded_urls("ابحث وارجع مصادر حقيقية للطلب ده: " + text[:300])
+            res = [(ti, resolve(u)) for ti, u in urls]
+        for ti, u in res[:4]:
+            out += "\n- " + ti + " : " + u
     except Exception:
         pass
     return out
@@ -403,7 +428,7 @@ def dbg(kind: str = "yt", q: str = ""):
             return {"yt": yt_search(q)}
         if kind == "poem":
             t, urls = grounded_urls("ابحث عن صفحة القصيدة المطلوبة على موقع aldiwan.net وارجع رابط الصفحة فقط. الطلب: " + q)
-            return {"err": LASTERR[-3:], "t": t[:300], "urls": urls[:6], "g": ground_poem(q)[:800]}
+            return {"err": LASTERR[-3:], "ddg": ddg("site:aldiwan.net على قدر اهل العزم")[:3], "t": t[:300], "urls": urls[:6], "g": ground_poem(q)[:800]}
         return {"links": ground_links(q)}
     except Exception:
         return {"err": traceback.format_exc()[-600:]}
@@ -411,6 +436,36 @@ def dbg(kind: str = "yt", q: str = ""):
 @app.get("/health")
 def health():
     return {"ok": True}
+
+ICON192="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"
+ICON512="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"
+
+from fastapi.responses import Response
+@app.get("/manifest.webmanifest")
+def manifest():
+    return JSONResponse({"name": "HanHub", "short_name": "HanHub", "start_url": "/", "scope": "/", "display": "standalone", "orientation": "portrait",
+        "background_color": "#0a0b10", "theme_color": "#0a0b10", "lang": "ar", "dir": "rtl",
+        "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                  {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]},
+        media_type="application/manifest+json")
+
+@app.get("/icon-192.png")
+def i192():
+    return Response(base64.b64decode(ICON192), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+@app.get("/icon-512.png")
+def i512():
+    return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+SW = """const C='hanhub-v1';
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.add('/')).catch(()=>{}))});
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
+e.respondWith(fetch(r).then(x=>{if(r.mode==='navigate'){const y=x.clone();caches.open(C).then(c=>c.put('/',y))}return x}).catch(()=>caches.match(r.mode==='navigate'?'/':r)))});"""
+
+@app.get("/sw.js")
+def sw():
+    return Response(SW, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
 @app.get("/", response_class=HTMLResponse)
 def index():
