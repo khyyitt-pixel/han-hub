@@ -1170,7 +1170,12 @@ def chat(m: Msg, request: Request):
             if not atts:
                 reply = pool_call(turns, m.voice, extra, mem)
                 clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
-                return {"reply": clean, "settings": settings, "remember": []}
+                _o = add_sources({"reply": clean, "settings": settings, "remember": []}, sources)
+                if m.user_id:
+                    db_save_msg(m.user_id, "model", _o["reply"])
+                if job_id:
+                    db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
+                return _o
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
