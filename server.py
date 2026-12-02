@@ -965,6 +965,10 @@ def build_grounding_extra(text, persona):
     extra = ""
     nt = norm(text)
     early = None
+    sources = []
+    def collect(g):
+        for m in re.finditer(r"\[([^\]\n]{3,70})\][^\[]*?المصدر: (https?://[^\s)\]]+)", g or ""):
+            sources.append(m.group(1).split(":")[0].strip()[:40] + " - " + m.group(2))
     if persona.startswith("lang:"):
         lg = re.sub(r"[^\w \u0600-\u06FF()-]", "", persona[5:])[:30]
         extra += (" [وضع معلم لغات: " + lg + "] انت معلم " + lg + " صبور. اشرح بالعربي المصري وعلّم من مستوى A1 وطلع تدريجيا. ابدأ بسؤاله عن مستواه لو لسه معرفتش. "
@@ -975,29 +979,47 @@ def build_grounding_extra(text, persona):
         extra += PERSONAS.get(persona, "")
         if persona == "nafsy":
             g = cached("psy:" + nt[:60], ground_psych, text)
+            collect(g)
             if g:
                 extra += " إرشادات مؤكدة من مصادر صحة نفسية موثوقة (ابني ردك عليها):" + g + " مهم جدا: اختم ردك بسطر واضح فيه اسم المصدر والرابط زي ما هما مكتوبين فوق بالظبط، مثال: المصدر: WHO - الرابط."
     if MED_RX.search(nt):
         g = cached("med:" + nt[:60], ground_medical, text)
+        collect(g)
         extra += (" نصوص طبية مؤكدة من مصادر معتمدة (اقتبس منها فقط واذكر المصدر والرابط لكل معلومة):" + g + " ممنوع تماما تخترع جرعة أو معلومة طبية من عندك؛ لو سأل عن جرعة قوله يتبع النشرة أو يسأل دكتور أو صيدلي. لو فيه تنبيه طارئ ابدأ بيه. من الأعراض ممكن تقترح أقرب احتمالات بنسب تقريبية مع التأكيد إنها تقديرات أولية مش تشخيص. اختم دايما بـ: دي معلومات عامة مش تشخيص، واستشير طبيب.") if g else " السؤال طبي وملقتش نص موثوق دلوقتي. قول للمستخدم بصراحة إنك ملقتش مصدر مؤكد المرة دي، ومتكتبش أي معلومة طبية أو جرعة من عندك، وانصحه باستشارة طبيب."
     elif REL_RX.search(nt):
         g = cached("rel:" + nt[:60], ground_religion, text)
+        collect(g)
         if g:
             extra += " نص ديني مؤكد (اقتبس منه فقط حرفيا، ممنوع تأليف آية أو حديث):" + g + " اذكر المصدر في ردك. لو السؤال فتوى أو حكم شرعي: انقل حكم المصدر المرفق وانصحه يسأل عالم أو دار الإفتاء."
         else:
             early = {"reply": "للأسف ملقتش نص مؤكد لسؤالك الديني من مصادري دلوقتي، ومش هقدر أجاوب من الذاكرة عشان متلقبطش معلومة دينية. جرب تسأل بطريقة تانية أو حدد اسم السورة أو رقم الآية 🙏", "settings": {}, "remember": []}
     elif POEM_RX.search(text) or POEM_RX.search(nt):
         g = ground_poem(text)
+        collect(g)
         extra += (" نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر):" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
     if TRAVEL_RX.search(nt):
         extra += TRAVEL_LINKS
     if KNOW_RX.search(nt) and not (MED_RX.search(nt) or REL_RX.search(nt)):
         g = cached("kn:" + nt[:60], ground_knowledge, text)
+        collect(g)
         extra += (" معلومات معرفية مؤكدة من مصادر (جاوب منها فقط واذكر المصدر والرابط لكل معلومة):" + g) if g else " سؤال معرفي وملقتش مصدر مؤكد دلوقتي، قول للمستخدم بصراحة إنك ملقتش وماتخترعش معلومات."
     if LINK_RX.search(text):
         g = cached("lnk:" + nt[:60], ground_links, text)
+        collect(g)
         extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
-    return extra, early
+    return extra, early, sources
+
+def add_sources(out, sources):
+    try:
+        if sources and "http" not in (out.get("reply") or ""):
+            seen, lst = set(), []
+            for x in sources:
+                if x not in seen:
+                    seen.add(x); lst.append(x)
+            out["reply"] = (out.get("reply") or "") + "\n\n📚 المصادر: " + " | ".join(lst[:5])
+    except Exception:
+        pass
+    return out
 
 def sweep_generate(p, user_id):
     text = (p.get("text") or "")[:4000]
@@ -1011,13 +1033,13 @@ def sweep_generate(p, user_id):
         turns.pop(0)
     turns.append({"role": "user", "text": text})
     settings = rules(text)
-    g_extra, early = build_grounding_extra(text, p.get("persona", ""))
+    g_extra, early, sources = build_grounding_extra(text, p.get("persona", ""))
     if early is not None:
         return {"reply": early["reply"], "settings": settings, "remember": []}
     merged = merge_mem(p.get("memory"), user_id)
     mem = (" معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged) + ". ") if merged else ""
     reply = call_model(turns, [], bool(p.get("voice")), g_extra, mem)
-    return post_process(reply, settings, Msg(user_id=user_id, text=text, voice=bool(p.get("voice"))))
+    return add_sources(post_process(reply, settings, Msg(user_id=user_id, text=text, voice=bool(p.get("voice")))), sources)
 
 @app.get("/sync")
 def sync(user_id: str = "", after: int = 0, limit: int = 100):
@@ -1084,7 +1106,7 @@ def chat(m: Msg, request: Request):
         merged_mem = merge_mem(m.memory, m.user_id) if (m.user_id and SB_URL) else [x[:200] for x in (m.memory or [])[:30]]
         if merged_mem:
             mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged_mem) + ". "
-        g_extra, early = build_grounding_extra(text, m.persona)
+        g_extra, early, sources = build_grounding_extra(text, m.persona)
         if early is not None:
             early["settings"] = settings
             db_save_msg(m.user_id, "model", early["reply"])
@@ -1116,7 +1138,7 @@ def chat(m: Msg, request: Request):
                     except Exception as e2:
                         LASTERR.append("pool: " + str(e2)[:200])
                         full = ""
-                fout = post_process(full, settings, m)
+                fout = add_sources(post_process(full, settings, m), sources)
                 if job_id:
                     db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
                 yield json.dumps({"final": fout}, ensure_ascii=False) + "\n"
@@ -1139,7 +1161,7 @@ def chat(m: Msg, request: Request):
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
-    out = post_process(reply, settings, m)
+    out = add_sources(post_process(reply, settings, m), sources)
     if job_id:
         db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
     return out
