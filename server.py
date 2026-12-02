@@ -1985,7 +1985,7 @@ def notes_list(user_id: str = ""):
     if not user_id:
         return {"notes": []}
     try:
-        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(user_id) + "&select=id,kind,title,body,items,updated_at&order=updated_at.desc&limit=50") or []
+        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(user_id) + "&select=id,kind,title,body,items,status,updated_at&order=updated_at.desc&limit=50") or []
     except Exception as e:
         LASTERR.append("notes_list: " + str(e)[:150])
         rows = []
@@ -1994,7 +1994,7 @@ def notes_list(user_id: str = ""):
 @app.post("/notes")
 def notes_create(b: dict = Body(...)):
     user_id = (b.get("user_id") or "").strip()
-    kind = b.get("kind") if b.get("kind") in ("note", "list") else "note"
+    kind = b.get("kind") if b.get("kind") in ("note", "list", "project") else "note"
     title = (b.get("title") or "").strip()[:120]
     if not user_id or not title:
         return JSONResponse({"ok": False, "error": "missing_fields"}, status_code=400)
@@ -2018,6 +2018,8 @@ def notes_update(b: dict = Body(...)):
         patch["body"] = str(b["body"])[:5000]
     if b.get("items") is not None:
         patch["items"] = b["items"]
+    if b.get("status") is not None and b.get("status") in ("todo", "doing", "done"):
+        patch["status"] = b["status"]
     if patch:
         patch["updated_at"] = "now()"
         db_exec(lambda: sb_req("PATCH", "notes?id=eq." + nid + "&user_id=eq." + urllib.parse.quote(user_id), patch), "notes_up")
