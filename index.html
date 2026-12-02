@@ -72,6 +72,7 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 .acc button{padding:9px 10px;border-radius:10px;border:1px solid var(--gold);background:transparent;color:var(--gold2);font-size:13.5px;cursor:pointer}
 .acc button.pr{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;border:0;font-weight:700}
 .acc .em{direction:ltr;word-break:break-all;color:var(--gold2)}
+.kb{margin:6px 10px;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:#cbbf9e;font-size:13px;cursor:pointer}.brand{cursor:pointer}
 </style>
 </head>
 <body>
@@ -119,8 +120,11 @@ let chats=[];try{chats=JSON.parse(localStorage.getItem("chats2")||"[]")}catch(e)
 if(!chats.length){let old=[];try{old=JSON.parse(localStorage.getItem("hist2")||"[]")}catch(e){}chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:old,ts:Date.now()}]}
 let curId=localStorage.getItem("curChat");if(!chats.find(c=>c.id===curId))curId=chats[0].id;
 const cur=()=>chats.find(c=>c.id===curId);
+chats.forEach(c=>{c.title=(c.title||"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"").trim()||"محادثة"});
 let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
 function saveChats(){cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
+const cp=(s,n)=>Array.from(s).slice(0,n).join("");
+function hdrs(){const o={"Content-Type":"application/json"};const k=localStorage.getItem("ukey");if(k)o["X-Gemini-Key"]=k;return o}
 const SB_URL="https://jbshqneilsfkgfunheoe.supabase.co",SB_KEY="sb_publishable_NCZdYIS8l3u32HLzYqvf5g_upy7eBi4";
 let sb=null,user=null;try{sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){}
 let pt=null;function pushSoon(){if(!sb||!user)return;clearTimeout(pt);pt=setTimeout(pushAll,1200)}
@@ -204,7 +208,7 @@ function addImage(c,src,time){const r=document.createElement("div");r.className=
   m.innerHTML='<a target="_blank"><img class="pic"></a>'+meta(c,time||hm(new Date()),c==="u");m.querySelector("img").src=src;m.querySelector("a").href=src;m.querySelector("a").download="hanhub.png";r.appendChild(m);log.appendChild(r);setTimeout(scroll,60);return r}
 async function speak(w,text){
   w.textContent="🎙️ بسجل رد صوتي...";w.classList.add("typing");
-  try{const tr=await fetch("/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,voice:vsel})});const tj=await tr.json();
+  try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text,voice:vsel})});const tj=await tr.json();
     if(tj.audio){const x=await wavPeaksFromB64(tj.audio);const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));const row=w.closest(".row");const bl=new Blob([bytes],{type:"audio/wav"});const aid="a"+Date.now()+"b";await idbPut(aid,bl);addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);row.remove();return {type:"voice",aid:aid,dur:x.dur,peaks:x.peaks}}
     else{w.classList.remove("typing");w.textContent=text}}catch(e){w.classList.remove("typing");w.textContent=text}return null}
 async function send(v,fl,voice){
@@ -216,7 +220,7 @@ async function send(v,fl,voice){
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   if(imgs.length){const ks=[];for(const f of imgs){const k="a"+Date.now()+"i"+ks.length;await idbPut(k,b64blob(f.data,f.mime));ks.push(k)}uExtra={imgs:ks}}
   try{
-    const ac=new AbortController();const to=setTimeout(()=>ac.abort(),70000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg,memory:mem})});
+    const ac=new AbortController();const to=setTimeout(()=>ac.abort(),70000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body:JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg,memory:mem})});
     clearTimeout(to);const j=await r.json();w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
@@ -224,13 +228,13 @@ async function send(v,fl,voice){
     if(j.image_prompt){
       w.textContent="🎨 بجهز الصورة...";w.classList.add("typing");
       const src=imgs.length?imgs:(lastImg&&j.use_last?[lastImg]:[]);
-      try{const ir=await fetch("/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:j.image_prompt,images:src})});const ij=await ir.json();
+      try{const ir=await fetch("/image",{method:"POST",headers:hdrs(),body:JSON.stringify({prompt:j.image_prompt,images:src})});const ij=await ir.json();
         if(ij.image){const row=w.closest(".row");addImage("b","data:"+ij.mime+";base64,"+ij.image);row.remove();{const k="a"+Date.now()+"g";await idbPut(k,b64blob(ij.image,ij.mime));bExtra={img:k}}lastImg={mime:ij.mime,data:ij.image,name:"hanhub.png"}}
         else{w.classList.remove("typing");j.reply=(ij.message||"معرفتش أعمل الصورة دلوقتي.")+" بس أقدر أوصفلك الصورة بالكلام، أو أكتبلك برومبت جاهز تستخدمه في أي برنامج رسم. تحب؟";w.textContent=j.reply}}catch(e){w.classList.remove("typing");j.reply="معرفتش أعمل الصورة دلوقتي. أقدر أوصفهالك بالكلام أو أكتبلك برومبت جاهز. تحب؟";w.textContent=j.reply}
     }else{
       w.textContent=j.reply;
       if((voice||mode==="voice")&&!busy&&j.reply){const sp=await speak(w,j.reply);if(sp)bExtra=sp}}
-    if(!busy){hist.push(Object.assign({role:"user",text:label,t:time},uExtra),Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));hist=hist.slice(-40);if(cur().title==="محادثة جديدة"){cur().title=(label||"").replace(/^[🎤📎]\s*/,"").slice(0,32)||"محادثة"}saveChats();renderList()}
+    if(!busy){hist.push(Object.assign({role:"user",text:label,t:time},uExtra),Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));hist=hist.slice(-40);if(cur().title==="محادثة جديدة"){cur().title=(label||"").replace(/^[🎤📎]\s*/u,"");cur().title=cp(cur().title,32)||"محادثة"}saveChats();renderList()}
   }catch(err){w.classList.remove("typing");w.textContent="السيرفر أتأخر في الرد، جرب تاني كمان شوية 🙏"}
   scroll()}
 stat();
@@ -240,12 +244,12 @@ function renderList(){cl.innerHTML="";const q=cs.value.trim().toLowerCase();[...
   d.innerHTML='<span></span><button title="تعديل الاسم">✏️</button><button title="حذف">🗑</button>';d.firstChild.textContent=c.title;
   d.onclick=e=>{if(e.target.tagName==="BUTTON")return;saveChats();curId=c.id;hist=c.msgs;localStorage.setItem("curChat",curId);showChat();renderList();dr.classList.remove("on")};
   const [b1,b2]=d.querySelectorAll("button");
-  b1.onclick=()=>{const n=prompt("اسم المحادثة:",c.title);if(n&&n.trim()){c.title=n.trim().slice(0,60);saveChats();renderList()}};
+  b1.onclick=()=>{const n=prompt("اسم المحادثة:",c.title);if(n&&n.trim()){c.title=cp(n.trim(),60);saveChats();renderList()}};
   b2.onclick=()=>{if(!confirm("تمسح المحادثة دي؟"))return;chats=chats.filter(x=>x!==c);if(sb&&user)sb.from("chats").delete().eq("id",c.id).then(()=>{});if(!chats.length)chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()}];if(c.id===curId){curId=chats[0].id;hist=chats[0].msgs;showChat()}saveChats();renderList()};
   cl.appendChild(d)})}
 document.getElementById("mn").onclick=()=>{renderList();dr.classList.add("on")};
 dr.onclick=e=>{if(e.target===dr)dr.classList.remove("on")};
-document.getElementById("nc").onclick=()=>{saveChats();const nm=prompt("اسم المحادثة (اختياري):","");const c={id:"c"+Date.now(),title:(nm&&nm.trim())?nm.trim().slice(0,60):"محادثة جديدة",msgs:[],ts:Date.now()};chats.push(c);curId=c.id;hist=c.msgs;showChat();saveChats();renderList();dr.classList.remove("on")};
+document.getElementById("nc").onclick=()=>{saveChats();const nm=prompt("اسم المحادثة (اختياري):","");const c={id:"c"+Date.now(),title:(nm&&nm.trim())?cp(nm.trim(),60):"محادثة جديدة",msgs:[],ts:Date.now()};chats.push(c);curId=c.id;hist=c.msgs;showChat();saveChats();renderList();dr.classList.remove("on")};
 
 const acc=document.getElementById("acc");
 function renderAcc(){acc.innerHTML="";
@@ -265,6 +269,10 @@ if(sb){sb.auth.onAuthStateChange((ev,s)=>{const was=user;user=s?s.user:null;rend
   if(ev==="SIGNED_OUT"){localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("mem");localStorage.removeItem("hist2");location.reload();return}
   if(user&&(!was||was.id!==user.id))syncDown()});sb.auth.getSession().then(r=>{if(r.data&&r.data.session){user=r.data.session.user;renderAcc();syncDown()}})}
 renderAcc();
+(function(){const k=document.createElement("button");k.className="kb";const upd=()=>{k.textContent=localStorage.getItem("ukey")?"مفتاح Gemini الخاص بيا: مفعّل (اضغط للتغيير)":"استخدم مفتاح Gemini الخاص بيا"};upd();
+k.onclick=()=>{const v=prompt("الصق مفتاح Gemini الخاص بيك (بيتخزن في متصفحك بس، سيبه فاضي لو عايز تلغيه):","");if(v===null)return;const t=v.trim();if(t)localStorage.setItem("ukey",t);else localStorage.removeItem("ukey");upd()};
+document.getElementById("cl").after(k)})();
+document.querySelector(".brand").onclick=()=>{const c=cur();const n=prompt("اسم المحادثة:",c.title);if(n&&n.trim()){c.title=cp(n.trim(),60);saveChats();renderList()}};
 renderList();
 upd();
 </script>
