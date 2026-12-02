@@ -7,4 +7,4 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - run: curl -s -m 60 "https://han-hub-omega.vercel.app/tick?secret=${{ secrets.TICK_SECRET }}"
+      - run: curl -sf -m 60 "https://han-hub-omega.vercel.app/tick?secret=${{ secrets.TICK_SECRET }}"
