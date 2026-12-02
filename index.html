@@ -52,7 +52,7 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 .sd{flex:none;width:46px;height:46px;border:0;border-radius:50%;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;font-size:19px;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center}
 .sd.rec{background:#b3261e;color:#fff;animation:p 1s infinite}
 @keyframes p{50%{opacity:.6}}
-#rt{display:none;flex:1;align-items:center;gap:8px;padding:0 10px;color:#ff8a80;direction:ltr;font-variant-numeric:tabular-nums}
+#rt{display:none;flex:1;font-size:16px;align-items:center;gap:8px;padding:0 10px;color:#ff8a80;direction:ltr;font-variant-numeric:tabular-nums}
 #rt:before{content:"";width:9px;height:9px;border-radius:50%;background:#e53935;animation:p 1s infinite}
 .typing{opacity:.7}
 </style>
@@ -90,14 +90,14 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 <div id="log"></div>
 <div id="chip"></div>
 <form id="f">
-<div class="bx"><button type="button" id="clip" class="ic" title="ارفع ملف أو صورة">📎</button><input id="t" class="t" placeholder="اكتب رسالة" autocomplete="off"><div id="rt">0:00</div></div>
+<div class="bx"><button type="button" id="clip" class="ic" title="ارفع ملف أو صورة">📎</button><input id="t" class="t" placeholder="اكتب رسالة" autocomplete="off"><button type="button" id="tr" class="ic" title="إلغاء" style="display:none;color:#ff8a80">🗑</button><div id="rt">0:00</div></div>
 <button type="button" id="act" class="sd" title="إرسال">🎤</button>
 <input type="file" id="fi" hidden accept="image/*,application/pdf,text/*,.txt,.md,.csv,.json">
 </form>
 <script>
 const HA='<svg class="ha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="currentColor">HA</text></svg>';
 let hist=[];try{hist=JSON.parse(localStorage.getItem("hist")||"[]")}catch(e){hist=[]}
-const log=document.getElementById("log"),t=document.getElementById("t"),act=document.getElementById("act"),rt=document.getElementById("rt"),chip=document.getElementById("chip"),fi=document.getElementById("fi");
+const tr=document.getElementById("tr"),clip=document.getElementById("clip");const log=document.getElementById("log"),t=document.getElementById("t"),act=document.getElementById("act"),rt=document.getElementById("rt"),chip=document.getElementById("chip"),fi=document.getElementById("fi");
 const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 function scroll(){log.scrollTop=log.scrollHeight}
@@ -138,13 +138,14 @@ let mr=null,chunks=[],t0=0,tm=null,cancelled=false;
 async function startRec(){
   try{const st=await navigator.mediaDevices.getUserMedia({audio:true});mr=new MediaRecorder(st);chunks=[];cancelled=false;
     mr.ondataavailable=e=>chunks.push(e.data);
-    mr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());clearInterval(tm);rt.style.display="none";t.style.display="";act.classList.remove("rec");mr=null;upd();if(cancelled)return;
+    mr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());clearInterval(tm);rt.style.display="none";tr.style.display="none";clip.style.display="";t.style.display="";act.classList.remove("rec");mr=null;upd();if(cancelled)return;
       try{const ac=new (window.AudioContext||window.webkitAudioContext)();const buf=await ac.decodeAudioData(await new Blob(chunks).arrayBuffer());
         const w=wav(buf);send("",{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"},{src:URL.createObjectURL(new Blob([w],{type:"audio/wav"})),peaks:peaksOf(buf),dur:buf.duration});}
       catch(e){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}};
-    mr.start();t0=Date.now();t.style.display="none";rt.style.display="flex";rt.textContent="0:00";tm=setInterval(()=>rt.textContent=fmt((Date.now()-t0)/1000),250);
+    mr.start();t0=Date.now();t.style.display="none";clip.style.display="none";tr.style.display="";rt.style.display="flex";rt.textContent="0:00";tm=setInterval(()=>rt.textContent=fmt((Date.now()-t0)/1000),250);
     act.classList.add("rec");act.textContent="➤";act.title="ابعت"}
   catch(e){add("محتاج تسمح للمايك من المتصفح.","b")}}
+tr.onclick=()=>{if(mr){cancelled=true;mr.stop()}};
 act.onclick=()=>{if(mr){mr.stop();return}if(t.value.trim()||pend){document.getElementById("f").requestSubmit();return}startRec()};
 document.getElementById("f").onsubmit=e=>{e.preventDefault();const v=t.value.trim(),fl=pend;if(!v&&!fl)return;t.value="";setPend(null);send(v,fl,null)};
 async function send(v,fl,voice){
