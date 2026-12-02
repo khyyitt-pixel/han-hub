@@ -12,6 +12,9 @@ MODELS = ["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", 
 
 def get_key():
     k = os.environ.get("GEMINI_API_KEY", "").strip()
+    if "=" in k:
+        k = k.split("=")[-1]
+    k = k.strip().strip("'\"").strip()
     if not k and (BASE / "key.txt").exists():
         k = (BASE / "key.txt").read_text().strip()
     return k
