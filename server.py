@@ -224,6 +224,45 @@ class Msg(BaseModel):
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
 
+OR_MODELS = ["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free", "qwen/qwen3-next-80b-a3b-instruct:free"]
+def pool_call(turns, voice=False, extra="", mem=""):
+    sysi = SYSTEM + STYLE + GROUND + mem + (VOICE_NOTE if voice else "") + extra
+    msgs = [{"role": "system", "content": sysi}] + [{"role": ("assistant" if t["role"] == "model" else "user"), "content": t["text"]} for t in turns]
+    last = "no provider"
+    k = os.environ.get("OPENROUTER_API_KEY", "")
+    if k:
+        for mdl in OR_MODELS:
+            try:
+                req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
+                    data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(),
+                    headers={"Authorization": "Bearer " + k, "Content-Type": "application/json", "HTTP-Referer": "https://han-hub-omega.vercel.app", "X-Title": "HanHub"})
+                d = json.loads(urllib.request.urlopen(req, timeout=40).read())
+                t = d["choices"][0]["message"]["content"]
+                if t and t.strip():
+                    return t
+            except Exception as e:
+                last = "or:%s:%s" % (mdl, str(e)[:120])
+    cf_t, cf_a = os.environ.get("CF_API_TOKEN", ""), os.environ.get("CF_ACCOUNT_ID", "")
+    if cf_t and cf_a:
+        try:
+            req = urllib.request.Request("https://api.cloudflare.com/client/v4/accounts/%s/ai/v1/chat/completions" % cf_a,
+                data=json.dumps({"model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "messages": msgs, "max_tokens": 1500}).encode(),
+                headers={"Authorization": "Bearer " + cf_t, "Content-Type": "application/json"})
+            d = json.loads(urllib.request.urlopen(req, timeout=40).read())
+            t = d["choices"][0]["message"]["content"]
+            if t and t.strip():
+                return t
+        except Exception as e:
+            last = "cf:" + str(e)[:120]
+    raise RuntimeError(last)
+
+@app.get("/pool")
+def pool_test():
+    try:
+        return {"ok": True, "reply": pool_call([{"role": "user", "text": "قول مرحبا في كلمة واحدة"}])[:80]}
+    except Exception as e:
+        return {"ok": False, "err": str(e)[:300]}
+
 def call_model(turns, att=None, voice=False, extra="", mem=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     if att:
@@ -345,6 +384,13 @@ def chat(m: Msg, request: Request):
                 raise
     except Exception as e:
         LASTERR.append("chat: " + str(e)[:250])
+        try:
+            if not atts:
+                reply = pool_call(turns, m.voice, extra, mem)
+                clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
+                return {"reply": clean, "settings": settings, "remember": []}
+        except Exception as e2:
+            LASTERR.append("pool: " + str(e2)[:200])
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
     for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
         settings["voice" if k == "SET" else "mode"] = v
