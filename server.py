@@ -25,7 +25,7 @@ TAGS = (" لو المستخدم قالك معلومة عن نفسه تستاهل
         "الصور: لو طلب انشاء او رسم او تعديل او دمج صور (او تغيير خلفية)، رد بس بالشكل [[IMAGE: وصف تفصيلي بالانجليزي للصورة المطلوبة او للتعديل المطلوب على الصور المرفقة]] "
         "مهم: انت مبتقدرش تعمل صور بنفسك هنا، والنظام بيحاول يرسمها بعدك، فمتقولش انك رسمتها ولا هتديها، بس اكتب جملة قصيرة زي (ثواني بجهزها). "
         "ولو التعديل على الصورة اللي اتعملت قبل كده ضيف [[LAST]]. وممكن تكتب جملة قصيرة قبلها. "
-        "التذكير: لو طلب تفكره بحاجة بعد وقت (مثلا كمان ١٠ دقايق او ساعة) ضيف في اخر ردك [[REMIND:عدد الدقايق بالارقام|نص التذكير]] واكد له ان التذكير هيظهر طالما التطبيق مفتوح او متثبت. ")
+        "التذكير: انت تقدر تعمل تذكيرات بتوصله إشعار في معادها. لو طلب تفكره بحاجة: لو قال بعد مدة (كمان ١٠ دقايق، بعد ساعة) اكتب في اخر ردك [[REMIND:عدد الدقايق بالارقام|نص التذكير]]. لو حدد معاد مرة واحدة (الساعة ٨ مساء، بكرة ٩ الصبح، يوم الاتنين ٨) احسب أقرب معاد مستقبلي بتوقيت القاهرة من الوقت الحالي المكتوب في التعليمات واكتب [[REMIND_AT:YYYY-MM-DD HH:MM|نص التذكير]] (صيغة ٢٤ ساعة). لو طلب تذكير متكرر (كل يوم ٩، كل جمعة ٨) اكتب [[REMIND_EVERY:daily HH:MM|النص]] او [[REMIND_EVERY:mon HH:MM|النص]] (أيام الأسبوع: mon tue wed thu fri sat sun). أي صياغة تانية لطلب تذكير أو مهمة مجدولة افهمها ونفذها بنفس الطريقة. اكدله المعاد بالظبط بالعربي (مثال: تمام، هفكرك يوم الاتنين ٨ مساء بـ... / هفكرك بيها كل يوم ٩ الصبح). ممنوع تماما تقول انك ماتقدرش تعمل تذكيرات. ")
 VOICE_NOTE = " الرد ده هيتقال بصوت عالي: خليه قصير (جملتين لتلاتة) بكلام منطوق طبيعي من غير رموز ولا ايموجي ولا قوايم. لو المستخدم طلب في الصوت تغيير طريقة الرد (رد بكتابة / رد بريكورد / بلاش ريكورد) ابدأ ردك فورا بالتاج المناسب [[MODE:text]] او [[MODE:voice]] وبعدها اكد بجملة قصيرة."
 
 def get_key():
@@ -802,11 +802,18 @@ def tick(secret: str = ""):
         return JSONResponse({"ok": False}, status_code=403)
     sent = 0
     try:
-        rows = sb_req("GET", "rems?done=eq.false&at=lte." + str(int(time.time())) + "&select=id,txt,sub&limit=20") or []
+        rows = sb_req("GET", "rems?done=eq.false&at=lte." + str(int(time.time())) + "&select=id,txt,sub,at,recur&limit=20") or []
         for row in rows:
             if row.get("sub") and send_push(row["sub"], "HanHub ⏰", row.get("txt", "")):
                 sent += 1
-            sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"done": True})
+            rec = row.get("recur") or ""
+            if rec in ("daily", "mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+                nxt = int(row.get("at") or time.time()) + (86400 if rec == "daily" else 7 * 86400)
+                while nxt <= int(time.time()):
+                    nxt += 86400 if rec == "daily" else 7 * 86400
+                sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"at": nxt})
+            else:
+                sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"done": True})
     except Exception as e:
         LASTERR.append("tick: " + str(e)[:150])
     jobs_done = 0
@@ -863,6 +870,8 @@ def post_process(reply, settings, m):
     if not clean and not img:
         clean = "معرفتش أرد المرة دي، جرب تاني 🙏"
     rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
+    rma = re.search(r"\[\[REMIND_AT:(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
+    rme = re.search(r"\[\[REMIND_EVERY:(daily|mon|tue|wed|thu|fri|sat|sun) (\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
     out = {"reply": clean, "settings": settings, "remember": rem}
     if m.user_id:
         db_save_msg(m.user_id, "model", clean)
@@ -879,6 +888,47 @@ def post_process(reply, settings, m):
                 remind(Rem(user_id=m.user_id, minutes=int(rm.group(1)), txt=rm.group(2).strip()[:200]))
             except Exception:
                 pass
+    if rma and m.user_id:
+        try:
+            from zoneinfo import ZoneInfo
+            from datetime import datetime
+            dt = datetime.strptime(rma.group(1) + " " + rma.group(2), "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo("Africa/Cairo"))
+            at = int(dt.timestamp())
+            txt = rma.group(3).strip()[:200]
+            if at > int(time.time()) - 120 and txt:
+                subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(m.user_id) + "&select=sub") or []
+                sub = subs[0]["sub"] if subs else None
+                sb_req("POST", "rems", {"user_id": m.user_id[:80], "at": at, "txt": txt, "sub": sub, "done": False})
+                out["remind"] = {"at": at, "text": txt}
+            else:
+                LASTERR.append("remind_at: past or empty " + str(at))
+        except Exception as e:
+            LASTERR.append("remind_at: " + str(e)[:150])
+    if rme and m.user_id:
+        try:
+            from zoneinfo import ZoneInfo
+            from datetime import datetime, timedelta
+            tz = ZoneInfo("Africa/Cairo")
+            now = datetime.now(tz)
+            hh, mm = rme.group(2).split(":")
+            cand = now.replace(hour=int(hh), minute=int(mm), second=0, microsecond=0)
+            recur = rme.group(1)
+            if recur == "daily":
+                if cand <= now:
+                    cand += timedelta(days=1)
+            else:
+                wd = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}[recur]
+                delta = (wd - now.weekday()) % 7
+                cand = cand + timedelta(days=delta)
+                if cand <= now:
+                    cand += timedelta(days=7)
+            txt = rme.group(3).strip()[:200]
+            subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(m.user_id) + "&select=sub") or []
+            sub = subs[0]["sub"] if subs else None
+            sb_req("POST", "rems", {"user_id": m.user_id[:80], "at": int(cand.timestamp()), "txt": txt, "sub": sub, "done": False, "recur": recur})
+            out["remind"] = {"at": int(cand.timestamp()), "text": txt, "every": recur}
+        except Exception as e:
+            LASTERR.append("remind_every: " + str(e)[:150])
     if img:
         out["image_prompt"] = img.group(1).strip()
         out["use_last"] = use_last
@@ -1016,8 +1066,18 @@ def ground_knowledge(text):
         parts += openlib_facts(clean)
     return "\n\n".join(parts)[:3500]
 
+def cairo_now():
+    try:
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+        d = datetime.now(ZoneInfo("Africa/Cairo"))
+        days = ["الاتنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الحد"]
+        return days[d.weekday()] + " " + d.strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return time.strftime("%Y-%m-%d %H:%M", time.gmtime(time.time() + 7200))
+
 def build_grounding_extra(text, persona, skip_know=False):
-    extra = ""
+    extra = " الوقت الحالي بتوقيت القاهرة: " + cairo_now() + ". "
     nt = norm(text)
     early = None
     sources = []
