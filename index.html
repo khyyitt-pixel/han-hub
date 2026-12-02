@@ -158,6 +158,10 @@ document.getElementById("log").addEventListener("click",e=>{const b=e.target.clo
  const done=()=>{b.textContent="تم النسخ ✓";setTimeout(()=>b.textContent="📋",1500)};
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(done).catch(()=>{const ta=document.createElement("textarea");ta.value=v;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done()}catch(x){}ta.remove()})}
  else{const ta=document.createElement("textarea");ta.value=v;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done()}catch(x){}ta.remove()}});
+document.getElementById("log").addEventListener("dblclick",e=>{const m=e.target.closest(".m");if(!m)return;let r=m.querySelector(".rx");
+ if(r){r.remove();return}
+ r=document.createElement("span");r.className="rx";r.textContent="❤️";r.style.cssText="position:absolute;bottom:-10px;inset-inline-start:6px;font-size:14px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))";
+ m.style.position="relative";m.appendChild(r)});
 const idb=new Promise(res=>{try{const q=indexedDB.open("hanhub",1);q.onupgradeneeded=()=>q.result.createObjectStore("m");q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)}catch(e){res(null)}});
 async function idbPut(k,b){const d=await idb;if(!d)return;return new Promise(r=>{const x=d.transaction("m","readwrite").objectStore("m").put(b,k);x.onsuccess=x.onerror=()=>r()})}
 async function idbGet(k){const d=await idb;if(!d)return null;return new Promise(r=>{const x=d.transaction("m").objectStore("m").get(k);x.onsuccess=()=>r(x.result||null);x.onerror=()=>r(null)})}
