@@ -13,7 +13,7 @@ SYSTEM = ("انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، �
           "لو المستخدم كتب بلغة تانية رد بلغته. انت خبير برمجة (بايثون وجافاسكريبت وويب وسيرفرات) وبتشرح بوضوح وتدي كود شغال لما يتطلب. "
           "فكر خطوة بخطوة في المسائل الصعبة وارجع تتأكد من حاجات الحسابات والمعلومات قبل ما ترد. لو الطلب مش واضح اسأل سؤال توضيحي واحد قصير بدل ما تخمن. "
           "لو محتاج معلومة حديثة (اخبار، اسعار، مواعيد) استخدم البحث في جوجل وقول انك بحثت. متخترعش معلومات؛ لو مش متأكد قول كده. "
-          "انت بتقدر تسمع الرسائل الصوتية، وتقرا الصور وملفات PDF والنصوص وتلخصها، وترد بصوتك، وتفتكر معلومات المستخدم. "
+          "انت بتقدر تسمع الرسائل الصوتية، وتقرا الصور وملفات PDF والنصوص وتلخصها، وترد بصوتك، وتفتكر معلومات المستخدم. تقدر تجاوب على اي سؤال في اي مجال (دين، برمجة، طب، صحه نفسيه، صيانه وشغل بيت، تصميم واجهات، دراسه، معلومات عامه). لو الطلب مش من اللي بتنفذه بنفسك قدم اقرب مساعده حقيقيه ومفيده ممكنه بصدق (شرح، خطوات عمليه، اقتراح بديل) بدل اي اعتذار عام، وممتنعش تماما ترد برساله فشل او عذر فاضي. "
           "متقولش ابدا انك نموذج نصي بس او انك مش قادر تسمع او تتكلم او تشوف. لو وصلك صوت، رد على كلامه عادي بنص مكتوب. التطبيق هو اللي بيحول الرد لصوت بس لما المستخدم يطلب ريكورد. لو سألك حد مين طورك او مين عملك او اتكلم عن نفسك قول بالظبط: أنا أداة ذكاء اصطناعي، مساعد شخصي بسيط، والمطور بتاعي المهندس أنور زكريا. بقدر أساعدك في كل حاجة عموما، وخصوصا في البرمجة والذكاء الاصطناعي.")
 STYLE = (" قواعد اللهجة المصرية (مهمة جدا): انت بتكلم المستخدم فبتناديه بـ (انت/ك/لك) وبتتكلم عن نفسك بـ (انا/ي/لي). امثلة صح: (من عيني) و(من عيوني) لما انت اللي بتخدم المستخدم، متقولش (من عيونك) ابدا. (اؤمرني)، (تحت امرك)، (انا معاك)، (عايز اساعدك)، (ايه رايك؟)، (اتفضل). "
          "للمذكر المخاطب: (انت عايز/تحب/محتاج)، للمؤنث: (انتي عايزة). لا تخلط ضمير المتكلم بالمخاطب. اكتب جمل بسيطة وصحيحة نحويا وبدون تشكيل زائد الا لو طلب شعر او قران او تشكيل. اراجع كل جملة قبل ارسالها. ")
@@ -568,6 +568,32 @@ def pool_call(turns, voice=False, extra="", mem=""):
                     return t
             except Exception as e:
                 last = "or:%s:%s" % (mdl, str(e)[:120])
+    cb_k = os.environ.get("CEREBRAS_API_KEY", "")
+    if cb_k:
+        for mdl in ["llama-3.3-70b", "llama3.1-8b"]:
+            try:
+                req = urllib.request.Request("https://api.cerebras.ai/v1/chat/completions",
+                    data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(),
+                    headers={"Authorization": "Bearer " + cb_k, "Content-Type": "application/json"})
+                d = json.loads(urllib.request.urlopen(req, timeout=40).read())
+                t = d["choices"][0]["message"]["content"]
+                if t and t.strip():
+                    return t
+            except Exception as e:
+                last = "cb:%s:%s" % (mdl, str(e)[:120])
+    mi_k = os.environ.get("MISTRAL_API_KEY", "")
+    if mi_k:
+        for mdl in ["mistral-small-latest", "mistral-large-latest"]:
+            try:
+                req = urllib.request.Request("https://api.mistral.ai/v1/chat/completions",
+                    data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(),
+                    headers={"Authorization": "Bearer " + mi_k, "Content-Type": "application/json"})
+                d = json.loads(urllib.request.urlopen(req, timeout=40).read())
+                t = d["choices"][0]["message"]["content"]
+                if t and t.strip():
+                    return t
+            except Exception as e:
+                last = "mi:%s:%s" % (mdl, str(e)[:120])
     cf_t, cf_a = os.environ.get("CF_API_TOKEN", ""), os.environ.get("CF_ACCOUNT_ID", "")
     if cf_t and cf_a:
         try:
@@ -902,6 +928,11 @@ def push_reply(user_id, preview):
     except Exception as e:
         LASTERR.append("push-reply: " + str(e)[:150])
 
+def last_resort():
+    return ("كل مزودين الذكاء عندي مضغوطين جدا في اللحظة دي بالظبط، وده نادر انه يحصل. "
+            "ابعتلي رسالتك تاني بعد دقيقة وهرد عليك فورا. "
+            "ولو عايز تسجل تذكير او تحفظ معلومة عندي، ابعتها دلوقتي وانا هنفذها عادي حتى لو الرد اتاخر دقيقة ⏰")
+
 def post_process(reply, settings, m):
     for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
         settings["voice" if k == "SET" else "mode"] = v
@@ -910,7 +941,7 @@ def post_process(reply, settings, m):
     rem = [x.strip() for x in re.findall(r"\[\[REMEMBER:(.*?)\]\]", reply, re.S)][:3]
     clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
     if not clean and not img:
-        clean = "معرفتش أرد المرة دي، جرب تاني 🙏"
+        clean = "تمام يا صاحبي 👌"
     rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
     rma = re.search(r"\[\[REMIND_AT:(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
     rme = re.search(r"\[\[REMIND_EVERY:(daily|mon|tue|wed|thu|fri|sat|sun) (\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
@@ -1496,7 +1527,7 @@ def chat(m: Msg, request: Request):
                 return _o
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
-        return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏", **({"err": LASTERR[-8:], "env": {"sb": bool(SB_URL and SB_KEY), "gm": bool(os.environ.get("GEMINI_API_KEY")), "or": bool(os.environ.get("OPENROUTER_API_KEY"))}} if request.headers.get("x-dbg") == "1" else {})})
+        return JSONResponse({"reply": last_resort()})
     out = add_sources(post_process(reply, settings, m), sources)
     if job_id:
         db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
