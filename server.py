@@ -142,12 +142,20 @@ def ground_poem(text):
         poet = " ".join(w for w in q.split() if w.startswith("لل"))
         words = set(norm(q2).split())
         hits, seen = [], set()
-        for qq in (q2, q):
-            if not qq:
-                continue
-            req = urllib.request.Request("https://www.aldiwan.net/search/results?type=poems&order=relevance&page=1&q=" + urllib.parse.quote(qq), headers=dict(UA, Accept="application/json"))
-            with urllib.request.urlopen(req, timeout=8) as r:
-                for x in json.loads(r.read(400000).decode("utf-8", "ignore")).get("hits", []):
+        ws = q2.split()
+        qs = [x for x in dict.fromkeys([q2, " ".join(ws[1:]), " ".join(ws[:4]), q]) if x]
+        def one(args):
+            qq, pg = args
+            try:
+                req = urllib.request.Request("https://www.aldiwan.net/search/results?type=poems&order=relevance&page=%d&q=" % pg + urllib.parse.quote(qq), headers=dict(UA, Accept="application/json"))
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    return json.loads(r.read(400000).decode("utf-8", "ignore")).get("hits", [])
+            except Exception:
+                return []
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(6) as ex:
+            for res in ex.map(one, [(x, p) for x in qs for p in (1, 2)]):
+                for x in res:
                     if x["url"] not in seen:
                         seen.add(x["url"])
                         hits.append(x)
