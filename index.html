@@ -26,11 +26,11 @@ background:linear-gradient(90deg,var(--gold3),var(--gold2),var(--gold3));-webkit
 .u{align-self:flex-start;background:linear-gradient(135deg,#f0d28a,#b88f3e);color:#1a1405;border-end-start-radius:4px;font-weight:500}
 .b{align-self:flex-end;background:var(--panel);border:1px solid var(--line);border-end-end-radius:4px}
 form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(18,20,28,.96);border-top:1px solid var(--line)}
-input{flex:1;min-width:0;padding:13px 16px;border-radius:14px;border:1px solid var(--line);background:#0d0f15;color:#eee;font-size:16px;outline:none}
+input:not([type=file]){flex:1;min-width:0;padding:13px 16px;border-radius:14px;border:1px solid var(--line);background:#0d0f15;color:#eee;font-size:16px;outline:none}
 input:focus{border-color:var(--gold)}
 button{padding:0 20px;border:0;border-radius:14px;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;font-size:16px;font-weight:700;cursor:pointer}
 button:active{transform:scale(.97)}
-</style>
+.ic{padding:0 12px;background:#0d0f15;border:1px solid var(--line);font-size:18px}.ic.rec{background:#7a1f1f;animation:p 1s infinite}@keyframes p{50%{opacity:.5}}</style>
 </head>
 <body>
 <header>
@@ -61,11 +61,11 @@ button:active{transform:scale(.97)}
 <path d="M100 40l3 4-3 4-3-4z" fill="url(#g)"/>
 </svg>
 <div class="brand">HANHUB</div>
-<div class="sub">HANEEN &nbsp;·&nbsp; ANWAR</div>
 <div class="rule"><i></i><b></b><i></i></div>
 </header>
 <div id="log"></div>
-<form id="f"><input id="t" placeholder="اكتب رسالتك..." autocomplete="off"><button>إرسال</button></form>
+<div id="chip" style="display:none;padding:6px 14px;font-size:13px;color:var(--gold2)"></div>
+<form id="f"><button type="button" id="mic" class="ic" title="رسالة صوتية">🎤</button><button type="button" id="clip" class="ic" title="ارفع ملف أو صورة">📎</button><input id="t" placeholder="اكتب رسالتك..." autocomplete="off"><button>إرسال</button><input type="file" id="fi" hidden accept="image/*,application/pdf,text/*,.txt,.md,.csv,.json"></form>
 <script>
 let hist = [];
 try { hist = JSON.parse(localStorage.getItem("hist") || "[]"); } catch (e) { hist = []; }
@@ -73,11 +73,36 @@ const log=document.getElementById("log"),t=document.getElementById("t");
 function add(txt,c){const d=document.createElement("div");d.className="m "+c;d.textContent=txt;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
 add("أهلاً! أنا HanHub، اسألني أي حاجة 👋","b");
 hist.forEach(h=>add(h.text,h.role==="user"?"u":"b"));
+
+let pend=null;const chip=document.getElementById("chip"),fi=document.getElementById("fi"),mic=document.getElementById("mic");
+function setPend(p){pend=p;chip.style.display=p?"block":"none";chip.textContent=p?"📎 "+p.name+" (اضغط للإلغاء)":"";}
+chip.onclick=()=>setPend(null);
+const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)};
+document.getElementById("clip").onclick=()=>fi.click();
+fi.onchange=async()=>{const f=fi.files[0];fi.value="";if(!f)return;
+  if(f.type.startsWith("image/")){const u=URL.createObjectURL(f);const im=new Image();await new Promise(r=>{im.onload=r;im.src=u});
+    const k=Math.min(1,1600/Math.max(im.width,im.height));const c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+    setPend({mime:"image/jpeg",data:c.toDataURL("image/jpeg",.85).split(",")[1],name:f.name});return}
+  if(f.size>2900000){add("الملف كبير، الحد 3 ميجا.","b");return}
+  setPend({mime:f.type||"text/plain",data:b64(await f.arrayBuffer()),name:f.name});};
+function wav(ab){const d=ab.getChannelData(0),n=d.length,v=new DataView(new ArrayBuffer(44+n*2));const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,"RIFF");v.setUint32(4,36+n*2,true);w(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,ab.sampleRate,true);v.setUint32(28,ab.sampleRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++){const s=Math.max(-1,Math.min(1,d[i]));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true)}return v.buffer}
+let mr=null,chunks=[];
+mic.onclick=async()=>{
+  if(mr){mr.stop();return}
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:true});mr=new MediaRecorder(st);chunks=[];
+    mr.ondataavailable=e=>chunks.push(e.data);
+    mr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());mic.classList.remove("rec");mr=null;
+      try{const ac=new (window.AudioContext||window.webkitAudioContext)();const buf=await ac.decodeAudioData(await new Blob(chunks).arrayBuffer());
+        setPend({mime:"audio/wav",data:b64(wav(buf)),name:"رسالة صوتية"});document.getElementById("f").requestSubmit();}
+      catch(e){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}};
+    mr.start();mic.classList.add("rec");}catch(e){add("محتاج تسمح للمايك من المتصفح.","b")}};
 document.getElementById("f").onsubmit=async e=>{
-  e.preventDefault();const v=t.value.trim();if(!v)return;t.value="";add(v,"u");
+  e.preventDefault();let v=t.value.trim();const fl=pend;if(!v&&!fl)return;t.value="";setPend(null);add(v||(fl?"📎 "+fl.name:""),"u");if(!v&&fl)v="📎 "+fl.name;
   const w=add("...","b");
   try{
-    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40)})});
+    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:fl&&v.startsWith("📎 ")?"":v,history:hist.slice(-40),file:fl})});
     const j=await r.json();w.textContent=j.reply;
     if(!j.reply.startsWith("السيرفر مشغول")){hist.push({role:"user",text:v},{role:"model",text:j.reply});hist=hist.slice(-40);localStorage.setItem("hist",JSON.stringify(hist));}
   }catch(err){w.textContent="حصل خطأ في الاتصال، جرب تاني."}
