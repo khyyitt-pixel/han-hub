@@ -17,7 +17,7 @@ def get_key():
     return k
 
 client = genai.Client(api_key=get_key())
-SYSTEM = ("انت نوري، مساعد ذكي ودود بتتكلم باللهجة المصرية. ردودك دافية ومختصرة ومفيدة. "
+SYSTEM = ("انت HanHub (هان هاب)، مساعد ذكي ودود بتتكلم باللهجة المصرية. ردودك دافية ومختصرة ومفيدة. "
           "لو المستخدم كتب بلغة تانية رد بلغته. لو مش عارف اسم المستخدم ممكن تسأله بلطف مرة واحدة وتفتكره.")
 MEM_FILE = Path(os.environ.get("MEMORY_FILE", BASE / "memory.json"))
 lock = threading.Lock()
