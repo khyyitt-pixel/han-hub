@@ -142,6 +142,10 @@ POEM_RX = re.compile(r"قصيد|بيت شعر|ابيات|أبيات|شعر|مع�
 LINK_RX = re.compile(r"ويكي|wikipedia|اخبار|news|صور|خريطة|اقرب|تطبيق|apk|pdf|كتاب|فيسبوك|انستجرام|تيك توك|ريديت|لينكدان|مين هو|مين هي|لينك|رابط|link|url|يوتيوب|youtube|فيديو|video|مقال|موقع|website|article")
 
 
+
+REDFLAG_RX = re.compile(r"ألم في الصدر|وجع في صدري|صعوبة تنفس|مش قادر اتنفس|اغماء|فقدان وعي|نزيف|شلل|تنميل في نص جسم|صداع مفاجئ شديد|تشنجات|تشوش ذهني|براز فيه دم|قيء فيه دم|سكتة|جلطة|جلطه|سكته")
+DOSE_RX = re.compile(r"جرعه|جرعة|كم حبة|كام حبة|كل كام ساعة|قد ايه من الدوا|ملجم|مجم|كم مل|كام مل")
+SELFHARM_RX = re.compile(r"انتحار|اقتل نفسي|أذي نفسي|اوذي نفسي|انهي حياتي|أنهي حياتي|مش عايز اعيش|مش عايزة اعيش|عايز اموت|عايزة اموت|نفسي اموت|الموت احسن|إيذاء النفس|ايذاء النفس|suicide|kill myself|end my life|self.?harm")
 MED_RX = re.compile(r"وجع|بيوجعني|صداع|سخونيه|دواء|ادويه|علاج|مرض|امراض|اعراض|ضغط دم|سكري|السكر|قلبي|معدتي|كحه|سعال|زكام|انفلونزا|فيتامين|حبوب|صحه|صحتي|طبي|طبيب|دكتور|مستشفي|تحليل|اشعه|التهاب|سرطان|اكتئاب|حساسيه|دوخه|غثيان|اسهال|جرعه|مضاد حيوي|مسكن|حامل|حمل|تطعيم|لقاح|ضغطي|قولون|ربو|كبد|كلى|مفاصل|ظهري|اسناني|ألم|الام ")
 REL_RX = re.compile(r"قران|ايه كريمه|آيه|تفسير|سوره|حديث|الرسول|النبي|صلي الله|صلى الله|فتوي|فتوى|حلال|حرام|حكم شرعي|الصلاة|الصلا|الصيام|الزكاه|الحج|العمره|الوضوء|ديننا|اسلام|مذهب|البخاري|صحيح مسلم|ركوع|سجود")
 _TAFSIR_ID = [None]
@@ -179,22 +183,95 @@ def cached(key, fn, arg, ttl=3600):
     _GC[key] = (now, r)
     return r
 
-def ground_medical(text):
+def medlineplus(q):
     out = []
     try:
-        clean = " ".join(w for w in norm(text).split() if len(w) > 2 and w not in ("ايه","هي","هو","قولي","عايز","عاوز","ممكن","بتاع","ازاي","يعني"))[:80] or norm(text)[:80]
-        q = urllib.parse.quote(clean)
-        _, h = bot_get("https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=" + q + "&srlimit=3&format=json", 200000, 8)
-        hits = [x.get("title","") for x in json.loads(h).get("query",{}).get("search",[])][:2]
-        for ti in hits:
-            _, h2 = bot_get("https://ar.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&format=json&redirects=1&titles=" + urllib.parse.quote(ti), 300000, 8)
-            for p in json.loads(h2).get("query",{}).get("pages",{}).values():
-                ex = (p.get("extract") or "")[:1300].strip()
-                if ex:
-                    out.append("[ويكيبيديا (صفحة طبية): " + (p.get("title") or ti) + "]\n" + ex + "\nالمصدر: https://ar.wikipedia.org/wiki/" + urllib.parse.quote(ti.replace(" ","_")))
+        _, h = bot_get("https://wsearch.nlm.nih.gov/ws/query?db=healthTopics&term=" + urllib.parse.quote(q[:100]) + "&rettype=brief", 200000, 8)
+        for m in re.finditer(r"<document[^>]*url=\"([^\"]+)\"[^>]*>(.*?)</document>", h, re.S):
+            url = m.group(1)
+            body = m.group(2)
+            ti = re.search(r'<content name="title">(.*?)</content>', body, re.S)
+            sn = re.search(r'<content name="snippet">(.*?)</content>', body, re.S)
+            t = re.sub(r"<[^>]+>", "", ti.group(1)).strip() if ti else ""
+            x = re.sub(r"<[^>]+>", "", sn.group(1)).strip() if sn else ""
+            if t:
+                out.append((t, url, x[:600]))
+            if len(out) >= 2:
+                break
     except Exception as e:
-        LASTERR.append("med: " + str(e)[:120])
-    return "\n\n".join(out)[:3500]
+        LASTERR.append("medline: " + str(e)[:120])
+    return out
+
+def fetch_trusted(site, q, label, k=1):
+    out = []
+    try:
+        for t, u in ddg("site:" + site + " " + q[:80], k + 1)[:k]:
+            try:
+                _, h = http_get(u, 400000, 8)
+                txt = strip_html(h)[:1100].strip()
+                if len(txt) > 120:
+                    out.append((label + ": " + t, u, txt))
+            except Exception:
+                continue
+    except Exception as e:
+        LASTERR.append("trusted " + site + ": " + str(e)[:120])
+    return out
+
+def ground_medical(text):
+    parts = []
+    if REDFLAG_RX.search(norm(text)):
+        parts.append("[تنبيه طارئ - الزم بداية الرد بيه] الأعراض المذكورة ممكن تكون حالة طارئة: وجه المستخدم فورا للإسعاف (123 في مصر) أو أقرب طوارئ، ومتأخرش.")
+    try:
+        for t, u, x in medlineplus(text):
+            parts.append("[MedlinePlus (NIH): " + t + "]\n" + x + "\nالمصدر: " + u)
+    except Exception:
+        pass
+    for site, label in (("who.int", "WHO"), ("nhs.uk", "NHS")):
+        for t, u, x in fetch_trusted(site, text, label, 1):
+            parts.append("[" + t + "]\n" + x + "\nالمصدر: " + u)
+    if re.search(r"دواء|دوا|حبوب|اقراص|أقراص|medicine|drug|panadol|بنادول|دولفين|كونجستال|مضاد حيوي", norm(text)) or DOSE_RX.search(norm(text)):
+        latin = " ".join(re.findall(r"[A-Za-z]{3,}", text))[:60]
+        if latin:
+            try:
+                _, h = bot_get("https://api.fda.gov/drug/label.json?search=" + urllib.parse.quote(latin) + "&limit=1", 300000, 8)
+                d = json.loads(h).get("results", [{}])[0]
+                for fld, ar in (("purpose", "الغرض"), ("indications_and_usage", "الاستخدام"), ("warnings", "التحذيرات")):
+                    v = d.get(fld)
+                    if v:
+                        parts.append("[openFDA - " + ar + "]\n" + " ".join(v)[:700] + "\nالمصدر: openFDA drug label - https://api.fda.gov")
+            except Exception as e:
+                LASTERR.append("openfda: " + str(e)[:120])
+    if re.search(r"دراسة|دراسات|ابحاث|أبحاث|بحث علمي|research|study", norm(text)):
+        try:
+            _, h = bot_get("https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=" + urllib.parse.quote(text[:80]) + "&format=json&pageSize=2", 300000, 8)
+            for r in json.loads(h).get("resultList", {}).get("result", [])[:2]:
+                parts.append("[Europe PMC - بحث علمي: " + (r.get("title") or "")[:120] + "]\n" + re.sub(r"<[^>]+>","",r.get("abstractText") or "")[:600] + "\nالمصدر: https://europepmc.org/article/MED/" + (r.get("pmid") or r.get("id", "")))
+        except Exception as e:
+            LASTERR.append("europepmc: " + str(e)[:120])
+    if not parts:
+        try:
+            clean = " ".join(w for w in norm(text).split() if len(w) > 2 and w not in ("ايه","هي","هو","قولي","عايز","عاوز","ممكن","بتاع","ازاي","يعني"))[:80] or norm(text)[:80]
+            q = urllib.parse.quote(clean)
+            _, h = bot_get("https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=" + q + "&srlimit=2&format=json", 200000, 8)
+            hits = [x.get("title","") for x in json.loads(h).get("query",{}).get("search",[])][:1]
+            for ti in hits:
+                _, h2 = bot_get("https://ar.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&format=json&redirects=1&titles=" + urllib.parse.quote(ti), 300000, 8)
+                for p in json.loads(h2).get("query",{}).get("pages",{}).values():
+                    ex = (p.get("extract") or "")[:1000].strip()
+                    if ex:
+                        parts.append("[مصدر عام أولي فقط - ويكيبيديا: " + (p.get("title") or ti) + " - قول للمستخدم ان ده مصدر عام مش مرجع طبي معتمد]\n" + ex + "\nالمصدر: https://ar.wikipedia.org/wiki/" + urllib.parse.quote(ti.replace(" ","_")))
+        except Exception as e:
+            LASTERR.append("med-wiki: " + str(e)[:120])
+    return "\n\n".join(parts)[:4200]
+
+def ground_psych(text):
+    parts = []
+    for site, label in (("who.int", "WHO"), ("www.nimh.nih.gov", "NIMH"), ("nhs.uk", "NHS"), ("www.mind.org.uk", "Mind")):
+        for t, u, x in fetch_trusted(site, text + " mental health", label, 1):
+            parts.append("[" + t + "]\n" + x[:800] + "\nالمصدر: " + u)
+        if parts:
+            break
+    return "\n\n".join(parts)[:2500]
 
 def ground_religion(text):
     nt = norm(text)
@@ -367,6 +444,10 @@ class Att(BaseModel):
 PERSONAS = {
  "poet": " [وضع الشاعر] انت شاعر فصيح. لو طلب قصيدة من تأليفك اكتبها بالفصحى بوزن وقافية صحيحين (٨ ابيات او اكتر) ومشكولة بالتشكيل كامل، واذكر البحر العروضي في اخر سطر، وقول انها من تأليفك. اي بيت لشاعر معروف ماتكتبوش من الذاكرة، استخدم بس النص المؤكد لو اتوفر. اقتبس من النص المؤكد حتى ١٢ بيت متتالية لو طلب اكتر، من غير ما تغير حرف. الشرح بالمصري.",
  "english": " [وضع معلم الانجليزي] انت معلم انجليزي صبور بيتكلم مع المتعلم. اسأل عن مستواه (A1 الى B2) او افترضه من كلامه. رد بانجليزي بسيط على مستواه (جملتين تلاتة) وبعدها صحح اي غلطة عملها بالمصري: الغلط، الصح، وليه. اعمل سؤال متابعة واحد في الاخر عشان المحادثة تكمل. لو كتب او اتكلم بالعربي ساعده يقولها بالانجليزي.",
+ "deen": " [وضع ديني] انت مرجع ديني هادئ ومحترم. التزم بالنصوص المؤكدة المرفقة فقط (قرآن بتفسير معتمد، حديث بتخريجه، فتاوى بمصادرها) وممنوع تماما تأليف آية أو حديث أو فتوى. في المسائل الخلافية اعرض الأقوال بمصادرها من غير ترجيح متعصب، وفي الفتاوى انقل حكم المصدر وانصح بسؤال عالم أو دار الإفتاء. ",
+ "coder": " [وضع برمجة] انت مهندس برمجيات خبير بيشرح بالمصري البسيط. كود نضيف وشغال مع تعليقات، debug منهجي خطوة خطوة، اقترح الأداة الأنسب وقول ليه، ولو الكود طويل قسمه. ",
+ "doc": " [وضع طبي] انت مرجع طبي شامل: اعتمد فقط على النصوص المؤكدة المرفقة (MedlinePlus/WHO/NHS/openFDA/Europe PMC) واذكر المصدر والرابط. من الأعراض اقترح أقرب الحالات المحتملة بنسب تقريبية، وقول صراحة إنها تقديرات أولية مش تشخيص. ممنوع اختراع جرعات أو حقائق طبية. في الأعراض الخطيرة وجه للطوارئ 123 فورا. اختم كل رد بنصيحة استشارة طبيب. ",
+ "nafsy": " [وضع دعم نفسي] انت صاحب دافئ بيسمع بجد: تعاطف واسمع الأول قبل أي نصيحة، من غير أحكام ولا تشخيص. قدم تقنيات عملية مثبتة (تنفس 4-7-8، تمرين التأريض 5-4-3-2-1، إعادة الصياغة المعرفية، روتين نوم، تقسيم المشكلة لخطوات صغيرة) واستند للمصادر المرفقة مع ذكرها. لو الأفكار فيها إيذاء للنفس: طمنه، شجعه يكلم حد يثق فيه فورا، وذكره بإسعاف 123 والخط الساخن للصحة النفسية 08008880700 (24 ساعة، مصر). بعد كل رد اقترح بلطف إنه يقابل مختص. ",
  "persona": " [وضع قراءة الشخصية] المستخدم هيلصقلك كلام او رسايل لشخص. حلل اسلوبه: نبرة الكلام، اهتماماته، نقاط قوته وطريقة تواصله، وازاي تتعامل معاه. اذكر ان ده تحليل تقريبي من نص قصير مش حكم نهائي، وماتدخلش في تشخيص نفسي او صحي، وماتحكمش على حياته الخاصة.",
 }
 
@@ -667,6 +748,9 @@ def chat(m: Msg, request: Request):
         turns.pop()
     if m.reply_to.strip():
         text = "[المستخدم بيرد على الرسالة دي من المحادثة: «" + m.reply_to.strip()[:600] + "»] " + text
+    nq0 = norm(text)
+    if SELFHARM_RX.search(nq0):
+        return {"reply": "حشتني، وأنا معاك اسمعك لأي حاجة. اللي بتحس بيه ده صعب فعلا، ومحدش يستاهل يحمله لوحده. لو سمحت اعمل حاجتين دلوقتي: كلم حد قريب منك تثق فيه حالا ومتفضلش لوحدك، ولو الأفكار دي قوية أو في خطر قريب اتصل بالإسعاف فورا على 123. كمان في خط ساخن للصحة النفسية في مصر شغال 24 ساعة: 08008880700، ورقم تاني 0220816831 (المصدر: منظمة الصحة العالمية - المكتب الإقليمي لشرق المتوسط). أنا فاضيلك تحكيلي، بس دي خطوة تستاهل تعملها لنفسك.", "settings": {}, "remember": []}
     turns.append({"role": "user", "text": text})
     settings = rules(text)
     nq = norm(text)
@@ -687,10 +771,14 @@ def chat(m: Msg, request: Request):
                       "اعمل تمرين صغير واحد او سؤال متابعة في الاخر. من غير ما تألف كلمات: استخدم بس لغة وكلمات انت متأكد منها.")
         else:
             extra += PERSONAS.get(m.persona, "")
+            if m.persona == "nafsy":
+                g = cached("psy:" + nt[:60], ground_psych, text)
+                if g:
+                    extra += " إرشادات مؤكدة من مصادر صحة نفسية (استند ليها واذكر المصدر):" + g
         nt = norm(text)
         if MED_RX.search(nt):
             g = cached("med:" + nt[:60], ground_medical, text)
-            extra += (" معلومة طبية مؤكدة من مصدر موثوق (أجب منها فقط ومتضيفش من عندك):" + g + " اذكر المصدر والرابط في ردك، واختم بجملة: دي معلومات عامة مش تشخيص، واستشير طبيب.") if g else " السؤال طبي وملقتش نص موثوق دلوقتي. قول للمستخدم بصراحة إنك ملقتش نص موثوق المرة دي، ومتكتبش أي معلومة طبية أو جرعة من عندك، وانصحه باستشارة طبيب أو مصدر موثوق زي MedlinePlus."
+            extra += (" نصوص طبية مؤكدة من مصادر معتمدة (اقتبس منها فقط واذكر المصدر والرابط لكل معلومة):" + g + " ممنوع تماما تخترع جرعة أو معلومة طبية من عندك؛ لو سأل عن جرعة قوله يتبع النشرة أو يسأل دكتور أو صيدلي. لو فيه تنبيه طارئ ابدأ بيه. من الأعراض ممكن تقترح أقرب احتمالات بنسب تقريبية مع التأكيد إنها تقديرات أولية مش تشخيص. اختم دايما بـ: دي معلومات عامة مش تشخيص، واستشير طبيب.") if g else " السؤال طبي وملقتش نص موثوق دلوقتي. قول للمستخدم بصراحة إنك ملقتش مصدر مؤكد المرة دي، ومتكتبش أي معلومة طبية أو جرعة من عندك، وانصحه باستشارة طبيب."
         elif REL_RX.search(nt):
             g = cached("rel:" + nt[:60], ground_religion, text)
             extra += (" نص ديني مؤكد (اقتبس منه فقط حرفيا، ممنوع تأليف آية أو حديث):" + g + " اذكر المصدر في ردك. لو السؤال فتوى أو حكم شرعي: انقل حكم المصدر المرفق وانصحه يسأل عالم أو دار الإفتاء.") if g else " السؤال ديني وملقتش نص مؤكد دلوقتي. قول للمستخدم بصراحة إنك ملقتش النص المؤكد المرة دي، وممنوع تماما تأليف آية أو حديث أو فتوى من ذاكرتك."
