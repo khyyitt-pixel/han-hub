@@ -393,6 +393,19 @@ def models():
             out.append(n)
     return {"models": out}
 
+@app.get("/dbg")
+def dbg(kind: str = "yt", q: str = ""):
+    import traceback
+    try:
+        if kind == "yt":
+            return {"yt": yt_search(q)}
+        if kind == "poem":
+            t, urls = grounded_urls("ابحث عن صفحة القصيدة المطلوبة على موقع aldiwan.net وارجع رابط الصفحة فقط. الطلب: " + q)
+            return {"t": t[:300], "urls": urls[:6], "g": ground_poem(q)[:800]}
+        return {"links": ground_links(q)}
+    except Exception:
+        return {"err": traceback.format_exc()[-600:]}
+
 @app.get("/health")
 def health():
     return {"ok": True}
