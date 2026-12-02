@@ -2094,6 +2094,38 @@ def share_page(sid: str):
             "</div></body></html>")
     return HTMLResponse(page)
 
+# ================= quran recitation player (free source, no music) =================
+SURAH_LIST = None
+
+@app.get("/quran-audio")
+def quran_audio(name: str = ""):
+    global SURAH_LIST
+    q = re.sub(r"^(سورة|سوره)\s*", "", name.strip())
+    if not q:
+        return {"ok": False, "error": "no_name"}
+    try:
+        if SURAH_LIST is None:
+            with urllib.request.urlopen("https://api.alquran.cloud/v1/surah", timeout=15) as r:
+                data = json.loads(r.read().decode())
+            SURAH_LIST = data.get("data") or []
+        hit = None
+        for s in SURAH_LIST:
+            nm = (s.get("name") or "").replace("سُورَةُ", "").strip()
+            nm_plain = re.sub(r"[\u064B-\u0652\u0670]", "", nm)
+            q_plain = re.sub(r"[\u064B-\u0652\u0670]", "", q)
+            if q_plain and (q_plain in nm_plain or nm_plain in q_plain):
+                hit = s
+                break
+        if not hit:
+            return {"ok": False, "error": "not_found"}
+        num = int(hit.get("number"))
+        url = "https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/" + str(num) + ".mp3"
+        nm_clean = re.sub(r"[\u064B-\u0652\u0670]", "", (hit.get("name") or "").replace("سُورَةُ", "سورة").strip())
+        return {"ok": True, "url": url, "title": nm_clean + " — مشاري راشد العفاسي", "surah": num}
+    except Exception as e:
+        LASTERR.append("quran: " + str(e)[:150])
+        return JSONResponse({"ok": False, "error": "source_down"}, status_code=502)
+
 # ================= reminders list/manage (for the اليوم panel) =================
 @app.get("/reminders")
 def reminders_list(user_id: str = ""):
