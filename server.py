@@ -653,7 +653,20 @@ def csv_summary(raw):
                 except Exception:
                     pass
             if nums and len(nums) >= max(3, int(len(col) * 0.6)):
-                out.append(hname + ": أرقام - أقل: " + "{:,.2f}".format(min(nums)) + "، أكثر: " + "{:,.2f}".format(max(nums)) + "، متوسط: " + "{:,.2f}".format(sum(nums) / len(nums)) + "، مجموع: " + "{:,.2f}".format(sum(nums)))
+                line = hname + ": أرقام - أقل: " + "{:,.2f}".format(min(nums)) + "، أكثر: " + "{:,.2f}".format(max(nums)) + "، متوسط: " + "{:,.2f}".format(sum(nums) / len(nums)) + "، مجموع: " + "{:,.2f}".format(sum(nums))
+                if j > 0:
+                    best, bv = None, None
+                    for r in data:
+                        if j < len(r):
+                            try:
+                                v = float(r[j].replace(",", "").replace("%", ""))
+                                if bv is None or v > bv:
+                                    bv, best = v, r[0]
+                            except Exception:
+                                pass
+                    if best:
+                        line += " | أعلى " + hname + " عند: " + best[:40]
+                out.append(line)
             else:
                 from collections import Counter
                 top = Counter(col).most_common(3)
@@ -1010,7 +1023,7 @@ def ground_knowledge(text):
         parts += openlib_facts(clean)
     return "\n\n".join(parts)[:3500]
 
-def build_grounding_extra(text, persona):
+def build_grounding_extra(text, persona, skip_know=False):
     extra = ""
     nt = norm(text)
     early = None
@@ -1048,7 +1061,7 @@ def build_grounding_extra(text, persona):
         extra += (" نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر):" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
     if TRAVEL_RX.search(nt):
         extra += TRAVEL_LINKS
-    if KNOW_RX.search(nt) and not (MED_RX.search(nt) or REL_RX.search(nt)):
+    if KNOW_RX.search(nt) and not skip_know and not (MED_RX.search(nt) or REL_RX.search(nt)):
         g = cached("kn:" + nt[:60], ground_knowledge, text)
         collect(g)
         extra += (" معلومات معرفية مؤكدة من مصادر (جاوب منها فقط واذكر المصدر والرابط لكل معلومة):" + g) if g else " سؤال معرفي وملقتش مصدر مؤكد دلوقتي، قول للمستخدم بصراحة إنك ملقتش وماتخترعش معلومات."
@@ -1161,7 +1174,7 @@ def chat(m: Msg, request: Request):
         merged_mem = merge_mem(m.memory, m.user_id) if (m.user_id and SB_URL) else [x[:200] for x in (m.memory or [])[:30]]
         if merged_mem:
             mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged_mem) + ". "
-        g_extra, early, sources = build_grounding_extra(text, m.persona)
+        g_extra, early, sources = build_grounding_extra(text, m.persona, bool(csv_parts))
         if early is not None:
             early["settings"] = settings
             db_save_msg(m.user_id, "model", early["reply"])
