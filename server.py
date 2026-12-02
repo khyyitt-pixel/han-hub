@@ -106,6 +106,13 @@ def chat(m: Msg):
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
     return {"reply": reply}
 
+_tc = None
+def tts_client():
+    global _tc
+    if _tc is None:
+        _tc = genai.Client(api_key=get_key(), http_options=types.HttpOptions(api_version="v1beta"))
+    return _tc
+
 TTS_MODELS = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
 VOICE = os.environ.get("HANHUB_VOICE", "Kore")
 
@@ -126,7 +133,7 @@ def tts(r: TTSReq):
     for model in TTS_MODELS:
         for attempt in range(2):
             try:
-                resp = client().models.generate_content(model=model, contents=prompt, config=cfg)
+                resp = tts_client().models.generate_content(model=model, contents=prompt, config=cfg)
                 pcm = resp.candidates[0].content.parts[0].inline_data.data
                 buf = io.BytesIO()
                 with wave.open(buf, "wb") as w:
