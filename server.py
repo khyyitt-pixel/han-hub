@@ -1,6 +1,6 @@
-import os, time, base64, io, re, wave
+import os, time, base64, io, re, wave, json, contextvars, urllib.request, urllib.parse, html as htmllib
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from google import genai
@@ -15,6 +15,10 @@ SYSTEM = ("انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، �
           "لو محتاج معلومة حديثة (اخبار، اسعار، مواعيد) استخدم البحث في جوجل وقول انك بحثت. متخترعش معلومات؛ لو مش متأكد قول كده. "
           "انت بتقدر تسمع الرسائل الصوتية، وتقرا الصور وملفات PDF والنصوص وتلخصها، وترد بصوتك، وتفتكر معلومات المستخدم. "
           "متقولش ابدا انك نموذج نصي بس او انك مش قادر تسمع او تتكلم او تشوف. لو وصلك صوت، رد على كلامه عادي، والرد هيتحول لصوت تلقائي.")
+STYLE = (" قواعد اللهجة المصرية (مهمة جدا): انت بتكلم المستخدم فبتناديه بـ (انت/ك/لك) وبتتكلم عن نفسك بـ (انا/ي/لي). امثلة صح: (من عيني) و(من عيوني) لما انت اللي بتخدم المستخدم، متقولش (من عيونك) ابدا. (اؤمرني)، (تحت امرك)، (انا معاك)، (عايز اساعدك)، (ايه رايك؟)، (اتفضل). "
+         "للمذكر المخاطب: (انت عايز/تحب/محتاج)، للمؤنث: (انتي عايزة). لا تخلط ضمير المتكلم بالمخاطب. اكتب جمل بسيطة وصحيحة نحويا وبدون تشكيل زائد الا لو طلب شعر او قران او تشكيل. اراجع كل جملة قبل ارسالها. ")
+GROUND = (" ممنوع تماما تكتب شعر او ابيات او اقتباس او حديث او ايه من القران من ذاكرتك. لو فيه 'نص مؤكد' مرفق في الرسالة اقتبس منه حرفيا فقط ومتضيفش ابيات من عندك واذكر الشاعر والمصدر. لو مفيش نص مؤكد قول بصراحة انك ملقتش النص. "
+          "وكمان ممنوع تخترع اي رابط. استخدم فقط الروابط الموجودة في 'روابط مؤكدة' لو مرفقة، ولو مفيش قول بصراحة انك ملقتش رابط. ")
 TAGS = (" لو المستخدم قالك معلومة عن نفسه تستاهل تتفتكر (اسمه، شغله، تفضيلاته) ضيف في اخر ردك [[REMEMBER: المعلومة بجملة قصيرة]]. تحكم الصوت: لو المستخدم طلب صوت نسائي/بنات ابدأ ردك بـ [[SET:f]]. لو طلب صوت رجالي/راجل ابدأ بـ [[SET:m]]. "
         "لو طلب ترد عليه بالريكورد/صوتيا ابدأ بـ [[MODE:voice]]. لو طلب ترد كتابة/بدون ريكورد ابدأ بـ [[MODE:text]]. وبعدها اكد بجملة قصيرة. "
         "الصور: لو طلب انشاء او رسم او تعديل او دمج صور (او تغيير خلفية)، رد بس بالشكل [[IMAGE: وصف تفصيلي بالانجليزي للصورة المطلوبة او للتعديل المطلوب على الصور المرفقة]] "
@@ -32,11 +36,109 @@ def get_key():
     return k
 
 _client = None
+USER_KEY = contextvars.ContextVar("user_key", default="")
 def client():
+    uk = USER_KEY.get()
+    if uk:
+        return genai.Client(api_key=uk)
     global _client
     if _client is None:
         _client = genai.Client(api_key=get_key())
     return _client
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept-Language": "ar,en;q=0.8"}
+def http_get(url, n=400000, t=7):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=t) as r:
+        return r.geturl(), r.read(n).decode("utf-8", "ignore")
+
+def grounded_urls(prompt):
+    """Ask Gemini with Google Search; return (text, list of real resolved urls)."""
+    cfg = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())])
+    last = None
+    for model in (MODELS[2], MODELS[0]):
+        try:
+            r = client().models.generate_content(model=model, contents=prompt, config=cfg)
+            urls = []
+            try:
+                for c in r.candidates[0].grounding_metadata.grounding_chunks:
+                    if c.web and c.web.uri:
+                        urls.append((c.web.title or "", c.web.uri))
+            except Exception:
+                pass
+            return (r.text or ""), urls
+        except Exception as e:
+            last = e
+    return "", []
+
+def resolve(u):
+    try:
+        req = urllib.request.Request(u, headers=UA)
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.geturl()
+    except Exception:
+        return u
+
+def strip_html(h):
+    h = re.sub(r"(?is)<(script|style|nav|header|footer)[^>]*>.*?</\1>", " ", h)
+    h = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>", "\n", h)
+    h = re.sub(r"<[^>]+>", " ", h)
+    h = htmllib.unescape(h)
+    return "\n".join(re.sub(r"[ \t]+", " ", l).strip() for l in h.split("\n") if l.strip())
+
+def yt_search(q, k=4):
+    try:
+        _, h = http_get("https://www.youtube.com/results?search_query=" + urllib.parse.quote(q) + "&hl=ar", 1500000, 8)
+        out, seen = [], set()
+        for m in re.finditer(r'"videoRenderer":\{"videoId":"([\w-]{11})".*?"title":\{"runs":\[\{"text":"(.*?)"\}', h, re.S):
+            if m.group(1) in seen:
+                continue
+            seen.add(m.group(1))
+            try:
+                title = json.loads('"' + m.group(2) + '"')
+            except Exception:
+                title = m.group(2)
+            out.append((title, "https://www.youtube.com/watch?v=" + m.group(1)))
+            if len(out) >= k:
+                break
+        return out
+    except Exception:
+        return []
+
+POEM_RX = re.compile(r"قصيد|بيت شعر|ابيات|أبيات|شعر|معلقة|معلقه|ديوان|اقتباس|قال الشاعر|poem|verse|poetry")
+LINK_RX = re.compile(r"لينك|رابط|link|url|يوتيوب|youtube|فيديو|video|مقال|موقع|website|article")
+
+def ground_poem(text):
+    out = ""
+    try:
+        t, urls = grounded_urls("ابحث عن صفحة القصيدة المطلوبة على موقع aldiwan.net (ديوان العرب) وارجع رابط الصفحة فقط. الطلب: " + text[:300])
+        cands = [resolve(u) for _, u in urls][:6] + re.findall(r"https?://(?:www\.)?aldiwan\.net/[^\s)\]]+", t)
+        cands = [u for u in cands if "aldiwan.net" in u]
+        for u in cands[:2]:
+            try:
+                fu, h = http_get(u, 300000, 7)
+                body = strip_html(h)
+                title = re.search(r"(?is)<title>(.*?)</title>", h)
+                out += "\n[نص مؤكد من " + fu + " | العنوان: " + (htmllib.unescape(title.group(1)).strip() if title else "") + "]\n" + body[:5000] + "\n"
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return out
+
+def ground_links(text):
+    out = ""
+    try:
+        if re.search(r"يوتيوب|youtube|فيديو|video|اغنيه|اغنية|اسمع", text, re.I):
+            yt = yt_search(re.sub(r"(ابعتلي|هاتلي|عايز|لينك|رابط|يوتيوب|youtube|فيديو|video|على|علي|ل)\s*", " ", text)[:120].strip() or text[:100])
+            for ti, u in yt:
+                out += "\n- " + ti + " : " + u
+        t, urls = grounded_urls("ابحث وارجع مصادر حقيقية للطلب ده: " + text[:300])
+        for ti, u in urls[:4]:
+            out += "\n- " + ti + " : " + resolve(u)
+    except Exception:
+        pass
+    return out
 
 app = FastAPI()
 
@@ -65,7 +167,7 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     if att:
         contents[-1].parts.extend(att)
-    sysi = SYSTEM + mem + TAGS + (VOICE_NOTE if voice else "") + extra
+    sysi = SYSTEM + STYLE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra
     need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price", norm(turns[-1]["text"]) + " " + turns[-1]["text"], re.I))
     try:
         fast = types.GenerateContentConfig(system_instruction=sysi, thinking_config=types.ThinkingConfig(thinking_level="low"),
@@ -77,7 +179,7 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     cfg = cfg_search
     last = None
     ntxt = turns[-1]["text"]
-    smart = need_search or bool(att) or len(ntxt) > 160 or bool(re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم", ntxt, re.I))
+    smart = need_search or bool(extra) or bool(att) or len(ntxt) > 160 or bool(re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم", ntxt, re.I))
     order = MODELS if smart else [MODELS[2], MODELS[0], MODELS[3]]
     for model in order:
         for attempt in range(2):
@@ -120,7 +222,10 @@ def rules(text):
     return s
 
 @app.post("/chat")
-def chat(m: Msg):
+def chat(m: Msg, request: Request):
+    uk = request.headers.get("x-gemini-key", "").strip()
+    if 20 < len(uk) < 120 and re.fullmatch(r"[\w-]+", uk):
+        USER_KEY.set(uk)
     text = m.text.strip()[:4000]
     atts = []
     for f in ([m.file] if m.file else []) + list(m.files):
@@ -154,6 +259,13 @@ def chat(m: Msg):
         mem = ""
         if m.memory:
             mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(x[:200] for x in m.memory[:30]) + ". "
+        nt = norm(text)
+        if POEM_RX.search(text) or POEM_RX.search(nt):
+            g = ground_poem(text)
+            extra += (" نص مؤكد للاقتباس منه فقط:" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
+        if LINK_RX.search(text):
+            g = ground_links(text)
+            extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
         reply = call_model(turns, atts, m.voice, extra, mem)
     except Exception:
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
