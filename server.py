@@ -326,7 +326,8 @@ def chat(m: Msg, request: Request):
             g = ground_links(text)
             extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
         reply = call_model(turns, atts, m.voice, extra, mem)
-    except Exception:
+    except Exception as e:
+        LASTERR.append("chat: " + str(e)[:250])
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
     for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
         settings["voice" if k == "SET" else "mode"] = v
@@ -461,6 +462,8 @@ def dbg(kind: str = "yt", q: str = ""):
             return {"url": u, "len": len(h), "head": strip_html(h)[:700], "raw": h[:300]}
         if kind == "bing":
             return {"r": ddg(q, 8), "err": LASTERR[-2:]}
+        if kind == "last":
+            return {"e": LASTERR[-5:]}
         if kind == "yt":
             return {"yt": yt_search(q)}
         if kind == "poem":
