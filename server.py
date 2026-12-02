@@ -838,10 +838,21 @@ def tick(secret: str = ""):
             if row.get("sub") and send_push(row["sub"], "HanHub ⏰", row.get("txt", "")):
                 sent += 1
             rec = row.get("recur") or ""
-            if rec in ("daily", "mon", "tue", "wed", "thu", "fri", "sat", "sun"):
-                nxt = int(row.get("at") or time.time()) + (86400 if rec == "daily" else 7 * 86400)
+            step = 0
+            if rec == "daily":
+                step = 86400
+            elif rec in ("mon", "tue", "wed", "thu", "fri", "sat", "sun", "weekly"):
+                step = 7 * 86400
+            elif rec == "hourly":
+                step = 3600
+            elif rec == "minutely":
+                step = 60
+            elif rec.startswith("hours:") and rec[6:].isdigit():
+                step = int(rec[6:]) * 3600
+            if step:
+                nxt = int(row.get("at") or time.time()) + step
                 while nxt <= int(time.time()):
-                    nxt += 86400 if rec == "daily" else 7 * 86400
+                    nxt += step
                 sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"at": nxt})
             else:
                 sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"done": True})
@@ -1100,15 +1111,18 @@ def ground_knowledge(text):
 REMIND_INTENT_RX = re.compile(r"فكرن|فاكرن|ذكرن|خطرن|نبهن|قومن|صحين|افتكرن|فتكرن|remind", re.I)
 WDAYS_N = {"الاتنين": 0, "الثلاثاء": 1, "الاربعاء": 2, "الخميس": 3, "الجمعه": 4, "السبت": 5, "الحد": 6}
 RECUR_N = {"يوم": "daily", "جمعة": "fri", "جمعه": "fri", "سبت": "sat", "حد": "sun", "اتنين": "mon", "ثلاثاء": "tue", "اربعاء": "wed", "خميس": "thu"}
-RECUR_AR = {"daily": "كل يوم", "mon": "كل اتنين", "tue": "كل تلاتاء", "wed": "كل اربعاء", "thu": "كل خميس", "fri": "كل جمعة", "sat": "كل سبت", "sun": "كل حد"}
+RECUR_AR = {"daily": "كل يوم", "weekly": "كل أسبوع", "hourly": "كل ساعة", "minutely": "كل دقيقة", "mon": "كل اتنين", "tue": "كل تلاتاء", "wed": "كل اربعاء", "thu": "كل خميس", "fri": "كل جمعة", "sat": "كل سبت", "sun": "كل حد"}
+MONTHS_N = {"يناير": 1, "فبراير": 2, "مارس": 3, "ابريل": 4, "مايو": 5, "يونيو": 6, "يوليو": 7, "اغسطس": 8, "سبتمبر": 9, "اكتوبر": 10, "نوفمبر": 11, "ديسمبر": 12}
 
 def clean_rem_txt(orig):
     t = re.sub(r"(ممكن|لو سمحت|يا هان|فكرني|فاكرني|ذكرني|ذكّرني|خطرني|نبهني|قومني|صحيني|افتكرني|فتكرني)", " ", orig)
-    t = re.sub(r"(بعد|كمان)\s*([0-9٠-٩]+|ربع|تلت|تولت|نص|نصف)?\s*(دقيقة|دقايق|دقيقه|دقيقتين|دقيتين|ساعة|ساعه|ساعتين|ساعات|يوم|يومين|ايام|أيام)", " ", t)
+    t = re.sub(r"(بعد|كمان)\s*([0-9٠-٩]+|ربع|تلت|تولت|نص|نصف)?\s*(ثانية|ثانيه|ثانيتين|ثواني|ثوان|دقيقة|دقايق|دقيقه|دقيقتين|دقيتين|ساعة|ساعه|ساعتين|ساعات|يوم|يومين|ايام|أيام)(\s*و\s*(نص|نصف|ربع|تلت|تولت))?", " ", t)
     t = re.sub(r"الساع[هة]\s*[0-9٠-٩]{1,2}([:\.][0-9٠-٩]{2})?\s*(ص|م|مساء|مساءً|الصبح|صباحا|صباحاً|بالليل|الليل|الظهر|الضهر|العصر|عصرا|المغرب)?", " ", t)
     t = re.sub(r"(بكرة|بكره|النهارده|النهاردة)", " ", t)
     t = re.sub(r"يوم\s+(الاتنين|الاثنين|الإثنين|الثلاثاء|الاربعاء|الأربعاء|الخميس|الجمعه|الجمعة|السبت|الحد|الاحد|الأحد)", " ", t)
-    t = re.sub(r"كل\s+(يوم|جمعة|جمعه|سبت|حد|اتنين|ثلاثاء|اربعاء|خميس)", " ", t)
+    t = re.sub(r"كل\s+(يوم|جمعة|جمعه|سبت|حد|اتنين|ثلاثاء|اربعاء|خميس|اسبوع|أسبوع|ساعة|ساعه|ساعتين|دقيقة|دقيقه|[0-9٠-٩]+\s*ساعات?|[0-9٠-٩]+\s*ساعه)", " ", t)
+    t = re.sub(r"(يوم\s+)?[0-9٠-٩]{1,2}\s+(يناير|فبراير|مارس|ابريل|أبريل|مايو|يونيو|يوليو|اغسطس|أغسطس|سبتمبر|اكتوبر|أكتوبر|نوفمبر|ديسمبر)", " ", t)
+    t = re.sub(r"(يوم\s+)?[0-9٠-٩]{1,2}\s*[/\-]\s*[0-9٠-٩]{1,2}(\s*[/\-]\s*[0-9٠-٩]{2,4})?", " ", t)
     t = re.sub(r"\s+", " ", t).strip(" ،.؟!")
     t = re.sub(r"^(ان|إن|اني|إني|انو|انه|إنو|إنه|ب|بـ|بأن|بإن)\s+", "", t)
     return t.strip()
@@ -1140,22 +1154,78 @@ def parse_reminder(text):
                 if cand <= now:
                     cand += timedelta(days=7)
             return (int(cand.timestamp()), clean_rem_txt(text), recur)
-        m = re.search(r"(?:بعد|كمان)\s*(\d+|ربع|تلت|تولت|نص|نصف)?\s*(دقيقة|دقايق|دقيقه|دقيقتين|دقيتين|ساعة|ساعه|ساعتين|ساعات|يوم|يومين|ايام)", t)
-        if m:
-            numraw, unit = m.group(1), m.group(2)
-            if unit == "ساعتين":
-                mins = 120
-            elif unit in ("دقيقتين", "دقيتين"):
-                mins = 2
-            elif unit == "يومين":
-                mins = 2880
-            elif numraw and numraw.isdigit():
-                mins = int(numraw) * (60 if unit.startswith("ساع") else 1440 if unit in ("يوم", "ايام") else 1)
-            elif numraw in ("ربع", "نص", "نصف", "تلت", "تولت"):
-                mins = {"ربع": 15, "نص": 30, "نصف": 30, "تلت": 20, "تولت": 20}[numraw] if unit.startswith("ساع") else 1
+        mh = re.search(r"كل\s+(ساعتين|ساعة|ساعه|(\d+)\s*ساعات|(\d+)\s*ساعة|(\d+)\s*ساعه|دقيقة|دقيقه|اسبوع)", t)
+        if mh:
+            w = mh.group(1)
+            if w in ("دقيقة", "دقيقه"):
+                recur, step = "minutely", 60
+            elif w in ("ساعة", "ساعه"):
+                recur, step = "hourly", 3600
+            elif w == "ساعتين":
+                recur, step = "hours:2", 7200
+            elif w == "اسبوع":
+                wd2 = re.search(r"يوم (الاتنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت|الحد)", t)
+                if wd2:
+                    recur = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][WDAYS_N[wd2.group(1)]]
+                    hh, mm = hour_from(hm) if hm else (9, 0)
+                    cand = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                    cand += timedelta(days=(WDAYS_N[wd2.group(1)] - now.weekday()) % 7)
+                    if cand <= now:
+                        cand += timedelta(days=7)
+                    return (int(cand.timestamp()), clean_rem_txt(text), recur)
+                recur, step = "weekly", 604800
             else:
-                mins = 60 if unit.startswith("ساع") else 1440 if unit in ("يوم", "ايام") else 1
-            return (int((now + timedelta(minutes=mins)).timestamp()), clean_rem_txt(text), None)
+                n = int(mh.group(2) or mh.group(3) or mh.group(4))
+                recur, step = "hours:" + str(n), n * 3600
+            if hm:
+                hh, mm = hour_from(hm)
+                cand = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                while cand <= now:
+                    cand += timedelta(seconds=step)
+            else:
+                cand = now + timedelta(seconds=step)
+            return (int(cand.timestamp()), clean_rem_txt(text), recur)
+        m = re.search(r"(?:بعد|كمان)\s*(\d+|ربع|تلت|تولت|نص|نصف)?\s*(ثانية|ثانيه|ثانيتين|ثواني|ثوان|دقيقة|دقايق|دقيقه|دقيقتين|دقيتين|ساعة|ساعه|ساعتين|ساعات|يوم|يومين|ايام)(?:\s*و\s*(نص|نصف|ربع|تلت|تولت))?", t)
+        if m:
+            numraw, unit, extra = m.group(1), m.group(2), m.group(3)
+            is_hour = unit.startswith("ساع")
+            is_day = unit in ("يوم", "يومين", "ايام")
+            is_sec = unit.startswith("ثا")
+            if unit == "ساعتين":
+                secs = 7200
+            elif unit in ("دقيقتين", "دقيتين"):
+                secs = 120
+            elif unit == "ثانيتين":
+                secs = 2
+            elif unit == "يومين":
+                secs = 172800
+            elif numraw and numraw.isdigit():
+                secs = int(numraw) * (3600 if is_hour else 86400 if is_day else 1 if is_sec else 60)
+            elif numraw in ("ربع", "نص", "نصف", "تلت", "تولت") and is_hour:
+                secs = {"ربع": 900, "نص": 1800, "نصف": 1800, "تلت": 1200, "تولت": 1200}[numraw]
+            else:
+                secs = 3600 if is_hour else 86400 if is_day else 60 if is_sec else 60
+            if extra and is_hour:
+                secs += {"نص": 1800, "نصف": 1800, "ربع": 900, "تلت": 1200, "تولت": 1200}[extra]
+            return (int((now + timedelta(seconds=secs)).timestamp()), clean_rem_txt(text), None)
+        dte = re.search(r"(\d{1,2})[/\-](\d{1,2})(?:[/\-](\d{2,4}))?", t)
+        dmn = re.search(r"(\d{1,2})\s+(يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر)", t)
+        if dte or dmn:
+            if dte:
+                dd, mo = int(dte.group(1)), int(dte.group(2))
+                yy = int(dte.group(3)) if dte.group(3) else now.year
+                if yy < 100:
+                    yy += 2000
+            else:
+                dd, mo, yy = int(dmn.group(1)), MONTHS_N[dmn.group(2)], now.year
+            hh, mm = hour_from(hm) if hm else (9, 0)
+            try:
+                cand = now.replace(year=yy, month=mo, day=dd, hour=hh, minute=mm, second=0, microsecond=0)
+                if cand <= now and not (dte and dte.group(3)):
+                    cand = cand.replace(year=cand.year + 1)
+                return (int(cand.timestamp()), clean_rem_txt(text), None)
+            except ValueError:
+                pass
         if hm:
             hh, mm = hour_from(hm)
             dayoff = 1 if ("بكرة" in t or "بكره" in t) else 0
@@ -1352,7 +1422,7 @@ def chat(m: Msg, request: Request):
                 if recur:
                     row["recur"] = recur
                 db_exec(lambda: sb_req("POST", "rems", row), "remsave")
-                every = (" " + RECUR_AR.get(recur, "")) if recur else ""
+                every = (" " + (RECUR_AR.get(recur) or ("كل " + recur[6:] + " ساعات" if recur.startswith("hours:") else ""))) if recur else ""
                 _out = {"reply": "تمام ⏰ هفكرك " + fmt_when(at) + every + " بـ«" + rtxt[:80] + "»", "settings": {}, "remember": []}
                 db_save_msg(m.user_id, "model", _out["reply"])
                 return _out
@@ -1426,7 +1496,7 @@ def chat(m: Msg, request: Request):
                 return _o
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
-        return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
+        return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏", **({"err": LASTERR[-8:], "env": {"sb": bool(SB_URL and SB_KEY), "gm": bool(os.environ.get("GEMINI_API_KEY")), "or": bool(os.environ.get("OPENROUTER_API_KEY"))}} if request.headers.get("x-dbg") == "1" else {})})
     out = add_sources(post_process(reply, settings, m), sources)
     if job_id:
         db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
