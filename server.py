@@ -188,7 +188,7 @@ def tts(r: TTSReq):
                 break
     return JSONResponse({"error": last[:200] if last else "failed"}, status_code=502)
 
-IMG_MODELS = ["gemini-2.5-flash-image", "gemini-3.1-flash-image-preview", "gemini-2.0-flash-preview-image-generation"]
+IMG_MODELS = ["gemini-2.5-flash-image", "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-3.1-flash-image-preview"]
 
 class ImgReq(BaseModel):
     prompt: str
@@ -213,14 +213,14 @@ def image(r: ImgReq):
                     return {"image": base64.b64encode(p.inline_data.data).decode(), "mime": p.inline_data.mime_type, "model": model}
             last = "no image returned"
         except Exception as e:
-            last = model + ": " + str(e)[:160] + " || " + last
+            last = model + ": " + str(e)[:260] + " || " + last
             continue
     msg = "معرفتش أعمل الصورة دلوقتي."
     if "429" in last or "RESOURCE_EXHAUSTED" in last:
         msg = "حد الاستخدام المجاني لتوليد الصور خلص دلوقتي. جرب بعد شوية."
     elif "NOT_FOUND" in last or "404" in last or "not supported" in last.lower():
         msg = "موديل الصور مش متاح على المفتاح المجاني ده."
-    return JSONResponse({"message": msg, "error": last[:300]}, status_code=502)
+    return JSONResponse({"message": msg, "error": last[:1200]}, status_code=502)
 
 @app.get("/models")
 def models():
