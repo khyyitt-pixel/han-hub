@@ -287,7 +287,14 @@ if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch
 (function(){const sa=matchMedia("(display-mode: standalone)").matches||navigator.standalone;if(sa)return;let dp=null;
 const b=document.createElement("button");b.className="kb";b.textContent="📲 ثبّت التطبيق على موبايلك";
 b.onclick=async()=>{if(dp){dp.prompt();dp=null;return}
-  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);alert(ios?"على الايفون: افتح اللينك في Safari، اضغط زر المشاركة (المربع والسهم)، بعدين اختار «إضافة إلى الشاشة الرئيسية».":"على الاندرويد: افتح اللينك في Chrome، اضغط ⋮ فوق على اليمين، بعدين «تثبيت التطبيق» او «إضافة إلى الشاشة الرئيسية».")};
+  const ua=navigator.userAgent,ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/android/i.test(ua),edge=/edg\//i.test(ua),ff=/firefox|fxios/i.test(ua),chr=/chrome|crios/i.test(ua)&&!edge;
+  let t;if(ios){t=(/crios|fxios|edgios/i.test(ua))?"على الايفون لازم تفتح اللينك في Safari الاول، بعدين اضغط زر المشاركة (المربع والسهم) واختار «إضافة إلى الشاشة الرئيسية».":"على الايفون والايباد: اضغط زر المشاركة (المربع والسهم تحت) واختار «إضافة إلى الشاشة الرئيسية» وبعدين «إضافة».";}
+  else if(and){t=ff?"على الاندرويد افتح اللينك في Chrome، بعدين اضغط ⋮ واختار «تثبيت التطبيق».":"على الاندرويد: اضغط ⋮ فوق على اليمين واختار «تثبيت التطبيق» او «إضافة إلى الشاشة الرئيسية».";}
+  else if(ff){t="Firefox على الكمبيوتر مبيدعمش تثبيت التطبيق. افتح اللينك في Chrome او Edge وهتلاقي زر التثبيت.";}
+  else if(/safari/i.test(ua)&&!chr&&!edge){t="على Safari بالماك: من قايمة File اختار «Add to Dock».";}
+  else if(edge){t="على Edge: اضغط ⋯ فوق، بعدين «التطبيقات» ثم «تثبيت هذا الموقع كتطبيق». او اضغط ايقونة التثبيت في شريط العنوان.";}
+  else{t="على Chrome بالكمبيوتر: اضغط ايقونة التثبيت ⊕ في شريط العنوان (يمين)، او ⋮ ثم «Cast, save and share» ثم «Install page as app».";}
+  alert(t)};
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();dp=e});document.getElementById("cl").after(b)})();
 
 const gate=document.createElement("div");gate.className="gate";gate.style.display="none";document.body.appendChild(gate);
