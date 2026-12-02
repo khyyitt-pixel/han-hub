@@ -22,17 +22,19 @@ button{padding:12px 18px;border:0;border-radius:12px;background:#2b5cff;color:#f
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="اكتب رسالتك..." autocomplete="off"><button>إرسال</button></form>
 <script>
-let cid = localStorage.getItem("cid");
-if(!cid){cid = (crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now());localStorage.setItem("cid",cid);}
+let hist = [];
+try { hist = JSON.parse(localStorage.getItem("hist") || "[]"); } catch (e) { hist = []; }
 const log=document.getElementById("log"),t=document.getElementById("t");
 function add(txt,c){const d=document.createElement("div");d.className="m "+c;d.textContent=txt;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
 add("أهلاً! أنا HanHub، اسألني أي حاجة 👋","b");
+hist.forEach(h=>add(h.text,h.role==="user"?"u":"b"));
 document.getElementById("f").onsubmit=async e=>{
   e.preventDefault();const v=t.value.trim();if(!v)return;t.value="";add(v,"u");
   const w=add("...","b");
   try{
-    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,client_id:cid})});
+    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40)})});
     const j=await r.json();w.textContent=j.reply;
+    if(!j.reply.startsWith("السيرفر مشغول")){hist.push({role:"user",text:v},{role:"model",text:j.reply});hist=hist.slice(-40);localStorage.setItem("hist",JSON.stringify(hist));}
   }catch(err){w.textContent="حصل خطأ في الاتصال، جرب تاني."}
   log.scrollTop=log.scrollHeight;
 };
