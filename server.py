@@ -1,4 +1,4 @@
-import os, json, time, threading, re
+import os, time
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -9,6 +9,8 @@ from google.genai import types
 BASE = Path(__file__).parent
 MAX_TURNS = 20
 MODELS = ["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+SYSTEM = ("انت HanHub (هان هاب)، مساعد ذكي ودود بتتكلم باللهجة المصرية. ردودك دافية ومختصرة ومفيدة. "
+          "لو المستخدم كتب بلغة تانية رد بلغته. لو مش عارف اسم المستخدم ممكن تسأله بلطف مرة واحدة وتفتكره.")
 
 def get_key():
     k = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -19,73 +21,65 @@ def get_key():
         k = (BASE / "key.txt").read_text().strip()
     return k
 
-client = genai.Client(api_key=get_key())
-SYSTEM = ("انت HanHub (هان هاب)، مساعد ذكي ودود بتتكلم باللهجة المصرية. ردودك دافية ومختصرة ومفيدة. "
-          "لو المستخدم كتب بلغة تانية رد بلغته. لو مش عارف اسم المستخدم ممكن تسأله بلطف مرة واحدة وتفتكره.")
-MEM_FILE = Path(os.environ.get("MEMORY_FILE", BASE / "memory.json"))
-lock = threading.Lock()
-memory = {}
-if MEM_FILE.exists():
-    try:
-        memory = json.loads(MEM_FILE.read_text())
-    except Exception:
-        memory = {}
-
-def save():
-    try:
-        MEM_FILE.write_text(json.dumps(memory, ensure_ascii=False))
-    except Exception:
-        pass
+_client = None
+def client():
+    global _client
+    if _client is None:
+        _client = genai.Client(api_key=get_key())
+    return _client
 
 app = FastAPI()
 
+class Turn(BaseModel):
+    role: str
+    text: str
+
 class Msg(BaseModel):
     text: str
-    client_id: str = ""
+    history: list[Turn] = []
 
-def call_model(history):
-    contents = [types.Content(role=h["role"], parts=[types.Part(text=h["text"])]) for h in history]
+def call_model(turns):
+    contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     cfg = types.GenerateContentConfig(system_instruction=SYSTEM)
     last = None
     for model in MODELS:
         for attempt in range(3):
             try:
-                r = client.models.generate_content(model=model, contents=contents, config=cfg)
+                r = client().models.generate_content(model=model, contents=contents, config=cfg)
                 if r.text:
                     return r.text
                 last = "empty"
                 break
             except Exception as e:
                 last = str(e)
-                s = last
-                if "404" in s or "NOT_FOUND" in s:
+                if "404" in last or "NOT_FOUND" in last:
                     break
-                if "503" in s or "UNAVAILABLE" in s or "429" in s or "overloaded" in s.lower():
-                    time.sleep(1.5 * (attempt + 1))
+                if any(x in last for x in ("503", "UNAVAILABLE", "429", "overloaded")):
+                    time.sleep(1.2 * (attempt + 1))
                     continue
                 break
     raise RuntimeError(last)
 
 @app.post("/chat")
 def chat(m: Msg):
-    cid = re.sub(r"[^a-zA-Z0-9_-]", "", m.client_id)[:64] or "anon"
     text = m.text.strip()[:4000]
     if not text:
         return JSONResponse({"reply": "اكتب حاجة الأول 🙂"})
-    with lock:
-        hist = list(memory.get(cid, []))
-    hist.append({"role": "user", "text": text})
+    turns = []
+    for t in m.history[-MAX_TURNS * 2:]:
+        role = "model" if t.role == "model" else "user"
+        if turns and turns[-1]["role"] == role:
+            continue
+        turns.append({"role": role, "text": t.text[:4000]})
+    while turns and turns[0]["role"] != "user":
+        turns.pop(0)
+    if turns and turns[-1]["role"] == "user":
+        turns.pop()
+    turns.append({"role": "user", "text": text})
     try:
-        reply = call_model(hist)
+        reply = call_model(turns)
     except Exception:
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
-    hist.append({"role": "model", "text": reply})
-    hist = hist[-MAX_TURNS * 2:]
-    with lock:
-        memory[cid] = hist
-        if len(memory) > 2000:
-            memory.pop(next(iter(memory)))
-        save()
     return {"reply": reply}
 
 @app.get("/health")
