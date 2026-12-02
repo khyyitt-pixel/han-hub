@@ -1,14 +1,14 @@
 import os, time, base64, io, re, wave, json, contextvars, urllib.request, urllib.parse, html as htmllib
 from pathlib import Path
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from google import genai
 from google.genai import types
 
 BASE = Path(__file__).parent
 MAX_TURNS = 20
-MODELS = ["gemini-3-flash-preview", "gemini-3.7-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"]
+MODELS = ["gemini-3-flash-preview"]
 SYSTEM = ("انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
           "لو المستخدم كتب بلغة تانية رد بلغته. انت خبير برمجة (بايثون وجافاسكريبت وويب وسيرفرات) وبتشرح بوضوح وتدي كود شغال لما يتطلب. "
           "فكر خطوة بخطوة في المسائل الصعبة وارجع تتأكد من حاجات الحسابات والمعلومات قبل ما ترد. لو الطلب مش واضح اسأل سؤال توضيحي واحد قصير بدل ما تخمن. "
@@ -88,7 +88,7 @@ def grounded_urls(prompt):
     """Ask Gemini with Google Search; return (text, list of real resolved urls)."""
     cfg = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())])
     last = None
-    for model in (MODELS[0], MODELS[3], MODELS[2]):
+    for model in MODELS:
         try:
             r = client().models.generate_content(model=model, contents=prompt, config=cfg)
             urls = []
@@ -165,6 +165,19 @@ def tafsir_id():
     except Exception as e:
         LASTERR.append("tafsir list: " + str(e)[:100])
     return _TAFSIR_ID[0]
+
+
+_GC = {}
+def cached(key, fn, arg, ttl=3600):
+    now = time.time()
+    v = _GC.get(key)
+    if v and now - v[0] < ttl:
+        return v[1]
+    r = fn(arg)
+    if len(_GC) > 80:
+        _GC.clear()
+    _GC[key] = (now, r)
+    return r
 
 def ground_medical(text):
     out = []
@@ -368,11 +381,40 @@ class Msg(BaseModel):
     persona: str = ""
     reply_to: str = ""
     user_id: str = ""
+    stream: bool = False
 
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
 
-OR_MODELS = ["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free", "qwen/qwen3-next-80b-a3b-instruct:free"]
+OR_MODELS = ["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free"]
+
+def call_model_stream(turns, voice=False, extra="", mem=""):
+    contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
+    sysi = SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra
+    ntxt = turns[-1]["text"]
+    need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price", ntxt))
+    try:
+        cfg = types.GenerateContentConfig(system_instruction=sysi, thinking_config=types.ThinkingConfig(thinking_level="low"),
+                                          tools=[types.Tool(google_search=types.GoogleSearch())] if need_search else None)
+    except Exception:
+        cfg = types.GenerateContentConfig(system_instruction=sysi)
+    last = None
+    for model in MODELS:
+        try:
+            got = False
+            for ch in client().models.generate_content_stream(model=model, contents=contents, config=cfg):
+                t = ch.text or ""
+                if t:
+                    got = True
+                    yield t
+            if got:
+                return
+            last = "empty"
+        except Exception as e:
+            last = e
+            LASTERR.append("stream " + model + ": " + str(e)[:150])
+    raise last if last else Exception("no model")
+
 def pool_call(turns, voice=False, extra="", mem=""):
     sysi = SYSTEM + STYLE + GROUND + mem + (VOICE_NOTE if voice else "") + extra
     msgs = [{"role": "system", "content": sysi}] + [{"role": ("assistant" if t["role"] == "model" else "user"), "content": t["text"]} for t in turns]
@@ -428,7 +470,7 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     last = None
     ntxt = turns[-1]["text"]
     smart = need_search or bool(extra) or bool(att) or len(ntxt) > 160 or bool(re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم", ntxt, re.I))
-    order = [MODELS[0], MODELS[3]]
+    order = MODELS
     for model in order:
         for attempt in range(2):
             try:
@@ -564,6 +606,34 @@ def push_reply(user_id, preview):
     except Exception as e:
         LASTERR.append("push-reply: " + str(e)[:150])
 
+def post_process(reply, settings, m):
+    for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
+        settings["voice" if k == "SET" else "mode"] = v
+    img = re.search(r"\[\[IMAGE:(.*?)\]\]", reply, re.S)
+    use_last = "[[LAST]]" in reply
+    rem = [x.strip() for x in re.findall(r"\[\[REMEMBER:(.*?)\]\]", reply, re.S)][:3]
+    clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
+    if not clean and not img:
+        clean = "معرفتش أرد المرة دي، جرب تاني 🙏"
+    rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
+    out = {"reply": clean, "settings": settings, "remember": rem}
+    if m.user_id:
+        try:
+            push_reply(m.user_id, clean)
+        except Exception:
+            pass
+    if rm:
+        out["remind"] = {"min": int(rm.group(1)), "text": rm.group(2).strip()[:200]}
+        if m.user_id:
+            try:
+                remind(Rem(user_id=m.user_id, minutes=int(rm.group(1)), txt=rm.group(2).strip()[:200]))
+            except Exception:
+                pass
+    if img:
+        out["image_prompt"] = img.group(1).strip()
+        out["use_last"] = use_last
+    return out
+
 @app.post("/chat")
 def chat(m: Msg, request: Request):
     uk = request.headers.get("x-gemini-key", "").strip()
@@ -619,16 +689,16 @@ def chat(m: Msg, request: Request):
             extra += PERSONAS.get(m.persona, "")
         nt = norm(text)
         if MED_RX.search(nt):
-            g = ground_medical(text)
+            g = cached("med:" + nt[:60], ground_medical, text)
             extra += (" معلومة طبية مؤكدة من مصدر موثوق (أجب منها فقط ومتضيفش من عندك):" + g + " اذكر المصدر والرابط في ردك، واختم بجملة: دي معلومات عامة مش تشخيص، واستشير طبيب.") if g else " السؤال طبي وملقتش نص موثوق دلوقتي. قول للمستخدم بصراحة إنك ملقتش نص موثوق المرة دي، ومتكتبش أي معلومة طبية أو جرعة من عندك، وانصحه باستشارة طبيب أو مصدر موثوق زي MedlinePlus."
         elif REL_RX.search(nt):
-            g = ground_religion(text)
+            g = cached("rel:" + nt[:60], ground_religion, text)
             extra += (" نص ديني مؤكد (اقتبس منه فقط حرفيا، ممنوع تأليف آية أو حديث):" + g + " اذكر المصدر في ردك. لو السؤال فتوى أو حكم شرعي: انقل حكم المصدر المرفق وانصحه يسأل عالم أو دار الإفتاء.") if g else " السؤال ديني وملقتش نص مؤكد دلوقتي. قول للمستخدم بصراحة إنك ملقتش النص المؤكد المرة دي، وممنوع تماما تأليف آية أو حديث أو فتوى من ذاكرتك."
         elif POEM_RX.search(text) or POEM_RX.search(nt):
             g = ground_poem(text)
             extra += (" نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر):" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
         if LINK_RX.search(text):
-            g = ground_links(text)
+            g = cached("lnk:" + nt[:60], ground_links, text)
             extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
         cid = (request.headers.get("x-client-id", "") or request.client.host or "x")[:60]
         if not USER_KEY.get():
@@ -656,32 +726,23 @@ def chat(m: Msg, request: Request):
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
-    for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
-        settings["voice" if k == "SET" else "mode"] = v
-    img = re.search(r"\[\[IMAGE:(.*?)\]\]", reply, re.S)
-    use_last = "[[LAST]]" in reply
-    rem = [x.strip() for x in re.findall(r"\[\[REMEMBER:(.*?)\]\]", reply, re.S)][:3]
-    clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
-    if not clean and not img:
-        clean = "معرفتش أرد المرة دي، جرب تاني 🙏"
-    rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
-    out = {"reply": clean, "settings": settings, "remember": rem}
-    if m.user_id:
-        try:
-            push_reply(m.user_id, clean)
-        except Exception:
-            pass
-    if rm:
-        out["remind"] = {"min": int(rm.group(1)), "text": rm.group(2).strip()[:200]}
-        if m.user_id:
+    if m.stream and not atts:
+        def gen():
+            full = ""
             try:
-                remind(Rem(user_id=m.user_id, minutes=int(rm.group(1)), txt=rm.group(2).strip()[:200]))
-            except Exception:
-                pass
-    if img:
-        out["image_prompt"] = img.group(1).strip()
-        out["use_last"] = use_last
-    return out
+                for chunk in call_model_stream(turns, m.voice, extra, mem):
+                    full += chunk
+                    yield json.dumps({"t": chunk}, ensure_ascii=False) + "\n"
+            except Exception as e:
+                LASTERR.append("chat-stream: " + str(e)[:200])
+                try:
+                    full = pool_call(turns, m.voice, extra, mem)
+                except Exception as e2:
+                    LASTERR.append("pool: " + str(e2)[:200])
+                    full = ""
+            yield json.dumps({"final": post_process(full, settings, m)}, ensure_ascii=False) + "\n"
+        return StreamingResponse(gen(), media_type="application/x-ndjson")
+    return post_process(reply, settings, m)
 
 _tc = None
 def tts_client():
