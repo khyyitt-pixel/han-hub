@@ -152,6 +152,12 @@ def ground_poem(text):
                         seen.add(x["url"])
                         hits.append(x)
         hits.sort(key=lambda x: -len(words & set(norm(x.get("title", "")).split())))
+        best = max([len(words & set(norm(x.get("title", "")).split())) for x in hits] or [0])
+        if best < min(3, max(1, len(words))):
+            for ti, bu in ddg("aldiwan.net " + q, 8):
+                mm = re.search(r"aldiwan\\.net/(poem\\d+\\.html)", bu)
+                if mm and "/" + mm.group(1) not in seen:
+                    hits.insert(0, {"url": "/" + mm.group(1), "title": ti.split(" - ")[0], "poet_name": ""})
         for hit in hits[:2]:
             u = "https://www.aldiwan.net" + hit["url"]
             try:
