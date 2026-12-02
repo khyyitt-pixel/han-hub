@@ -1,4 +1,4 @@
-# Nouri chat
+# HanHub
 
 A small Egyptian-Arabic AI chat assistant (FastAPI + Gemini). Each visitor gets a private memory keyed by a random id stored in their browser.
 
