@@ -230,7 +230,7 @@ async function send(v,fl,voice){
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   if(imgs.length){const ks=[];for(const f of imgs){const k="a"+Date.now()+"i"+ks.length;await idbPut(k,b64blob(f.data,f.mime));ks.push(k)}uExtra={imgs:ks}}
   try{
-    const ac=new AbortController();const to=setTimeout(()=>ac.abort(),70000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body:JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||""})});
+    const ac=new AbortController();const to=setTimeout(()=>ac.abort(),70000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body:JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice,has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||""})});
     clearTimeout(to);const j=await r.json();w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
@@ -244,7 +244,7 @@ async function send(v,fl,voice){
         else{w.classList.remove("typing");j.reply=(ij.message||"معرفتش أعمل الصورة دلوقتي.")+" بس أقدر أوصفلك الصورة بالكلام، أو أكتبلك برومبت جاهز تستخدمه في أي برنامج رسم. تحب؟";w.textContent=j.reply}}catch(e){w.classList.remove("typing");j.reply="معرفتش أعمل الصورة دلوقتي. أقدر أوصفهالك بالكلام أو أكتبلك برومبت جاهز. تحب؟";w.textContent=j.reply}
     }else{
       w.textContent=j.reply;poemActions(w,j.reply);
-      if((voice||mode==="voice")&&!busy&&j.reply){const sp=await speak(w,j.reply);if(sp)bExtra=sp}}
+      if(mode==="voice"&&!busy&&j.reply){const sp=await speak(w,j.reply);if(sp)bExtra=sp}}
     if(!busy){hist.push(Object.assign({role:"user",text:label,t:time},uExtra),Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));hist=hist.slice(-40);if(cur().title==="محادثة جديدة"){cur().title=(label||"").replace(/^[🎤📎]\s*/u,"");cur().title=cp(cur().title,32)||"محادثة"}saveChats();renderList()}
   }catch(err){w.classList.remove("typing");w.textContent="السيرفر أتأخر في الرد، جرب تاني كمان شوية 🙏"}
   scroll()}
