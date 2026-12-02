@@ -162,6 +162,7 @@ def ground_poem(text):
                         seen.add(x["url"])
                         hits.append(x)
         hits.sort(key=lambda x: -len(words & set(norm(x.get("title", "")).split())))
+        LASTERR.append("Q=" + repr(qs) + " TOP=" + repr([x.get("title","")[:25] for x in hits[:6]]))
         best = max([len(words & set(norm(x.get("title", "")).split())) for x in hits] or [0])
         if best < min(3, max(1, len(words))):
             for ti, bu in ddg("aldiwan.net " + q, 8):
