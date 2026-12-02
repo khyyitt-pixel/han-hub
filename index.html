@@ -118,7 +118,7 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 const HA='<svg class="ha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="currentColor">HA</text></svg>';
 let chats=[];try{chats=JSON.parse(localStorage.getItem("chats2")||"[]")}catch(e){chats=[]}
 if(!chats.length){let old=[];try{old=JSON.parse(localStorage.getItem("hist2")||"[]")}catch(e){}chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:old,ts:Date.now()}]}
-let curId=localStorage.getItem("curChat");if(!chats.find(c=>c.id===curId))curId=chats[0].id;
+let curId=localStorage.getItem("curChat");const latest=()=>[...chats].sort((a,b)=>b.ts-a.ts)[0].id;if(!chats.find(c=>c.id===curId))curId=latest();localStorage.setItem("curChat",curId);
 const cur=()=>chats.find(c=>c.id===curId);
 chats.forEach(c=>{c.title=(c.title||"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"").trim()||"محادثة"});
 let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
@@ -133,7 +133,7 @@ async function syncDown(){try{const r=await sb.from("chats").select("*");const r
   for(const x of remote){const t=new Date(x.updated_at).getTime();const l=chats.find(c=>c.id===x.id);if(!l)chats.push({id:x.id,title:x.title,msgs:x.msgs,ts:t});else if(t>l.ts){l.title=x.title;l.msgs=x.msgs;l.ts=t}}
   const p=await sb.from("profiles").select("memory").maybeSingle();if(p.data&&Array.isArray(p.data.memory)){p.data.memory.forEach(m=>{if(!mem.includes(m))mem.push(m)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
   chats=chats.filter((c,i)=>c.msgs.length||c.id===curId||remote.find(x=>x.id===c.id));
-  if(!chats.find(c=>c.id===curId))curId=chats[0].id;hist=cur().msgs;localStorage.setItem("chats2",JSON.stringify(chats));await pushAll();showChat();renderList()}catch(e){}}
+  if(!chats.find(c=>c.id===curId))curId=latest();localStorage.setItem("curChat",curId);hist=cur().msgs;localStorage.setItem("chats2",JSON.stringify(chats));await pushAll();showChat();renderList()}catch(e){}}
 let vsel=localStorage.getItem("voice")||"f";
 const tr=document.getElementById("tr"),clip=document.getElementById("clip");const log=document.getElementById("log"),t=document.getElementById("t"),act=document.getElementById("act"),rt=document.getElementById("rt"),chip=document.getElementById("chip"),fi=document.getElementById("fi");
 const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
@@ -240,7 +240,7 @@ async function send(v,fl,voice){
 stat();
 const dr=document.getElementById("dr"),cl=document.getElementById("cl");
 const cs=document.getElementById("cs");cs.oninput=()=>renderList();
-function renderList(){cl.innerHTML="";const q=cs.value.trim().toLowerCase();[...chats].filter(c=>!q||c.title.toLowerCase().includes(q)).sort((a,b)=>b.ts-a.ts).forEach(c=>{const d=document.createElement("div");d.className="ci"+(c.id===curId?" on":"");
+function renderList(){cl.innerHTML="";const q=cs.value.trim().toLowerCase();[...chats].filter(c=>!q||c.title.toLowerCase().includes(q)||(c.msgs||[]).some(m=>(m.text||"").toLowerCase().includes(q))).sort((a,b)=>b.ts-a.ts).forEach(c=>{const d=document.createElement("div");d.className="ci"+(c.id===curId?" on":"");
   d.innerHTML='<span></span><button title="تعديل الاسم">✏️</button><button title="حذف">🗑</button>';d.firstChild.textContent=c.title;
   d.onclick=e=>{if(e.target.tagName==="BUTTON")return;saveChats();curId=c.id;hist=c.msgs;localStorage.setItem("curChat",curId);showChat();renderList();dr.classList.remove("on")};
   const [b1,b2]=d.querySelectorAll("button");
