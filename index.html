@@ -6,31 +6,56 @@
 <meta name="theme-color" content="#0a0b10">
 <title>HanHub</title>
 <style>
-:root{--gold:#d8b46a;--gold2:#f3dca2;--gold3:#8a6a2c;--bg:#0a0b10;--panel:#12141c;--line:rgba(216,180,106,.22)}
-*{box-sizing:border-box}
+:root{--gold:#d8b46a;--gold2:#f3dca2;--gold3:#8a6a2c;--bg:#0a0b10;--panel:#161922;--line:rgba(216,180,106,.22)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
-body{margin:0;color:#ece8dd;font-family:"Segoe UI",Tahoma,system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;
-background:radial-gradient(1200px 520px at 50% -140px,rgba(216,180,106,.16),transparent 60%),var(--bg)}
-header{padding:calc(14px + env(safe-area-inset-top)) 16px 10px;text-align:center;border-bottom:1px solid var(--line);
-background:linear-gradient(180deg,rgba(18,20,28,.95),rgba(10,11,16,.7))}
-.logo{width:132px;height:132px;display:block;margin:0 auto;filter:drop-shadow(0 4px 18px rgba(216,180,106,.28))}
-.brand{margin:2px 0 0;font-family:Georgia,"Times New Roman",serif;letter-spacing:.42em;font-size:15px;font-weight:600;
-background:linear-gradient(90deg,var(--gold3),var(--gold2),var(--gold3));-webkit-background-clip:text;background-clip:text;color:transparent;padding-inline-start:.42em}
-.sub{margin-top:3px;font-size:11px;color:#8d8778;letter-spacing:.18em}
-.rule{display:flex;align-items:center;gap:10px;justify-content:center;margin-top:8px;color:var(--gold3)}
-.rule i{height:1px;width:64px;background:linear-gradient(90deg,transparent,var(--gold3))}
-.rule i:last-child{transform:scaleX(-1)}
-.rule b{width:6px;height:6px;transform:rotate(45deg);background:var(--gold);display:block}
-#log{flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
-.m{max-width:84%;padding:11px 15px;border-radius:16px;white-space:pre-wrap;line-height:1.7;font-size:15.5px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
-.u{align-self:flex-start;background:linear-gradient(135deg,#f0d28a,#b88f3e);color:#1a1405;border-end-start-radius:4px;font-weight:500}
-.b{align-self:flex-end;background:var(--panel);border:1px solid var(--line);border-end-end-radius:4px}
-form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(18,20,28,.96);border-top:1px solid var(--line)}
-input:not([type=file]){flex:1;min-width:0;padding:13px 16px;border-radius:14px;border:1px solid var(--line);background:#0d0f15;color:#eee;font-size:16px;outline:none}
-input:focus{border-color:var(--gold)}
-button{padding:0 20px;border:0;border-radius:14px;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;font-size:16px;font-weight:700;cursor:pointer}
-button:active{transform:scale(.97)}
-.ic{padding:0 12px;background:#0d0f15;border:1px solid var(--line);font-size:18px}.ic.rec{background:#7a1f1f;animation:p 1s infinite}@keyframes p{50%{opacity:.5}}</style>
+body{margin:0;color:#ece8dd;font-family:"Segoe UI",Tahoma,system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;background:var(--bg)}
+header{display:flex;align-items:center;gap:12px;padding:calc(8px + env(safe-area-inset-top)) 14px 8px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#171a23,#0f1118)}
+.logo{width:48px;height:48px;flex:none;filter:drop-shadow(0 2px 8px rgba(216,180,106,.3))}
+.hd{display:flex;flex-direction:column;line-height:1.2}
+.brand{font-family:Georgia,"Times New Roman",serif;letter-spacing:.34em;font-size:15px;font-weight:600;background:linear-gradient(90deg,var(--gold3),var(--gold2),var(--gold3));-webkit-background-clip:text;background-clip:text;color:transparent}
+.st{font-size:11.5px;color:#8d8778;margin-top:2px}
+.st:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#5fd38a;margin-inline-end:5px}
+#log{flex:1;overflow-y:auto;padding:14px 12px 10px;display:flex;flex-direction:column;gap:3px;scroll-behavior:smooth;
+background-color:#0b0d13;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23d8b46a' stroke-opacity='.07' stroke-width='1.2'%3E%3Cpath d='M36 6l6 6-6 6-6-6z'/%3E%3Cpath d='M0 42l6 6-6 6M72 42l-6 6 6 6'/%3E%3Ccircle cx='36' cy='54' r='4'/%3E%3Cpath d='M8 14h10M54 14h10'/%3E%3C/g%3E%3C/svg%3E")}
+.row{display:flex;margin:1px 0}
+.row.u{justify-content:flex-start}.row.b{justify-content:flex-end}
+.m{position:relative;max-width:82%;padding:7px 11px 5px;border-radius:12px;line-height:1.65;font-size:15.5px;box-shadow:0 1px 3px rgba(0,0,0,.5);word-wrap:break-word;overflow-wrap:anywhere}
+.u .m{background:linear-gradient(135deg,#ecd08a,#c19a47);color:#1d1606;border-top-right-radius:3px}
+.b .m{background:#1b1e29;border:1px solid var(--line);border-top-left-radius:3px}
+.u .m:before,.b .m:before{content:"";position:absolute;top:0;width:9px;height:11px}
+.u .m:before{right:-8px;background:#ecd08a;clip-path:polygon(0 0,100% 0,0 100%)}
+.b .m:before{left:-8px;background:#1b1e29;clip-path:polygon(100% 0,0 0,100% 100%)}
+.tx{white-space:pre-wrap}
+.meta{display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:10.5px;opacity:.7;margin-top:1px;direction:ltr}
+.u .meta{color:#4a3a14;opacity:.85}
+.tick{font-size:12px;letter-spacing:-3px;color:#2c7a8c}
+.u .tick{color:#1f5a73}
+.ha{width:15px;height:15px;color:var(--gold)}
+.u .ha{color:#6b5220}
+.vc{display:flex;align-items:center;gap:9px;min-width:220px;direction:ltr}
+.pl{flex:none;width:38px;height:38px;border-radius:50%;border:0;background:#1d1606;color:var(--gold2);font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.b .pl{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806}
+.wf{flex:1;display:flex;align-items:center;gap:2px;height:32px;cursor:pointer;touch-action:none}
+.wf i{flex:1;min-width:2px;border-radius:2px;background:currentColor;opacity:.38}
+.wf i.on{opacity:1}
+.u .wf{color:#1d1606}.b .wf{color:var(--gold)}
+.vt{font-size:11px;font-variant-numeric:tabular-nums;opacity:.8}
+.vb{display:flex;justify-content:space-between;align-items:center;direction:ltr;margin-top:1px}
+.vb .meta{margin:0}
+#chip{display:none;padding:6px 14px;font-size:13px;color:var(--gold2);background:#12141c;border-top:1px solid var(--line);cursor:pointer}
+form{display:flex;align-items:flex-end;gap:7px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#10121a;border-top:1px solid var(--line)}
+.bx{flex:1;display:flex;align-items:center;gap:2px;background:#1a1d27;border:1px solid var(--line);border-radius:24px;padding:0 6px;min-width:0}
+.bx:focus-within{border-color:var(--gold)}
+input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;color:#eee;font-size:16px;outline:none}
+.ic{flex:none;width:38px;height:38px;border:0;background:transparent;color:#a99a76;font-size:19px;cursor:pointer;border-radius:50%;padding:0}
+.sd{flex:none;width:46px;height:46px;border:0;border-radius:50%;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;font-size:19px;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center}
+.sd.rec{background:#b3261e;color:#fff;animation:p 1s infinite}
+@keyframes p{50%{opacity:.6}}
+#rt{display:none;flex:1;align-items:center;gap:8px;padding:0 10px;color:#ff8a80;direction:ltr;font-variant-numeric:tabular-nums}
+#rt:before{content:"";width:9px;height:9px;border-radius:50%;background:#e53935;animation:p 1s infinite}
+.typing{opacity:.7}
+</style>
 </head>
 <body>
 <header>
@@ -60,23 +85,41 @@ button:active{transform:scale(.97)}
 <path d="M92 156h16M100 152v8" stroke="url(#g)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
 <path d="M100 40l3 4-3 4-3-4z" fill="url(#g)"/>
 </svg>
-<div class="brand">HANHUB</div>
-<div class="rule"><i></i><b></b><i></i></div>
+<div class="hd"><div class="brand">HANHUB</div><div class="st">متصل</div></div>
 </header>
 <div id="log"></div>
-<div id="chip" style="display:none;padding:6px 14px;font-size:13px;color:var(--gold2)"></div>
-<form id="f"><button type="button" id="mic" class="ic" title="رسالة صوتية">🎤</button><button type="button" id="clip" class="ic" title="ارفع ملف أو صورة">📎</button><input id="t" placeholder="اكتب رسالتك..." autocomplete="off"><button>إرسال</button><input type="file" id="fi" hidden accept="image/*,application/pdf,text/*,.txt,.md,.csv,.json"></form>
+<div id="chip"></div>
+<form id="f">
+<div class="bx"><button type="button" id="clip" class="ic" title="ارفع ملف أو صورة">📎</button><input id="t" class="t" placeholder="اكتب رسالة" autocomplete="off"><div id="rt">0:00</div></div>
+<button type="button" id="act" class="sd" title="إرسال">🎤</button>
+<input type="file" id="fi" hidden accept="image/*,application/pdf,text/*,.txt,.md,.csv,.json">
+</form>
 <script>
-let hist = [];
-try { hist = JSON.parse(localStorage.getItem("hist") || "[]"); } catch (e) { hist = []; }
-const log=document.getElementById("log"),t=document.getElementById("t");
-function add(txt,c){const d=document.createElement("div");d.className="m "+c;d.textContent=txt;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+const HA='<svg class="ha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="currentColor">HA</text></svg>';
+let hist=[];try{hist=JSON.parse(localStorage.getItem("hist")||"[]")}catch(e){hist=[]}
+const log=document.getElementById("log"),t=document.getElementById("t"),act=document.getElementById("act"),rt=document.getElementById("rt"),chip=document.getElementById("chip"),fi=document.getElementById("fi");
+const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
+function scroll(){log.scrollTop=log.scrollHeight}
+function meta(c,time,tick){return '<div class="meta">'+(c==="b"?HA:"")+'<span>'+time+'</span>'+(tick?'<span class="tick">✓✓</span>':"")+'</div>'}
+function add(txt,c,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
+  m.innerHTML='<div class="tx"></div>'+meta(c,time||hm(new Date()),c==="u");m.firstChild.textContent=txt;r.appendChild(m);log.appendChild(r);scroll();return m.firstChild}
+function addVoice(c,src,peaks,dur,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
+  const bars=peaks.map(p=>'<i style="height:'+Math.max(12,Math.round(p*100))+'%"></i>').join("");
+  m.innerHTML='<div class="vc"><button type="button" class="pl">▶</button><div class="wf">'+bars+'</div></div><div class="vb"><span class="vt">'+fmt(dur)+'</span>'+meta(c,time||hm(new Date()),c==="u")+'</div>';
+  const a=new Audio(src),pl=m.querySelector(".pl"),vt=m.querySelector(".vt"),bs=[...m.querySelectorAll(".wf i")];
+  const paint=()=>{const f=a.duration?a.currentTime/a.duration:0;bs.forEach((b,i)=>b.classList.toggle("on",i/bs.length<f));vt.textContent=fmt(a.playing||a.currentTime?a.currentTime:dur)};
+  a.ontimeupdate=paint;a.onended=()=>{pl.textContent="▶";a.currentTime=0;bs.forEach(b=>b.classList.remove("on"));vt.textContent=fmt(dur)};
+  pl.onclick=()=>{if(a.paused){document.querySelectorAll("audio").forEach(x=>x.pause());a.play();pl.textContent="❚❚"}else{a.pause();pl.textContent="▶"}};
+  m.querySelector(".wf").onclick=e=>{const rc=e.currentTarget.getBoundingClientRect();if(a.duration){a.currentTime=a.duration*((e.clientX-rc.left)/rc.width);paint()}};
+  r.appendChild(m);log.appendChild(r);scroll();return m}
 add("أهلاً! أنا HanHub، اسألني أي حاجة 👋","b");
-hist.forEach(h=>add(h.text,h.role==="user"?"u":"b"));
-
-let pend=null;const chip=document.getElementById("chip"),fi=document.getElementById("fi"),mic=document.getElementById("mic");
-function setPend(p){pend=p;chip.style.display=p?"block":"none";chip.textContent=p?"📎 "+p.name+" (اضغط للإلغاء)":"";}
+hist.forEach(h=>add(h.text,h.role==="user"?"u":"b",h.t));
+let pend=null;
+function setPend(p){pend=p;chip.style.display=p?"block":"none";chip.textContent=p?"📎 "+p.name+" (اضغط للإلغاء)":"";upd()}
 chip.onclick=()=>setPend(null);
+function upd(){if(mr)return;act.textContent=(t.value.trim()||pend)?"➤":"🎤";act.title=act.textContent==="➤"?"إرسال":"رسالة صوتية"}
+t.oninput=upd;
 const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)};
 document.getElementById("clip").onclick=()=>fi.click();
 fi.onchange=async()=>{const f=fi.files[0];fi.value="";if(!f)return;
@@ -88,26 +131,35 @@ fi.onchange=async()=>{const f=fi.files[0];fi.value="";if(!f)return;
 function wav(ab){const d=ab.getChannelData(0),n=d.length,v=new DataView(new ArrayBuffer(44+n*2));const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
   w(0,"RIFF");v.setUint32(4,36+n*2,true);w(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,ab.sampleRate,true);v.setUint32(28,ab.sampleRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n*2,true);
   for(let i=0;i<n;i++){const s=Math.max(-1,Math.min(1,d[i]));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true)}return v.buffer}
-let mr=null,chunks=[];
-mic.onclick=async()=>{
-  if(mr){mr.stop();return}
-  try{const st=await navigator.mediaDevices.getUserMedia({audio:true});mr=new MediaRecorder(st);chunks=[];
+function peaksOf(ab,n=34){const d=ab.getChannelData(0),step=Math.floor(d.length/n)||1,o=[];let mx=0.0001;
+  for(let i=0;i<n;i++){let s=0;for(let j=i*step;j<(i+1)*step&&j<d.length;j++)s=Math.max(s,Math.abs(d[j]));o.push(s);mx=Math.max(mx,s)}return o.map(x=>x/mx)}
+async function wavPeaksFromB64(b){const ab=await new (window.AudioContext||window.webkitAudioContext)().decodeAudioData(Uint8Array.from(atob(b),c=>c.charCodeAt(0)).buffer);return {peaks:peaksOf(ab),dur:ab.duration}}
+let mr=null,chunks=[],t0=0,tm=null,cancelled=false;
+async function startRec(){
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:true});mr=new MediaRecorder(st);chunks=[];cancelled=false;
     mr.ondataavailable=e=>chunks.push(e.data);
-    mr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());mic.classList.remove("rec");mr=null;
+    mr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());clearInterval(tm);rt.style.display="none";t.style.display="";act.classList.remove("rec");mr=null;upd();if(cancelled)return;
       try{const ac=new (window.AudioContext||window.webkitAudioContext)();const buf=await ac.decodeAudioData(await new Blob(chunks).arrayBuffer());
-        setPend({mime:"audio/wav",data:b64(wav(buf)),name:"رسالة صوتية"});document.getElementById("f").requestSubmit();}
+        const w=wav(buf);send("",{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"},{src:URL.createObjectURL(new Blob([w],{type:"audio/wav"})),peaks:peaksOf(buf),dur:buf.duration});}
       catch(e){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}};
-    mr.start();mic.classList.add("rec");}catch(e){add("محتاج تسمح للمايك من المتصفح.","b")}};
-document.getElementById("f").onsubmit=async e=>{
-  e.preventDefault();let v=t.value.trim();const fl=pend;if(!v&&!fl)return;t.value="";setPend(null);add(v||(fl?"📎 "+fl.name:""),"u");if(!v&&fl)v="📎 "+fl.name;
-  const w=add("...","b");
+    mr.start();t0=Date.now();t.style.display="none";rt.style.display="flex";rt.textContent="0:00";tm=setInterval(()=>rt.textContent=fmt((Date.now()-t0)/1000),250);
+    act.classList.add("rec");act.textContent="➤";act.title="ابعت"}
+  catch(e){add("محتاج تسمح للمايك من المتصفح.","b")}}
+act.onclick=()=>{if(mr){mr.stop();return}if(t.value.trim()||pend){document.getElementById("f").requestSubmit();return}startRec()};
+document.getElementById("f").onsubmit=e=>{e.preventDefault();const v=t.value.trim(),fl=pend;if(!v&&!fl)return;t.value="";setPend(null);send(v,fl,null)};
+async function send(v,fl,voice){
+  const time=hm(new Date());
+  if(voice)addVoice("u",voice.src,voice.peaks,voice.dur,time);else add(v||("📎 "+fl.name),"u",time);
+  const w=add("...","b");w.classList.add("typing");
+  const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.name);
   try{
-    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:fl&&v.startsWith("📎 ")?"":v,history:hist.slice(-40),file:fl})});
-    const j=await r.json();w.textContent=j.reply;
-    if(!j.reply.startsWith("السيرفر مشغول")){hist.push({role:"user",text:v},{role:"model",text:j.reply});hist=hist.slice(-40);localStorage.setItem("hist",JSON.stringify(hist));}
-  }catch(err){w.textContent="حصل خطأ في الاتصال، جرب تاني."}
-  log.scrollTop=log.scrollHeight;
-};
+    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40),file:fl,voice:!!voice})});
+    const j=await r.json();w.classList.remove("typing");w.textContent=j.reply;
+    if(j.audio){try{const x=await wavPeaksFromB64(j.audio);const bytes=Uint8Array.from(atob(j.audio),c=>c.charCodeAt(0));const row=w.closest(".row");const nv=addVoice("b",URL.createObjectURL(new Blob([bytes],{type:j.mime||"audio/wav"})),x.peaks,x.dur,hm(new Date()));row.remove();}catch(e){}}
+    if(!j.reply.startsWith("السيرفر مشغول")){hist.push({role:"user",text:label,t:time},{role:"model",text:j.reply,t:hm(new Date())});hist=hist.slice(-40);localStorage.setItem("hist",JSON.stringify(hist))}
+  }catch(err){w.classList.remove("typing");w.textContent="حصل خطأ في الاتصال، جرب تاني."}
+  scroll()}
+upd();
 </script>
 </body>
 </html>
