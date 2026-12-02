@@ -75,8 +75,11 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     cfg_plain = types.GenerateContentConfig(system_instruction=sysi)
     cfg = cfg_search
     last = None
-    for model in MODELS:
-        for attempt in range(3):
+    ntxt = turns[-1]["text"]
+    smart = need_search or bool(att) or len(ntxt) > 160 or bool(re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم", ntxt, re.I))
+    order = MODELS if smart else [MODELS[2], MODELS[0], MODELS[3]]
+    for model in order:
+        for attempt in range(2):
             try:
                 r = client().models.generate_content(model=model, contents=contents, config=cfg)
                 if r.text:
