@@ -78,7 +78,7 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 .gc h2{margin:0;color:var(--gold2);font-size:20px;text-align:center}.gc p,.gc li{font-size:14px;line-height:1.7;color:#cbbf9e;margin:0}.gc ol{margin:0;padding-inline-start:20px}
 .gc input{padding:12px;border-radius:12px;border:1px solid var(--line);background:#0d0f15;color:#eee;font-size:15px;outline:none;direction:ltr}
 .gc button,.gc a.b{padding:12px;border-radius:12px;border:1px solid var(--gold);background:transparent;color:var(--gold2);font-size:15px;cursor:pointer;text-align:center;text-decoration:none}
-.gc .pr{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;border:0;font-weight:700}.gc .sm{border:0;font-size:13px;color:#8d8467}
+.gc .pr{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;border:0;font-weight:700}.gc .gg{display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px;padding:14px;background:#fff;color:#202124;border:0}.gc .sm2{padding:8px;font-size:13px;border-color:#3a3322;color:#cbbf9e}.gc .sm{border:0;font-size:13px;color:#8d8467}
 </style>
 </head>
 <body>
@@ -230,10 +230,11 @@ async function send(v,fl,voice){
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   if(imgs.length){const ks=[];for(const f of imgs){const k="a"+Date.now()+"i"+ks.length;await idbPut(k,b64blob(f.data,f.mime));ks.push(k)}uExtra={imgs:ks}}
   try{
-    const ac=new AbortController();const to=setTimeout(()=>ac.abort(),70000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body:JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg,memory:mem})});
+    const ac=new AbortController();const to=setTimeout(()=>ac.abort(),70000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body:JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||""})});
     clearTimeout(to);const j=await r.json();w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
+    if(j.remind&&window.addRem)window.addRem(j.remind.min,j.remind.text);
     const busy=(j.reply||"").startsWith("السيرفر مشغول");
     if(j.image_prompt){
       w.textContent="🎨 بجهز الصورة...";w.classList.add("typing");
@@ -242,7 +243,7 @@ async function send(v,fl,voice){
         if(ij.image){const row=w.closest(".row");addImage("b","data:"+ij.mime+";base64,"+ij.image);row.remove();{const k="a"+Date.now()+"g";await idbPut(k,b64blob(ij.image,ij.mime));bExtra={img:k}}lastImg={mime:ij.mime,data:ij.image,name:"hanhub.png"}}
         else{w.classList.remove("typing");j.reply=(ij.message||"معرفتش أعمل الصورة دلوقتي.")+" بس أقدر أوصفلك الصورة بالكلام، أو أكتبلك برومبت جاهز تستخدمه في أي برنامج رسم. تحب؟";w.textContent=j.reply}}catch(e){w.classList.remove("typing");j.reply="معرفتش أعمل الصورة دلوقتي. أقدر أوصفهالك بالكلام أو أكتبلك برومبت جاهز. تحب؟";w.textContent=j.reply}
     }else{
-      w.textContent=j.reply;
+      w.textContent=j.reply;poemActions(w,j.reply);
       if((voice||mode==="voice")&&!busy&&j.reply){const sp=await speak(w,j.reply);if(sp)bExtra=sp}}
     if(!busy){hist.push(Object.assign({role:"user",text:label,t:time},uExtra),Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));hist=hist.slice(-40);if(cur().title==="محادثة جديدة"){cur().title=(label||"").replace(/^[🎤📎]\s*/u,"");cur().title=cp(cur().title,32)||"محادثة"}saveChats();renderList()}
   }catch(err){w.classList.remove("typing");w.textContent="السيرفر أتأخر في الرد، جرب تاني كمان شوية 🙏"}
@@ -297,10 +298,30 @@ b.onclick=async()=>{if(dp){dp.prompt();dp=null;return}
   alert(t)};
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();dp=e});document.getElementById("cl").after(b)})();
 
+(function(){const P={"":"💬 عادي","poet":"🪶 شاعر (قصيدة مشكولة وإلقاء)","english":"🎓 معلم انجليزي","persona":"🧠 قراءة شخصية من كلام"};
+const box=document.createElement("div");box.className="kb";box.style.display="flex";box.style.flexWrap="wrap";box.style.gap="6px";
+const st=document.querySelector(".st");
+function show(){const m=localStorage.getItem("pmode")||"";st.textContent=m?"وضع: "+P[m].split(" ")[1]:"متصل";[...box.querySelectorAll("button")].forEach(b=>{b.style.borderColor=(b.dataset.m===m)?"#d4af37":"#3a3322";b.style.color=(b.dataset.m===m)?"#f2d77c":"#cbbf9e"})}
+Object.keys(P).forEach(k=>{const b=document.createElement("button");b.dataset.m=k;b.textContent=P[k];b.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #3a3322;background:transparent;font-size:12.5px;cursor:pointer";b.onclick=()=>{if(k)localStorage.setItem("pmode",k);else localStorage.removeItem("pmode");show()};box.appendChild(b)});
+document.getElementById("cl").after(box);show();
+window.setPersona=k=>{if(k)localStorage.setItem("pmode",k);else localStorage.removeItem("pmode");show()}})();
+// reminders (works while app is open or installed as app)
+(function(){function get(){try{return JSON.parse(localStorage.getItem("rems")||"[]")}catch(e){return[]}}
+window.addRem=(min,txt)=>{const r=get();r.push({at:Date.now()+min*60000,txt:txt});localStorage.setItem("rems",JSON.stringify(r));if("Notification" in window&&Notification.permission==="default")Notification.requestPermission()};
+function tick(){const r=get(),now=Date.now(),keep=[];r.forEach(x=>{if(x.at<=now){const t="⏰ "+x.txt;try{if("Notification" in window&&Notification.permission==="granted")new Notification("HanHub",{body:x.txt,icon:"/icon-192.png"})}catch(e){}try{add(t,"b",hm(new Date()));scroll()}catch(e){}}else keep.push(x)});if(keep.length!==r.length)localStorage.setItem("rems",JSON.stringify(keep))}
+setInterval(tick,15000);tick()})();
+// poem actions: recite + card
+function poemActions(w,text){if(localStorage.getItem("pmode")!=="poet"||!text||text.length<30)return;const d=document.createElement("div");d.style.cssText="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap";
+const mk=(l,f)=>{const b=document.createElement("button");b.textContent=l;b.style.cssText="padding:6px 10px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer";b.onclick=f;d.appendChild(b);return b};
+const rb=mk("🔊 إلقاء",async()=>{rb.textContent="...";try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text.slice(0,900),voice:"Charon"})});const tj=await tr.json();if(tj.audio){const a=new Audio("data:audio/wav;base64,"+tj.audio);a.play()}else alert("الإلقاء مش متاح دلوقتي")}catch(e){alert("الإلقاء مش متاح دلوقتي")}rb.textContent="🔊 إلقاء"});
+mk("🖼 بطاقة للمشاركة",()=>{const lines=text.replace(/\*|#|`/g,"").split("\n").map(x=>x.trim()).filter(Boolean).slice(0,14);const W=1080,H=Math.max(900,260+lines.length*84),c=document.createElement("canvas");c.width=W;c.height=H;const g=c.getContext("2d");const gr=g.createLinearGradient(0,0,W,H);gr.addColorStop(0,"#0b0d12");gr.addColorStop(1,"#1a1608");g.fillStyle=gr;g.fillRect(0,0,W,H);g.strokeStyle="#d4af37";g.lineWidth=4;g.strokeRect(36,36,W-72,H-72);g.fillStyle="#d4af37";g.font="bold 34px sans-serif";g.textAlign="center";g.direction="rtl";g.fillText("✦ HANHUB ✦",W/2,110);g.fillStyle="#f4ecd2";g.font="46px serif";lines.forEach((l,i)=>g.fillText(l.slice(0,44),W/2,200+i*84));c.toBlob(async b=>{const f=new File([b],"poem.png",{type:"image/png"});if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){}}const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="poem.png";a.click()})});
+w.appendChild(d)}
+
 const gate=document.createElement("div");gate.className="gate";gate.style.display="none";document.body.appendChild(gate);
 function gset(html){gate.innerHTML='<div class="gc">'+html+'</div>';gate.style.display="flex"}
 function gclose(){gate.style.display="none"}
-function gLogin(){gset('<h2>HanHub</h2><p>سجّل دخول عشان محادثاتك تتحفظ وتظهر على أي جهاز.</p><input id="ge" type="email" placeholder="your@email.com"><button class="pr" id="gs">ابعتلي لينك الدخول على الإيميل</button><div id="gm" class="sm"></div><button id="gk" class="sm">تخطي والدخول من غير حساب</button>');
+function gLogin(){gset('<h2>HanHub</h2><p>سجّل دخول عشان محادثاتك تتحفظ وتظهر على أي جهاز.</p><button class="pr gg" id="gg"><svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> تسجيل الدخول بحساب Google</button><div id="gm" class="sm"></div><div class="sm">أو بالإيميل:</div><input id="ge" type="email" placeholder="your@email.com"><button class="sm2" id="gs">ابعتلي لينك الدخول على الإيميل</button><button id="gk" class="sm">تخطي والدخول من غير حساب</button>');
+ gate.querySelector("#gg").onclick=async()=>{const m=gate.querySelector("#gm");m.textContent="...";const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/"}});if(r.error)m.textContent="دخول Google لسه مش متفعل. استخدم الإيميل او تخطى دلوقتي."};
  gate.querySelector("#gs").onclick=async()=>{const v=gate.querySelector("#ge").value.trim();if(!v.includes("@"))return;const m=gate.querySelector("#gm");m.textContent="...";const r=await sb.auth.signInWithOtp({email:v,options:{emailRedirectTo:location.origin+"/"}});m.textContent=r.error?("مقدرتش أبعت: "+r.error.message):"اتبعت لينك على إيميلك، افتحه وهتدخل تلقائي ✅"};
  gate.querySelector("#gk").onclick=()=>{localStorage.setItem("gate","1");gKey()}}
 function gKey(){if(localStorage.getItem("keyd")){gclose();return}
