@@ -312,6 +312,7 @@ async function send(v,fl,voice){
   const time=hm(new Date());let uExtra={},bExtra={};
   if(voice){addVoice("u",voice.src,voice.peaks,voice.dur,time);try{const ub=await (await fetch(voice.src)).blob();const ua="a"+Date.now()+"u";await idbPut(ua,ub);uExtra={type:"voice",aid:ua,dur:voice.dur,peaks:voice.peaks}}catch(e){}}
   else{fl.filter(f=>f.mime.startsWith("image/")).forEach(f=>addImage("u","data:"+f.mime+";base64,"+f.data,time));if(v||fl.some(f=>!f.mime.startsWith("image/")))add(v||("📎 "+fl.map(f=>f.name).join("، ")),"u",time)}
+  try{window.__bumpStreak&&window.__bumpStreak()}catch(e){}
   const w=add("...","b");w.classList.add("typing");
   const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.map(f=>f.name).join("، "));
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
@@ -449,6 +450,36 @@ async function render(c){
 }
 cb.onclick=()=>{if(panel){panel.remove();panel=null;return}panel=el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");cb.after(panel);render(panel)};
 document.getElementById("cl").after(cb);})();
+// night mode: pure-black AMOLED theme, saved across sessions
+(function(){const rt=document.documentElement;
+function apply(on){if(on){rt.style.setProperty("--bg","#000000");rt.style.setProperty("--panel","#0a0a0c")}else{rt.style.removeProperty("--bg");rt.style.removeProperty("--panel")}localStorage.setItem("night",on?"1":"");nb2.textContent=on?"☀️ وضع النهار":"🌙 وضع الليل"}
+const nb2=document.createElement("button");nb2.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+nb2.onclick=()=>apply(localStorage.getItem("night")!=="1");
+apply(localStorage.getItem("night")==="1");
+const cbtn2=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("ملاحظاتي"));
+if(cbtn2)cbtn2.after(nb2)})();
+// daily challenges + streak
+(function(){const CH=["اسألني سؤال كنت مأجل تسأله من زمان","اطلب مني ملخص لأي مقال او لينك عندك","جرب وضع التركيز واشتغل 25 دقيقة متواصلة","اكتبلي 3 حاجات ممتن ليها النهاردة","جرب تكلمني بصوتك بدل الكتابة","اطلب مني خطة ليومك بكرة","ارفع صورة او ملف مهم واسألني عنه","جرب وضع تعلم لغة لمدة 5 دقايق","سألني عن معلومة في مجال بعيد عن مجالك","خليني اظبطلك سي في او حسّن الموجود","اطلب مني فكرة مشروع صغيرة تبدأها","اكتبلي هدفك للاسبوع الجاي وخليني اقسمهولك خطوات","جرب وضع القرارات في حاجة محيراك","اطلب وصفة باللي موجود في البيت","اضف ملاحظة او قايمة في صفحة ملاحظاتي"];
+function dayKey(){const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()}
+function today3(){const d=new Date();const seed=d.getFullYear()*1000+Math.floor((d-new Date(d.getFullYear(),0,0))/864e5);
+ const a=seed*7%CH.length;let b=(seed*13+5)%CH.length,c=(seed*29+11)%CH.length;if(b===a)b=(b+1)%CH.length;if(c===a||c===b)c=(c+2)%CH.length;
+ return[a,b,c].map(i=>CH[i])}
+window.__bumpStreak=function(){const t=new Date().toDateString();let s={c:0,l:""};try{s=JSON.parse(localStorage.getItem("streak")||'{"c":0,"l":""}')}catch(e){}
+ if(s.l===t)return s.c;const y=new Date(Date.now()-864e5).toDateString();s.c=(s.l===y)?s.c+1:1;s.l=t;localStorage.setItem("streak",JSON.stringify(s));return s.c};
+const cbtn3=document.createElement("button");cbtn3.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";cbtn3.textContent="🔥 تحدياتي";
+const cpan=document.createElement("div");cpan.style.cssText="display:none;background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px";
+function crender(){cpan.innerHTML="";let s={c:0};try{s=JSON.parse(localStorage.getItem("streak")||'{"c":0}')}catch(e){}
+ const h=document.createElement("div");h.style.cssText="font-size:14px;margin-bottom:8px;color:#f2d77c";h.textContent="🔥 تحديات النهاردة — سلسلة نشاطك: "+(s.c||0)+" يوم";cpan.appendChild(h);
+ let done=[];try{done=JSON.parse(localStorage.getItem("chal:"+dayKey())||"[]")}catch(e){}
+ today3().forEach((c,i)=>{const row=document.createElement("label");row.style.cssText="display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px;cursor:pointer;color:"+(done[i]?"#9a8f6f":"#e8dfc8");
+  const chk=document.createElement("input");chk.type="checkbox";chk.checked=!!done[i];
+  if(done[i])row.style.textDecoration="line-through";
+  chk.onchange=()=>{done[i]=chk.checked;localStorage.setItem("chal:"+dayKey(),JSON.stringify(done));crender()};
+  row.appendChild(chk);row.appendChild(document.createTextNode(c));cpan.appendChild(row)});
+ const tip=document.createElement("div");tip.style.cssText="font-size:11.5px;color:#9a8f6f;margin-top:8px";tip.textContent="كل يوم فيه تحديات جديدة. ابعتلي اي رسالة يوميا عشان سلسلتك تكمل.";cpan.appendChild(tip)}
+cbtn3.onclick=()=>{const vis=cpan.style.display!=="none";cpan.style.display=vis?"none":"block";if(!vis)crender()};
+const nb3=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("وضع الليل")||b.textContent.includes("وضع النهار"));
+if(nb3)nb3.after(cbtn3);cbtn3.after(cpan)})();
 // notes & lists: synced per user across devices
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function nel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
@@ -497,7 +528,7 @@ setInterval(tick,15000);tick()})();
 // poem actions: recite + card
 function poemActions(w,text){if(localStorage.getItem("pmode")!=="poet"||!text||text.length<30)return;const d=document.createElement("div");d.style.cssText="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap";
 const mk=(l,f)=>{const b=document.createElement("button");b.textContent=l;b.style.cssText="padding:6px 10px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer";b.onclick=f;d.appendChild(b);return b};
-const rb=mk("🔊 إلقاء",async()=>{rb.textContent="...";try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text.slice(0,900),voice:"Charon"})});const tj=await tr.json();if(tj.audio){const a=new Audio("data:audio/wav;base64,"+tj.audio);a.play()}else alert("الإلقاء مش متاح دلوقتي")}catch(e){alert("الإلقاء مش متاح دلوقتي")}rb.textContent="🔊 إلقاء"});
+const rb=mk("🔊 إلقاء",async()=>{rb.textContent="...";const browserVoice=()=>{try{const u=new SpeechSynthesisUtterance(text.replace(/\*|#|`/g,"").slice(0,400));u.lang="ar-EG";speechSynthesis.cancel();speechSynthesis.speak(u);return true}catch(e2){return false}};try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text.slice(0,900),voice:"Charon"})});const tj=await tr.json();if(tj.audio){const a=new Audio("data:audio/wav;base64,"+tj.audio);a.play()}else if(!browserVoice())alert("الإلقاء مش متاح دلوقتي")}catch(e){if(!browserVoice())alert("الإلقاء مش متاح دلوقتي")}rb.textContent="🔊 إلقاء"});
 mk("🖼 بطاقة للمشاركة",()=>{const lines=text.replace(/\*|#|`/g,"").split("\n").map(x=>x.trim()).filter(Boolean).slice(0,14);const W=1080,H=Math.max(900,260+lines.length*84),c=document.createElement("canvas");c.width=W;c.height=H;const g=c.getContext("2d");const gr=g.createLinearGradient(0,0,W,H);gr.addColorStop(0,"#0b0d12");gr.addColorStop(1,"#1a1608");g.fillStyle=gr;g.fillRect(0,0,W,H);g.strokeStyle="#d4af37";g.lineWidth=4;g.strokeRect(36,36,W-72,H-72);g.fillStyle="#d4af37";g.font="bold 34px sans-serif";g.textAlign="center";g.direction="rtl";g.fillText("✦ HANHUB ✦",W/2,110);g.fillStyle="#f4ecd2";g.font="46px serif";lines.forEach((l,i)=>g.fillText(l.slice(0,44),W/2,200+i*84));c.toBlob(async b=>{const f=new File([b],"poem.png",{type:"image/png"});if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){}}const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="poem.png";a.click()})});
 w.appendChild(d)}
 
