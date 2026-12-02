@@ -8,7 +8,7 @@ from google.genai import types
 
 BASE = Path(__file__).parent
 MAX_TURNS = 20
-MODELS = ["gemini-3-flash-preview"]
+MODELS = ["gemini-3-flash-preview", "gemini-flash-latest"]
 SYSTEM = ("انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
           "لو المستخدم كتب بلغة تانية رد بلغته. انت خبير برمجة (بايثون وجافاسكريبت وويب وسيرفرات) وبتشرح بوضوح وتدي كود شغال لما يتطلب. "
           "فكر خطوة بخطوة في المسائل الصعبة وارجع تتأكد من حاجات الحسابات والمعلومات قبل ما ترد. لو الطلب مش واضح اسأل سؤال توضيحي واحد قصير بدل ما تخمن. "
@@ -42,10 +42,10 @@ USER_KEY = contextvars.ContextVar("user_key", default="")
 def client():
     uk = USER_KEY.get()
     if uk:
-        return genai.Client(api_key=uk)
+        return genai.Client(api_key=uk, http_options=types.HttpOptions(api_version="v1beta"))
     global _client
     if _client is None:
-        _client = genai.Client(api_key=get_key())
+        _client = genai.Client(api_key=get_key(), http_options=types.HttpOptions(api_version="v1beta"))
     return _client
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept-Language": "ar,en;q=0.8"}
