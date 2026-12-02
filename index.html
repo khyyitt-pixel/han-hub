@@ -308,7 +308,7 @@ b.onclick=async()=>{if(dp){dp.prompt();dp=null;return}
   alert(t)};
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();dp=e});document.getElementById("cl").after(b)})();
 
-(function(){const P={"":"💬 عادي","poet":"🪶 شاعر (قصيدة مشكولة وإلقاء)","lang":"🌍 معلم لغات","persona":"🧠 قراءة شخصية من كلام"};
+(function(){const P={"":"💬 عادي","poet":"🪶 شاعر (قصيدة مشكولة وإلقاء)","lang":"🌍 معلم لغات","deen":"🕌 ديني","coder":"💻 برمجة","doc":"🩺 طبي","nafsy":"🫂 دعم نفسي","persona":"🧠 قراءة شخصية من كلام"};
 const LG=["العربية","English","Français","Deutsch","Español","Italiano","Türkçe","Русский","中文","日本語","한국어","Português","हिन्दी","Nederlands","Svenska","Polski","Ελληνικά","עברית","فارسی","Bahasa Indonesia"];
 function langPick(){const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;background:#000b;z-index:99;display:flex;align-items:center;justify-content:center";const c=document.createElement("div");c.style.cssText="background:#14141c;border:1px solid #6b5a22;border-radius:16px;padding:14px;max-width:340px;width:90%;max-height:80vh;overflow:auto;text-align:center;color:#f2d77c";c.innerHTML="<div style='margin-bottom:10px'>اختار اللغة اللي عايز تتعلمها</div>";LG.forEach(l=>{const b=document.createElement("button");b.textContent=l;b.style.cssText="display:block;width:100%;margin:5px 0;padding:10px;border-radius:10px;border:1px solid #3a3322;background:transparent;color:#f2d77c;font-size:15px;cursor:pointer";b.onclick=()=>{localStorage.setItem("pmode","lang:"+l);o.remove();show()};c.appendChild(b)});o.onclick=e=>{if(e.target===o)o.remove()};o.appendChild(c);document.body.appendChild(o)}
 const box=document.createElement("div");box.className="kb";box.style.display="flex";box.style.flexWrap="wrap";box.style.gap="6px";
