@@ -200,6 +200,8 @@ def ground_links(text):
     return out
 
 app = FastAPI()
+USAGE = {}
+HOURLY_CAP = 40
 
 class Turn(BaseModel):
     role: str
@@ -325,7 +327,22 @@ def chat(m: Msg, request: Request):
         if LINK_RX.search(text):
             g = ground_links(text)
             extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
-        reply = call_model(turns, atts, m.voice, extra, mem)
+        cid = (request.headers.get("x-client-id", "") or request.client.host or "x")[:60]
+        if not USER_KEY.get():
+            now = time.time()
+            hist_ = [t for t in USAGE.get(cid, []) if now - t < 3600]
+            if len(hist_) >= HOURLY_CAP:
+                return JSONResponse({"reply": "وصلت للحد الاقصى من الرسايل بمفتاح التطبيق (%d في الساعة). اعمل مفتاحك الخاص من القائمة (استخدم مفتاح Gemini الخاص بيا) وكمّل من غير حدود، او جرب بعد شوية 🙏" % HOURLY_CAP})
+            hist_.append(now)
+            USAGE[cid] = hist_
+        try:
+            reply = call_model(turns, atts, m.voice, extra, mem)
+        except Exception as e1:
+            if USER_KEY.get() and any(x in str(e1) for x in ("429", "RESOURCE_EXHAUSTED", "quota", "API key", "403")):
+                USER_KEY.set("")
+                reply = call_model(turns, atts, m.voice, extra, mem)
+            else:
+                raise
     except Exception as e:
         LASTERR.append("chat: " + str(e)[:250])
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
