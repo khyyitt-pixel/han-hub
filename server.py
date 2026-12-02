@@ -1,4 +1,4 @@
-import os, time, base64
+import os, time, base64, io, re, wave
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -105,6 +105,39 @@ def chat(m: Msg):
     except Exception:
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
     return {"reply": reply}
+
+TTS_MODELS = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
+VOICE = os.environ.get("HANHUB_VOICE", "Kore")
+
+class TTSReq(BaseModel):
+    text: str
+
+@app.post("/tts")
+def tts(r: TTSReq):
+    txt = re.sub(r"[*_`#>]+", "", r.text).strip()[:600]
+    if not txt:
+        return JSONResponse({"error": "empty"}, status_code=400)
+    prompt = "قولها بصوت دافي وودود وباللهجة المصرية، بإيقاع طبيعي: " + txt
+    cfg = types.GenerateContentConfig(
+        response_modalities=["AUDIO"],
+        speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(
+            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=VOICE))))
+    last = None
+    for model in TTS_MODELS:
+        for attempt in range(2):
+            try:
+                resp = client().models.generate_content(model=model, contents=prompt, config=cfg)
+                pcm = resp.candidates[0].content.parts[0].inline_data.data
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(pcm)
+                return {"audio": base64.b64encode(buf.getvalue()).decode(), "mime": "audio/wav", "voice": VOICE, "model": model}
+            except Exception as e:
+                last = str(e)
+                if any(x in last for x in ("503", "UNAVAILABLE", "429")):
+                    time.sleep(1.2); continue
+                break
+    return JSONResponse({"error": last[:200] if last else "failed"}, status_code=502)
 
 @app.get("/health")
 def health():
