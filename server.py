@@ -65,7 +65,13 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     if att:
         contents[-1].parts.extend(att)
     sysi = SYSTEM + mem + TAGS + (VOICE_NOTE if voice else "") + extra
-    cfg_search = types.GenerateContentConfig(system_instruction=sysi, tools=[types.Tool(google_search=types.GoogleSearch())])
+    need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price", norm(turns[-1]["text"]) + " " + turns[-1]["text"], re.I))
+    try:
+        fast = types.GenerateContentConfig(system_instruction=sysi, thinking_config=types.ThinkingConfig(thinking_level="low"),
+                                           tools=[types.Tool(google_search=types.GoogleSearch())] if need_search else None)
+    except Exception:
+        fast = types.GenerateContentConfig(system_instruction=sysi)
+    cfg_search = fast
     cfg_plain = types.GenerateContentConfig(system_instruction=sysi)
     cfg = cfg_search
     last = None
