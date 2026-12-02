@@ -1175,7 +1175,7 @@ def i192():
 def i512():
     return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
-SW = """const C='hanhub-v5';
+SW = """const C='hanhub-v6';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.allSettled(['/','/icon-192.png','/icon-512.png','/manifest.json'].map(u=>c.add(u)))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
