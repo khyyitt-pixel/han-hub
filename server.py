@@ -13,6 +13,10 @@ SYSTEM = ("انت HanHub (هان هاب)، مساعد ذكي ودود بتتكل
           "لو المستخدم كتب بلغة تانية رد بلغته. لو مش عارف اسم المستخدم ممكن تسأله بلطف مرة واحدة وتفتكره. "
           "اسمك HanHub دايما، متقولش اسم تاني. انت بتقدر تسمع الرسائل الصوتية، وتقرا الصور والملفات (PDF ونصوص)، وترد بصوتك. "
           "متقولش ابدا انك نموذج نصي بس او انك مش قادر تسمع او تتكلم. لو وصلك صوت، رد على كلامه عادي، والرد هيتحول لصوت تلقائي.")
+TAGS = (" تحكم الصوت: لو المستخدم طلب صوت نسائي/بنات ابدأ ردك بـ [[SET:f]]. لو طلب صوت رجالي/راجل ابدأ بـ [[SET:m]]. "
+        "لو طلب ترد عليه بالريكورد/صوتيا ابدأ بـ [[MODE:voice]]. لو طلب ترد كتابة/بدون ريكورد ابدأ بـ [[MODE:text]]. وبعدها اكد بجملة قصيرة. "
+        "الصور: لو طلب انشاء او رسم او تعديل او دمج صور (او تغيير خلفية)، رد بس بالشكل [[IMAGE: وصف تفصيلي بالانجليزي للصورة المطلوبة او للتعديل المطلوب على الصور المرفقة]] "
+        "ولو التعديل على الصورة اللي اتعملت قبل كده ضيف [[LAST]]. وممكن تكتب جملة قصيرة قبلها.")
 VOICE_NOTE = " الرد ده هيتقال بصوت عالي: خليه قصير (جملتين لتلاتة) بكلام منطوق طبيعي من غير رموز ولا ايموجي ولا قوايم."
 
 def get_key():
@@ -46,16 +50,18 @@ class Msg(BaseModel):
     text: str = ""
     history: list[Turn] = []
     file: Att | None = None
+    files: list[Att] = []
     voice: bool = False
+    has_last: bool = False
 
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
 
-def call_model(turns, att=None, voice=False):
+def call_model(turns, att=None, voice=False, extra=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
-    if att is not None:
-        contents[-1].parts.append(att)
-    cfg = types.GenerateContentConfig(system_instruction=SYSTEM + (VOICE_NOTE if voice else ""))
+    if att:
+        contents[-1].parts.extend(att)
+    cfg = types.GenerateContentConfig(system_instruction=SYSTEM + TAGS + (VOICE_NOTE if voice else "") + extra)
     last = None
     for model in MODELS:
         for attempt in range(3):
@@ -75,22 +81,41 @@ def call_model(turns, att=None, voice=False):
                 break
     raise RuntimeError(last)
 
+def norm(x):
+    x = re.sub(r"[\u064B-\u065F\u0640]", "", x)
+    return x.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ى", "ي").replace("ة", "ه")
+
+def rules(text):
+    s = {}
+    n = norm(text)
+    if len(n) > 90:
+        return s
+    if re.search(r"نسائي|بنات|انثي|صوت بنت|صوت ست|صوت حريمي", n):
+        s["voice"] = "f"
+    elif re.search(r"رجالي|صوت راجل|ذكر|صوت ولد", n):
+        s["voice"] = "m"
+    if re.search(r"بدون ريكورد|من غير ريكورد|بلا ريكورد|بدون صوت|من غير صوت|كتابه", n) and re.search(r"كلمني|رد|ريكورد|صوت", n):
+        s["mode"] = "text"
+    elif re.search(r"ريكورد|رد صوتي|بالصوت|ردود صوتيه|رسايل صوتيه", n):
+        s["mode"] = "voice"
+    return s
+
 @app.post("/chat")
 def chat(m: Msg):
     text = m.text.strip()[:4000]
-    att = None
-    if m.file:
-        if not m.file.mime.startswith(OK_MIME):
+    atts = []
+    for f in ([m.file] if m.file else []) + list(m.files):
+        if not f.mime.startswith(OK_MIME):
             return JSONResponse({"reply": "نوع الملف ده مش مدعوم. جرب صورة أو PDF أو نص أو صوت."})
         try:
-            raw = base64.b64decode(m.file.data)
+            raw = base64.b64decode(f.data)
         except Exception:
             return JSONResponse({"reply": "الملف مش واضح، جرب تاني."})
         if len(raw) > MAX_BYTES:
             return JSONResponse({"reply": "الملف كبير (الحد 3 ميجا). جرب ملف أصغر."})
-        att = types.Part.from_bytes(data=raw, mime_type=m.file.mime)
-        if not text:
-            text = "اسمع/اقرا المرفق ده وجاوب عليه. لو ملف لخصه، لو صورة اوصفها، لو صوت رد على كلامه."
+        atts.append(types.Part.from_bytes(data=raw, mime_type=f.mime))
+    if atts and not text:
+        text = "اسمع/اقرا المرفق ده وجاوب عليه. لو ملف لخصه، لو صورة اوصفها، لو صوت رد على كلامه."
     if not text:
         return JSONResponse({"reply": "اكتب حاجة الأول 🙂"})
     turns = []
@@ -105,10 +130,21 @@ def chat(m: Msg):
         turns.pop()
     turns.append({"role": "user", "text": text})
     try:
-        reply = call_model(turns, att, m.voice)
+        settings = rules(text)
+        extra = (" المستخدم لسه غير اعدادات الصوت وتم تنفيذها فعلا، اكد بجملة قصيرة." if settings else "")
+        reply = call_model(turns, atts, m.voice, extra)
     except Exception:
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
-    return {"reply": reply}
+    for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
+        settings["voice" if k == "SET" else "mode"] = v
+    img = re.search(r"\[\[IMAGE:(.*?)\]\]", reply, re.S)
+    use_last = "[[LAST]]" in reply
+    clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
+    out = {"reply": clean, "settings": settings}
+    if img:
+        out["image_prompt"] = img.group(1).strip()
+        out["use_last"] = use_last
+    return out
 
 _tc = None
 def tts_client():
@@ -151,6 +187,40 @@ def tts(r: TTSReq):
                     time.sleep(1.2); continue
                 break
     return JSONResponse({"error": last[:200] if last else "failed"}, status_code=502)
+
+IMG_MODELS = ["gemini-2.5-flash-image", "gemini-3.1-flash-image-preview", "gemini-2.0-flash-preview-image-generation"]
+
+class ImgReq(BaseModel):
+    prompt: str
+    images: list[Att] = []
+
+@app.post("/image")
+def image(r: ImgReq):
+    parts = []
+    for f in r.images[:3]:
+        try:
+            parts.append(types.Part.from_bytes(data=base64.b64decode(f.data), mime_type=f.mime))
+        except Exception:
+            pass
+    parts.append(types.Part(text=r.prompt[:1500]))
+    cfg = types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"])
+    last = ""
+    for model in IMG_MODELS:
+        try:
+            resp = tts_client().models.generate_content(model=model, contents=[types.Content(role="user", parts=parts)], config=cfg)
+            for p in resp.candidates[0].content.parts:
+                if p.inline_data and p.inline_data.data and p.inline_data.mime_type.startswith("image/"):
+                    return {"image": base64.b64encode(p.inline_data.data).decode(), "mime": p.inline_data.mime_type, "model": model}
+            last = "no image returned"
+        except Exception as e:
+            last = str(e)
+            continue
+    msg = "معرفتش أعمل الصورة دلوقتي."
+    if "429" in last or "RESOURCE_EXHAUSTED" in last:
+        msg = "حد الاستخدام المجاني لتوليد الصور خلص دلوقتي. جرب بعد شوية."
+    elif "NOT_FOUND" in last or "404" in last or "not supported" in last.lower():
+        msg = "موديل الصور مش متاح على المفتاح المجاني ده."
+    return JSONResponse({"message": msg, "error": last[:300]}, status_code=502)
 
 @app.get("/health")
 def health():
