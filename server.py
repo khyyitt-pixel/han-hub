@@ -474,7 +474,7 @@ def rules(text):
 SB_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SB_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 VAPID_PRIV = os.environ.get("VAPID_PRIVATE", "")
-VAPID_PUB = "BCozzbWf5S7Q5yFlcwgVAU0UDbbqgY6vZP9LSfZY6q9LkSfQnVIr6vmDjfdAPpvpVPaA5FnizFmeiiUDVuEmBR8"
+VAPID_PUB = "BKcReehSoC-rN9SS9crDGXLA9tE7o31gmwjoyKKhjNkUTd6DPZ2v-XUznYZOyiyL-mxGQBLLBKzKuEW1N15dTUg"
 
 def sb_req(method, path, body=None):
     if not SB_URL or not SB_KEY:
