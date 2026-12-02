@@ -220,21 +220,25 @@ def en_q(ar):
 
 def medlineplus(q):
     out = []
-    try:
-        _, h = bot_get("https://wsearch.nlm.nih.gov/ws/query?db=healthTopics&term=" + urllib.parse.quote(q[:100]) + "&rettype=brief", 200000, 8)
-        for m in re.finditer(r"<document[^>]*url=\"([^\"]+)\"[^>]*>(.*?)</document>", h, re.S):
-            url = m.group(1)
-            body = m.group(2)
-            ti = re.search(r'<content name="title">(.*?)</content>', body, re.S)
-            sn = re.search(r'<content name="snippet">(.*?)</content>', body, re.S)
-            t = re.sub(r"<[^>]+>", "", ti.group(1)).strip() if ti else ""
-            x = re.sub(r"<[^>]+>", "", sn.group(1)).strip() if sn else ""
-            if t:
-                out.append((t, url, x[:600]))
-            if len(out) >= 2:
-                break
-    except Exception as e:
-        LASTERR.append("medline: " + str(e)[:120])
+    kws = [w.lower() for w in re.findall(r"[A-Za-z]{4,}", q)][:4]
+    for qq in [(q.split() or [q])[0], q[:100]]:
+        try:
+            _, h = bot_get("https://wsearch.nlm.nih.gov/ws/query?db=healthTopics&term=" + urllib.parse.quote(qq[:100]) + "&rettype=brief", 200000, 8)
+            for m in re.finditer(r"<document[^>]*url=\"([^\"]+)\"[^>]*>(.*?)</document>", h, re.S):
+                url = m.group(1)
+                body = m.group(2)
+                ti = re.search(r'<content name="title">(.*?)</content>', body, re.S)
+                sn = re.search(r'<content name="snippet">(.*?)</content>', body, re.S)
+                t = re.sub(r"<[^>]+>", "", htmllib.unescape(ti.group(1))).strip() if ti else ""
+                x = re.sub(r"<[^>]+>", "", htmllib.unescape(sn.group(1))).strip() if sn else ""
+                if t and (not kws or any(k in t.lower() for k in kws)):
+                    out.append((t, url, x[:600]))
+                if len(out) >= 2:
+                    break
+        except Exception as e:
+            LASTERR.append("medline: " + str(e)[:120])
+        if out:
+            break
     return out
 
 def fetch_trusted(site, q, label, k=1):
