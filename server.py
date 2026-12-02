@@ -1979,6 +1979,58 @@ def mail_send(b: dict = Body(...)):
         LASTERR.append("mail_send: " + str(e)[:200])
         return JSONResponse({"ok": False, "error": "send_failed"}, status_code=502)
 
+# ================= notes & lists (synced across devices) =================
+@app.get("/notes")
+def notes_list(user_id: str = ""):
+    if not user_id:
+        return {"notes": []}
+    try:
+        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(user_id) + "&select=id,kind,title,body,items,updated_at&order=updated_at.desc&limit=50") or []
+    except Exception as e:
+        LASTERR.append("notes_list: " + str(e)[:150])
+        rows = []
+    return {"notes": rows}
+
+@app.post("/notes")
+def notes_create(b: dict = Body(...)):
+    user_id = (b.get("user_id") or "").strip()
+    kind = b.get("kind") if b.get("kind") in ("note", "list") else "note"
+    title = (b.get("title") or "").strip()[:120]
+    if not user_id or not title:
+        return JSONResponse({"ok": False, "error": "missing_fields"}, status_code=400)
+    row = {"user_id": user_id, "kind": kind, "title": title, "body": (b.get("body") or "")[:5000], "items": b.get("items") or []}
+    try:
+        out = sb_req("POST", "notes", row) or []
+        return {"ok": True, "note": out[0] if out else row}
+    except Exception as e:
+        LASTERR.append("notes_create: " + str(e)[:150])
+        return JSONResponse({"ok": False, "error": "save_failed"}, status_code=502)
+
+@app.post("/notes/update")
+def notes_update(b: dict = Body(...)):
+    user_id, nid = (b.get("user_id") or "").strip(), (b.get("id") or "").strip()
+    if not (user_id and nid):
+        return JSONResponse({"ok": False}, status_code=400)
+    patch = {}
+    if b.get("title") is not None:
+        patch["title"] = str(b["title"])[:120]
+    if b.get("body") is not None:
+        patch["body"] = str(b["body"])[:5000]
+    if b.get("items") is not None:
+        patch["items"] = b["items"]
+    if patch:
+        patch["updated_at"] = "now()"
+        db_exec(lambda: sb_req("PATCH", "notes?id=eq." + nid + "&user_id=eq." + urllib.parse.quote(user_id), patch), "notes_up")
+    return {"ok": True}
+
+@app.post("/notes/delete")
+def notes_delete(b: dict = Body(...)):
+    user_id, nid = (b.get("user_id") or "").strip(), (b.get("id") or "").strip()
+    if not (user_id and nid):
+        return JSONResponse({"ok": False}, status_code=400)
+    db_exec(lambda: sb_req("DELETE", "notes?id=eq." + nid + "&user_id=eq." + urllib.parse.quote(user_id)), "notes_del")
+    return {"ok": True}
+
 @app.get("/health")
 def health():
     return {"ok": True}
