@@ -55,7 +55,7 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 #rt{display:none;flex:1;font-size:16px;align-items:center;gap:8px;padding:0 10px;color:#ff8a80;direction:ltr;font-variant-numeric:tabular-nums}
 #rt:before{content:"";width:9px;height:9px;border-radius:50%;background:#e53935;animation:p 1s infinite}
 .typing{opacity:.7}
-.vo{margin-inline-start:auto;border:1px solid var(--line);background:#12141c;color:var(--gold2);border-radius:16px;padding:6px 12px;font-size:13px;cursor:pointer}</style>
+.vo{margin-inline-start:auto;border:1px solid var(--line);background:#12141c;color:var(--gold2);border-radius:16px;padding:6px 12px;font-size:13px;cursor:pointer}.pic{display:block;max-width:100%;width:260px;border-radius:9px}</style>
 </head>
 <body>
 <header>
@@ -85,19 +85,19 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 <path d="M92 156h16M100 152v8" stroke="url(#g)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
 <path d="M100 40l3 4-3 4-3-4z" fill="url(#g)"/>
 </svg>
-<div class="hd"><div class="brand">HANHUB</div><div class="st">متصل</div></div><button type="button" id="vo" class="vo" title="صوت الرد"></button>
+<div class="hd"><div class="brand">HANHUB</div><div class="st">متصل</div></div>
 </header>
 <div id="log"></div>
 <div id="chip"></div>
 <form id="f">
 <div class="bx"><button type="button" id="clip" class="ic" title="ارفع ملف أو صورة">📎</button><input id="t" class="t" placeholder="اكتب رسالة" autocomplete="off"><button type="button" id="tr" class="ic" title="إلغاء" style="display:none;color:#ff8a80">🗑</button><div id="rt">0:00</div></div>
 <button type="button" id="act" class="sd" title="إرسال">🎤</button>
-<input type="file" id="fi" hidden accept="image/*,application/pdf,text/*,.txt,.md,.csv,.json">
+<input type="file" id="fi" multiple hidden accept="image/*,application/pdf,text/*,.txt,.md,.csv,.json">
 </form>
 <script>
 const HA='<svg class="ha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="currentColor">HA</text></svg>';
 let hist=[];try{hist=JSON.parse(localStorage.getItem("hist2")||"[]")}catch(e){hist=[]}
-let vsel=localStorage.getItem("voice")||"f";const vo=document.getElementById("vo");const vl=()=>vo.textContent="🔊 "+(vsel==="f"?"صوت أنثى":"صوت ذكر");vl();vo.onclick=()=>{vsel=vsel==="f"?"m":"f";localStorage.setItem("voice",vsel);vl()};
+let vsel=localStorage.getItem("voice")||"f";
 const tr=document.getElementById("tr"),clip=document.getElementById("clip");const log=document.getElementById("log"),t=document.getElementById("t"),act=document.getElementById("act"),rt=document.getElementById("rt"),chip=document.getElementById("chip"),fi=document.getElementById("fi");
 const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
@@ -116,19 +116,22 @@ function addVoice(c,src,peaks,dur,time){const r=document.createElement("div");r.
   r.appendChild(m);log.appendChild(r);scroll();return m}
 add("أهلاً! أنا HanHub، اسألني أي حاجة 👋","b");
 hist.forEach(h=>add(h.text,h.role==="user"?"u":"b",h.t));
-let pend=null;
-function setPend(p){pend=p;chip.style.display=p?"block":"none";chip.textContent=p?"📎 "+p.name+" (اضغط للإلغاء)":"";upd()}
-chip.onclick=()=>setPend(null);
-function upd(){if(mr)return;act.textContent=(t.value.trim()||pend)?"➤":"🎤";act.title=act.textContent==="➤"?"إرسال":"رسالة صوتية"}
+let pends=[],lastImg=null,mode=localStorage.getItem("mode")||"text";
+function stat(){document.querySelector(".st").textContent="متصل · "+(vsel==="f"?"صوت نسائي":"صوت رجالي")+" · "+(mode==="voice"?"رد بالصوت":"رد كتابة")}
+function setPend(a){pends=a||[];chip.style.display=pends.length?"block":"none";chip.textContent=pends.length?"📎 "+pends.map(p=>p.name).join("، ")+" (اضغط للإلغاء)":"";upd()}
+chip.onclick=()=>setPend([]);
+function upd(){if(mr)return;act.textContent=(t.value.trim()||pends.length)?"➤":"🎤";act.title=act.textContent==="➤"?"إرسال":"رسالة صوتية"}
 t.oninput=upd;
 const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)};
 document.getElementById("clip").onclick=()=>fi.click();
-fi.onchange=async()=>{const f=fi.files[0];fi.value="";if(!f)return;
-  if(f.type.startsWith("image/")){const u=URL.createObjectURL(f);const im=new Image();await new Promise(r=>{im.onload=r;im.src=u});
-    const k=Math.min(1,1600/Math.max(im.width,im.height));const c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);
-    setPend({mime:"image/jpeg",data:c.toDataURL("image/jpeg",.85).split(",")[1],name:f.name});return}
-  if(f.size>2900000){add("الملف كبير، الحد 3 ميجا.","b");return}
-  setPend({mime:f.type||"text/plain",data:b64(await f.arrayBuffer()),name:f.name});};
+fi.onchange=async()=>{const fs=[...fi.files].slice(0,3);fi.value="";const out=pends.slice();
+  for(const f of fs){
+    if(f.type.startsWith("image/")){const u=URL.createObjectURL(f);const im=new Image();await new Promise(r=>{im.onload=r;im.src=u});
+      const k=Math.min(1,1280/Math.max(im.width,im.height));const c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+      out.push({mime:"image/jpeg",data:c.toDataURL("image/jpeg",.82).split(",")[1],name:f.name});continue}
+    if(f.size>2900000){add("الملف كبير، الحد 3 ميجا.","b");continue}
+    out.push({mime:f.type||"text/plain",data:b64(await f.arrayBuffer()),name:f.name})}
+  setPend(out.slice(0,3))};
 function wav(ab){const d=ab.getChannelData(0),n=d.length,v=new DataView(new ArrayBuffer(44+n*2));const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
   w(0,"RIFF");v.setUint32(4,36+n*2,true);w(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,ab.sampleRate,true);v.setUint32(28,ab.sampleRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n*2,true);
   for(let i=0;i<n;i++){const s=Math.max(-1,Math.min(1,d[i]));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true)}return v.buffer}
@@ -141,29 +144,45 @@ async function startRec(){
     mr.ondataavailable=e=>chunks.push(e.data);
     mr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());clearInterval(tm);rt.style.display="none";tr.style.display="none";clip.style.display="";t.style.display="";act.classList.remove("rec");mr=null;upd();if(cancelled)return;
       try{const ac=new (window.AudioContext||window.webkitAudioContext)();const buf=await ac.decodeAudioData(await new Blob(chunks).arrayBuffer());
-        const w=wav(buf);send("",{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"},{src:URL.createObjectURL(new Blob([w],{type:"audio/wav"})),peaks:peaksOf(buf),dur:buf.duration});}
+        const w=wav(buf);send("",[{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"}],{src:URL.createObjectURL(new Blob([w],{type:"audio/wav"})),peaks:peaksOf(buf),dur:buf.duration});}
       catch(e){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}};
     mr.start();t0=Date.now();t.style.display="none";clip.style.display="none";tr.style.display="";rt.style.display="flex";rt.textContent="0:00";tm=setInterval(()=>rt.textContent=fmt((Date.now()-t0)/1000),250);
     act.classList.add("rec");act.textContent="➤";act.title="ابعت"}
   catch(e){add("محتاج تسمح للمايك من المتصفح.","b")}}
 tr.onclick=()=>{if(mr){cancelled=true;mr.stop()}};
-act.onclick=()=>{if(mr){mr.stop();return}if(t.value.trim()||pend){document.getElementById("f").requestSubmit();return}startRec()};
-document.getElementById("f").onsubmit=e=>{e.preventDefault();const v=t.value.trim(),fl=pend;if(!v&&!fl)return;t.value="";setPend(null);send(v,fl,null)};
+document.getElementById("f").onsubmit=e=>{e.preventDefault();const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);send(v,fl,null)};
+function addImage(c,src,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";m.style.padding="4px 4px 3px";
+  m.innerHTML='<a target="_blank"><img class="pic"></a>'+meta(c,time||hm(new Date()),c==="u");m.querySelector("img").src=src;m.querySelector("a").href=src;m.querySelector("a").download="hanhub.png";r.appendChild(m);log.appendChild(r);setTimeout(scroll,60);return r}
+async function speak(w,text){
+  w.textContent="🎙️ بسجل رد صوتي...";w.classList.add("typing");
+  try{const tr=await fetch("/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,voice:vsel})});const tj=await tr.json();
+    if(tj.audio){const x=await wavPeaksFromB64(tj.audio);const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));const row=w.closest(".row");addVoice("b",URL.createObjectURL(new Blob([bytes],{type:"audio/wav"})),x.peaks,x.dur,hm(new Date()));row.remove()}
+    else{w.classList.remove("typing");w.textContent=text}}catch(e){w.classList.remove("typing");w.textContent=text}}
 async function send(v,fl,voice){
   const time=hm(new Date());
-  if(voice)addVoice("u",voice.src,voice.peaks,voice.dur,time);else add(v||("📎 "+fl.name),"u",time);
+  if(voice)addVoice("u",voice.src,voice.peaks,voice.dur,time);
+  else{fl.filter(f=>f.mime.startsWith("image/")).forEach(f=>addImage("u","data:"+f.mime+";base64,"+f.data,time));if(v||fl.some(f=>!f.mime.startsWith("image/")))add(v||("📎 "+fl.map(f=>f.name).join("، ")),"u",time)}
   const w=add("...","b");w.classList.add("typing");
-  const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.name);
+  const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.map(f=>f.name).join("، "));
+  const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   try{
-    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40),file:fl,voice:!!voice})});
-    const j=await r.json();w.classList.remove("typing");w.textContent=j.reply;
-    if(voice&&!j.reply.startsWith("السيرفر مشغول")){w.textContent="🎙️ بسجل رد صوتي...";w.classList.add("typing");
-      try{const tr=await fetch("/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:j.reply,voice:vsel})});const tj=await tr.json();
-        if(tj.audio){const x=await wavPeaksFromB64(tj.audio);const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));const row=w.closest(".row");addVoice("b",URL.createObjectURL(new Blob([bytes],{type:"audio/wav"})),x.peaks,x.dur,hm(new Date()));row.remove()}
-        else{w.classList.remove("typing");w.textContent=j.reply}}catch(e){w.classList.remove("typing");w.textContent=j.reply}}
-    if(!j.reply.startsWith("السيرفر مشغول")){hist.push({role:"user",text:label,t:time},{role:"model",text:j.reply,t:hm(new Date())});hist=hist.slice(-40);localStorage.setItem("hist2",JSON.stringify(hist))}
+    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg})});
+    const j=await r.json();w.classList.remove("typing");
+    if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
+    const busy=(j.reply||"").startsWith("السيرفر مشغول");
+    if(j.image_prompt){
+      w.textContent=j.reply||"🎨 بجهز الصورة...";w.classList.add("typing");
+      const src=imgs.length?imgs:(lastImg&&j.use_last?[lastImg]:[]);
+      try{const ir=await fetch("/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:j.image_prompt,images:src})});const ij=await ir.json();
+        if(ij.image){const row=w.closest(".row");addImage("b","data:"+ij.mime+";base64,"+ij.image);row.remove();lastImg={mime:ij.mime,data:ij.image,name:"hanhub.png"}}
+        else{w.classList.remove("typing");w.textContent=ij.message||"معرفتش أعمل الصورة دلوقتي."}}catch(e){w.classList.remove("typing");w.textContent="معرفتش أعمل الصورة دلوقتي."}
+    }else{
+      w.textContent=j.reply;
+      if((voice||mode==="voice")&&!busy&&j.reply)await speak(w,j.reply)}
+    if(!busy){hist.push({role:"user",text:label,t:time},{role:"model",text:j.reply||"🎨",t:hm(new Date())});hist=hist.slice(-40);localStorage.setItem("hist2",JSON.stringify(hist))}
   }catch(err){w.classList.remove("typing");w.textContent="حصل خطأ في الاتصال، جرب تاني."}
   scroll()}
+stat();
 upd();
 </script>
 </body>
