@@ -151,7 +151,8 @@ async function startRec(){
     act.classList.add("rec");act.textContent="➤";act.title="ابعت"}
   catch(e){add("محتاج تسمح للمايك من المتصفح.","b")}}
 tr.onclick=()=>{if(mr){cancelled=true;mr.stop()}};
-document.getElementById("f").onsubmit=e=>{e.preventDefault();const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);send(v,fl,null)};
+function doSend(){const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);send(v,fl,null)}
+document.getElementById("f").onsubmit=e=>{e.preventDefault();doSend()};
 function addImage(c,src,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";m.style.padding="4px 4px 3px";
   m.innerHTML='<a target="_blank"><img class="pic"></a>'+meta(c,time||hm(new Date()),c==="u");m.querySelector("img").src=src;m.querySelector("a").href=src;m.querySelector("a").download="hanhub.png";r.appendChild(m);log.appendChild(r);setTimeout(scroll,60);return r}
 async function speak(w,text){
