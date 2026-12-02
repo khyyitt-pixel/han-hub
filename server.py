@@ -485,9 +485,13 @@ def sb_req(method, path, body=None):
         "Prefer": "return=minimal" if method != "GET" else "count=none"}
         if SB_KEY.startswith("sb_") else {"apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json",
         "Prefer": "return=minimal"})
-    with urllib.request.urlopen(req, timeout=8) as r:
-        raw = r.read().decode("utf-8", "ignore")
-        return json.loads(raw) if raw.strip() else []
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            raw = r.read().decode("utf-8", "ignore")
+            return json.loads(raw) if raw.strip() else []
+    except urllib.error.HTTPError as e:
+        LASTERR.append("sb " + str(e.code) + ": " + e.read().decode("utf-8", "ignore")[:200])
+        raise
 
 def send_push(sub, title, body, url="/"):
     if not VAPID_PRIV:
