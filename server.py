@@ -23,7 +23,8 @@ TAGS = (" لو المستخدم قالك معلومة عن نفسه تستاهل
         "لو طلب ترد عليه بالريكورد/صوتيا ابدأ بـ [[MODE:voice]]. لو طلب ترد كتابة/بدون ريكورد ابدأ بـ [[MODE:text]]. وبعدها اكد بجملة قصيرة. "
         "الصور: لو طلب انشاء او رسم او تعديل او دمج صور (او تغيير خلفية)، رد بس بالشكل [[IMAGE: وصف تفصيلي بالانجليزي للصورة المطلوبة او للتعديل المطلوب على الصور المرفقة]] "
         "مهم: انت مبتقدرش تعمل صور بنفسك هنا، والنظام بيحاول يرسمها بعدك، فمتقولش انك رسمتها ولا هتديها، بس اكتب جملة قصيرة زي (ثواني بجهزها). "
-        "ولو التعديل على الصورة اللي اتعملت قبل كده ضيف [[LAST]]. وممكن تكتب جملة قصيرة قبلها.")
+        "ولو التعديل على الصورة اللي اتعملت قبل كده ضيف [[LAST]]. وممكن تكتب جملة قصيرة قبلها. "
+        "التذكير: لو طلب تفكره بحاجة بعد وقت (مثلا كمان ١٠ دقايق او ساعة) ضيف في اخر ردك [[REMIND:عدد الدقايق بالارقام|نص التذكير]] واكد له ان التذكير هيظهر طالما التطبيق مفتوح او متثبت. ")
 VOICE_NOTE = " الرد ده هيتقال بصوت عالي: خليه قصير (جملتين لتلاتة) بكلام منطوق طبيعي من غير رموز ولا ايموجي ولا قوايم."
 
 def get_key():
@@ -132,7 +133,7 @@ def yt_search(q, k=4):
         return []
 
 POEM_RX = re.compile(r"قصيد|بيت شعر|ابيات|أبيات|شعر|معلقة|معلقه|ديوان|اقتباس|قال الشاعر|poem|verse|poetry")
-LINK_RX = re.compile(r"لينك|رابط|link|url|يوتيوب|youtube|فيديو|video|مقال|موقع|website|article")
+LINK_RX = re.compile(r"ويكي|wikipedia|اخبار|news|صور|خريطة|اقرب|تطبيق|apk|pdf|كتاب|فيسبوك|انستجرام|تيك توك|ريديت|لينكدان|مين هو|مين هي|لينك|رابط|link|url|يوتيوب|youtube|فيديو|video|مقال|موقع|website|article")
 
 def ground_poem(text):
     out = ""
@@ -175,15 +176,62 @@ def ground_poem(text):
             try:
                 fu, h = http_get(u, 300000, 7)
                 body = strip_html(h)
-                out += "\n[نص مؤكد من " + fu + " | العنوان: " + hit.get("title", "") + " | الشاعر: " + hit.get("poet_name", "") + "]\n" + body[:4500] + "\n"
+                out += "\n[نص مؤكد من " + fu + " | العنوان: " + hit.get("title", "") + " | الشاعر: " + hit.get("poet_name", "") + "]\n" + body[:9000] + "\n"
             except Exception as e:
                 LASTERR.append("poem fetch: " + str(e)[:100])
     except Exception as e:
         LASTERR.append("poem search: " + str(e)[:150])
     return out
 
-def ground_links(text):
+def wiki_search(q):
     out = ""
+    for lang in ("ar", "en"):
+        try:
+            d = json.loads(http_get("https://%s.wikipedia.org/w/api.php?action=opensearch&limit=3&format=json&search=%s" % (lang, urllib.parse.quote(q)), 60000)[1])
+            for ti, u in zip(d[1], d[3]):
+                out += "\n- " + ti + " (ويكيبيديا) : " + u
+        except Exception:
+            pass
+    return out
+
+def news_search(q):
+    out = ""
+    try:
+        x = http_get("https://news.google.com/rss/search?hl=ar&gl=EG&ceid=EG:ar&q=" + urllib.parse.quote(q), 200000)[1]
+        for it in re.findall(r"<item>(.*?)</item>", x, re.S)[:4]:
+            ti = re.search(r"<title>(.*?)</title>", it, re.S); li = re.search(r"<link>(.*?)</link>", it, re.S)
+            if ti and li:
+                out += "\n- " + htmllib.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", ti.group(1))).strip() + " (خبر) : " + li.group(1).strip()
+    except Exception:
+        pass
+    return out
+
+def search_links(text):
+    q = re.sub(r"(ابعتلي|هاتلي|عايز|عاوز|لينك|رابط|دور على|ابحث عن|صور|صورة|خريطة|خرائط|مكان|تطبيق|اخبار|ويكيبيديا|على|علي)\s*", " ", text).strip()[:100] or text[:100]
+    qq = urllib.parse.quote(q)
+    out = ""
+    if re.search(r"ويكي|wikipedia|معلومات عن|مين هو|مين هي|ايه هو|ايه هي|what is|who is", text, re.I):
+        out += wiki_search(q)
+    if re.search(r"اخبار|خبر|news", text, re.I):
+        out += news_search(q)
+    if re.search(r"صور|صورة|image|photo|picture", text, re.I):
+        out += "\n- صور (ويكيميديا) : https://commons.wikimedia.org/w/index.php?search=%s&ns6=1" % qq
+    if re.search(r"خريطة|خرائط|map|اقرب|مكان|عنوان|location", text, re.I):
+        out += "\n- الخريطة (OpenStreetMap) : https://www.openstreetmap.org/search?query=" + qq
+    if re.search(r"تطبيق|app|apk|play store|app store", text, re.I):
+        out += "\n- Google Play : https://play.google.com/store/search?c=apps&q=%s\n- App Store : https://apps.apple.com/search?term=%s" % (qq, qq)
+    if re.search(r"ملف|pdf|كتاب|doc|مستند|drive|شرح|مذكرة", text, re.I):
+        for ti, u in (ddg(q + " filetype:pdf", 4) or []):
+            out += "\n- " + ti + " (مستند) : " + u
+    if re.search(r"فيسبوك|facebook|انستجرام|instagram|تيك توك|tiktok|تويتر|twitter|ريديت|reddit|لينكدان|linkedin", text, re.I):
+        for site in ("facebook.com", "instagram.com", "tiktok.com", "twitter.com", "reddit.com", "linkedin.com"):
+            if site.split(".")[0] in text.lower() or {"facebook.com":"فيسبوك","instagram.com":"انستجرام","tiktok.com":"تيك توك","twitter.com":"تويتر","reddit.com":"ريديت","linkedin.com":"لينكدان"}[site] in text:
+                for ti, u in (ddg("site:%s %s" % (site, q), 3) or []):
+                    out += "\n- " + ti + " : " + u
+    return out
+
+def ground_links(text):
+    out = search_links(text)
     try:
         if re.search(r"يوتيوب|youtube|فيديو|video|اغنيه|اغنية|اسمع", text, re.I):
             yt = yt_search(re.sub(r"(ابعتلي|هاتلي|عايز|لينك|رابط|يوتيوب|youtube|فيديو|video|على|علي|ل)\s*", " ", text)[:120].strip() or text[:100])
@@ -212,6 +260,12 @@ class Att(BaseModel):
     data: str
     name: str = ""
 
+PERSONAS = {
+ "poet": " [وضع الشاعر] انت شاعر فصيح. لو طلب قصيدة من تأليفك اكتبها بالفصحى بوزن وقافية صحيحين (٨ ابيات او اكتر) ومشكولة بالتشكيل كامل، واذكر البحر العروضي في اخر سطر، وقول انها من تأليفك. اي بيت لشاعر معروف ماتكتبوش من الذاكرة، استخدم بس النص المؤكد لو اتوفر. اقتبس من النص المؤكد حتى ١٢ بيت متتالية لو طلب اكتر، من غير ما تغير حرف. الشرح بالمصري.",
+ "english": " [وضع معلم الانجليزي] انت معلم انجليزي صبور بيتكلم مع المتعلم. اسأل عن مستواه (A1 الى B2) او افترضه من كلامه. رد بانجليزي بسيط على مستواه (جملتين تلاتة) وبعدها صحح اي غلطة عملها بالمصري: الغلط، الصح، وليه. اعمل سؤال متابعة واحد في الاخر عشان المحادثة تكمل. لو كتب او اتكلم بالعربي ساعده يقولها بالانجليزي.",
+ "persona": " [وضع قراءة الشخصية] المستخدم هيلصقلك كلام او رسايل لشخص. حلل اسلوبه: نبرة الكلام، اهتماماته، نقاط قوته وطريقة تواصله، وازاي تتعامل معاه. اذكر ان ده تحليل تقريبي من نص قصير مش حكم نهائي، وماتدخلش في تشخيص نفسي او صحي، وماتحكمش على حياته الخاصة.",
+}
+
 class Msg(BaseModel):
     text: str = ""
     history: list[Turn] = []
@@ -220,6 +274,7 @@ class Msg(BaseModel):
     voice: bool = False
     has_last: bool = False
     memory: list[str] = []
+    persona: str = ""
 
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
@@ -359,10 +414,11 @@ def chat(m: Msg, request: Request):
         mem = ""
         if m.memory:
             mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(x[:200] for x in m.memory[:30]) + ". "
+        extra += PERSONAS.get(m.persona, "")
         nt = norm(text)
         if POEM_RX.search(text) or POEM_RX.search(nt):
             g = ground_poem(text)
-            extra += (" نص مؤكد للاقتباس منه فقط:" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
+            extra += (" نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر):" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
         if LINK_RX.search(text):
             g = ground_links(text)
             extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
@@ -400,7 +456,10 @@ def chat(m: Msg, request: Request):
     clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
     if not clean and not img:
         clean = "معرفتش أرد المرة دي، جرب تاني 🙏"
+    rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
     out = {"reply": clean, "settings": settings, "remember": rem}
+    if rm:
+        out["remind"] = {"min": int(rm.group(1)), "text": rm.group(2).strip()[:200]}
     if img:
         out["image_prompt"] = img.group(1).strip()
         out["use_last"] = use_last
