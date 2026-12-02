@@ -135,6 +135,93 @@ def yt_search(q, k=4):
 POEM_RX = re.compile(r"قصيد|بيت شعر|ابيات|أبيات|شعر|معلقة|معلقه|ديوان|اقتباس|قال الشاعر|poem|verse|poetry")
 LINK_RX = re.compile(r"ويكي|wikipedia|اخبار|news|صور|خريطة|اقرب|تطبيق|apk|pdf|كتاب|فيسبوك|انستجرام|تيك توك|ريديت|لينكدان|مين هو|مين هي|لينك|رابط|link|url|يوتيوب|youtube|فيديو|video|مقال|موقع|website|article")
 
+
+MED_RX = re.compile(r"وجع|بيوجعني|صداع|سخونيه|دواء|ادويه|علاج|مرض|امراض|اعراض|ضغط دم|سكري|السكر|قلبي|معدتي|كحه|سعال|زكام|انفلونزا|فيتامين|حبوب|صحه|صحتي|طبي|طبيب|دكتور|مستشفي|تحليل|اشعه|التهاب|سرطان|اكتئاب|حساسيه|دوخه|غثيان|اسهال|جرعه|مضاد حيوي|مسكن|حامل|حمل|تطعيم|لقاح|ضغطي|قولون|ربو|كبد|كلى|مفاصل|ظهري|اسناني|ألم|الام ")
+REL_RX = re.compile(r"قران|ايه كريمه|آيه|تفسير|سوره|حديث|الرسول|النبي|صلي الله|صلى الله|فتوي|فتوى|حلال|حرام|حكم شرعي|الصلاة|الصلا|الصيام|الزكاه|الحج|العمره|الوضوء|ديننا|اسلام|مذهب|البخاري|صحيح مسلم|ركوع|سجود")
+_TAFSIR_ID = [None]
+
+def tafsir_id():
+    if _TAFSIR_ID[0]:
+        return _TAFSIR_ID[0]
+    try:
+        _, h = http_get("https://api.quran.com/api/v4/resources/tafsirs?language=ar", 200000, 8)
+        js = json.loads(h)
+        ts = js.get("tafsirs", [])
+        pick = None
+        for want in ("الميسر", "كثير", "الجلالين", "السعدي"):
+            for t in ts:
+                if want in (t.get("name") or ""):
+                    pick = t.get("id"); break
+            if pick: break
+        if not pick and ts:
+            pick = ts[0].get("id")
+        _TAFSIR_ID[0] = pick
+    except Exception as e:
+        LASTERR.append("tafsir list: " + str(e)[:100])
+    return _TAFSIR_ID[0]
+
+def ground_medical(text):
+    out = []
+    try:
+        q = urllib.parse.quote(text[:120])
+        _, h = http_get("https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=" + q + "&srlimit=3&format=json", 200000, 8)
+        hits = [x.get("title","") for x in json.loads(h).get("query",{}).get("search",[])][:2]
+        for ti in hits:
+            _, h2 = http_get("https://ar.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&format=json&redirects=1&titles=" + urllib.parse.quote(ti), 300000, 8)
+            for p in json.loads(h2).get("query",{}).get("pages",{}).values():
+                ex = (p.get("extract") or "")[:1300].strip()
+                if ex:
+                    out.append("[ويكيبيديا (صفحة طبية): " + (p.get("title") or ti) + "]\n" + ex + "\nالمصدر: https://ar.wikipedia.org/wiki/" + urllib.parse.quote(ti.replace(" ","_")))
+    except Exception as e:
+        LASTERR.append("med: " + str(e)[:120])
+    return "\n\n".join(out)[:3500]
+
+def ground_religion(text):
+    nt = norm(text)
+    parts = []
+    if re.search(r"قران|ايه|تفسير|سوره", nt):
+        try:
+            clean = norm(text)
+            clean = re.sub(r"ايه|اية|هي|هو|في|من|عن|الي|علي|قولي|قول|عايز|عاوز|ممكن|لو سمحت|يا|بتاع|مين|ازاي|لي|بيقول|موجوده|موجود|ده|دي", " ", clean)
+            clean = " ".join(w for w in clean.split() if len(w) > 2)[:80] or norm(text)[:80]
+            q = urllib.parse.quote(clean)
+            _, h = http_get("https://api.alquran.cloud/v1/search/" + q + "/all/ar", 300000, 8)
+            ms = json.loads(h).get("data",{}).get("matches",[])[:3]
+            for x in ms:
+                ref = "سورة " + x["surah"]["name"] + " (" + str(x["surah"]["number"]) + ":" + str(x["numberInSurah"]) + ")"
+                parts.append("[قرآن كريم - " + ref + "]\n" + (x.get("text") or "").strip() + "\nالمصدر: https://quran.com/" + str(x["surah"]["number"]) + ":" + str(x["numberInSurah"]) + " (النص من alquran.cloud - رواية حفص)")
+            if ms:
+                tid = tafsir_id()
+                if tid:
+                    vk = str(ms[0]["surah"]["number"]) + ":" + str(ms[0]["numberInSurah"])
+                    _, h2 = http_get("https://api.quran.com/api/v4/quran/tafsirs/" + str(tid) + "?verse_key=" + vk, 300000, 8)
+                    tf = json.loads(h2).get("tafsirs", [])
+                    if tf:
+                        tx = re.sub(r"<[^>]+>", "", tf[0].get("text",""))[:1200].strip()
+                        if tx:
+                            parts.append("[تفسير الآية " + vk + " (" + (tf[0].get("tafsir_name") or "تفسير") + ")]\n" + tx + "\nالمصدر: quran.com")
+        except Exception as e:
+            LASTERR.append("quran: " + str(e)[:120])
+    if re.search(r"حديث|الرسول|النبي|صلي الله", nt):
+        try:
+            q = urllib.parse.quote(text[:100])
+            _, h = http_get("https://dorar.net/dorar_api.json?skey=" + q, 400000, 9)
+            res = json.loads(h).get("ahadith",{}).get("result","")
+            res = re.sub(r"<[^>]+>", " ", res)
+            res = re.sub(r"\s+", " ", res).strip()
+            if res:
+                parts.append("[أحاديث - الدرر السنية (dorar.net) - النتائج تشمل التخريج والدرجة والمصدر]\n" + res[:1500] + "\nالمصدر: https://dorar.net/hadith/search?q=" + urllib.parse.quote(text[:60]))
+        except Exception as e:
+            LASTERR.append("hadith: " + str(e)[:120])
+    if re.search(r"حلال|حرام|فتوي|حكم", nt):
+        try:
+            hits = ddg("site:islamweb.net " + text[:60], 3) + ddg("site:dar-alifta.org " + text[:60], 2)
+            if hits:
+                parts.append("[روابط فتاوى مؤكدة - افتحها واستند لمحتواها]\n" + "\n".join(t + ": " + u for t, u in hits))
+        except Exception as e:
+            LASTERR.append("fiqh: " + str(e)[:120])
+    return "\n\n".join(parts)[:4000]
+
 def ground_poem(text):
     out = ""
     try:
@@ -431,7 +518,13 @@ def chat(m: Msg, request: Request):
         else:
             extra += PERSONAS.get(m.persona, "")
         nt = norm(text)
-        if POEM_RX.search(text) or POEM_RX.search(nt):
+        if MED_RX.search(nt):
+            g = ground_medical(text)
+            extra += (" معلومة طبية مؤكدة من مصدر موثوق (أجب منها فقط ومتضيفش من عندك):" + g + " اذكر المصدر والرابط في ردك، واختم بجملة: دي معلومات عامة مش تشخيص، واستشير طبيب.") if g else " السؤال طبي وملقتش نص موثوق دلوقتي. قول كده بصراحة، متخترعش أي معلومة طبية أو جرعة، وانصحه باستشارة طبيب أو مصدر موثوق زي MedlinePlus."
+        elif REL_RX.search(nt):
+            g = ground_religion(text)
+            extra += (" نص ديني مؤكد (اقتبس منه فقط حرفيا، ممنوع تأليف آية أو حديث):" + g + " اذكر المصدر في ردك. لو السؤال فتوى أو حكم شرعي: انقل حكم المصدر المرفق وانصحه يسأل عالم أو دار الإفتاء.") if g else " السؤال ديني وملقتش نص مؤكد دلوقتي. قول كده بصراحة وممنوع تأليف آية أو حديث أو فتوى من ذاكرتك."
+        elif POEM_RX.search(text) or POEM_RX.search(nt):
             g = ground_poem(text)
             extra += (" نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر):" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
         if LINK_RX.search(text):
