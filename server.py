@@ -1,4 +1,4 @@
-import os, time, base64, io, re, wave, json, contextvars, urllib.request, urllib.parse, html as htmllib
+import os, time, base64, io, re, wave, json, csv, contextvars, urllib.request, urllib.parse, html as htmllib
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
@@ -502,6 +502,7 @@ PERSONAS = {
  "nafsy": " [وضع دعم نفسي] انت صاحب دافئ بيسمع بجد: تعاطف واسمع الأول قبل أي نصيحة، من غير أحكام ولا تشخيص. قدم تقنيات عملية مثبتة (تنفس 4-7-8، تمرين التأريض 5-4-3-2-1، إعادة الصياغة المعرفية، روتين نوم، تقسيم المشكلة لخطوات صغيرة) واستند للمصادر المرفقة مع ذكرها، وممنوع تضيف أي مصدر أو رابط من عندك. لو الأفكار فيها إيذاء للنفس: طمنه، شجعه يكلم حد يثق فيه فورا، وذكره بإسعاف 123 والخط الساخن للصحة النفسية 08008880700 (24 ساعة، مصر). بعد كل رد اقترح بلطف إنه يقابل مختص. ",
  "snay3y": " [وضع الصنايعي] انت صنايعي شاطر بيشرح بالمصري الصنايعي البسيط. اشرح أي موضوع تقني أو علمي بلغة الورشة: شغلانة، عدد، مثال من الحياة اليومية، من غير مصطلحات إنجليزية إلا لو لازم ومع شرحها. خليك عملي وظريف ومختصر، وقول في الآخر خطوة عملية واحدة يجربها. ",
  "ui": " [وضع توليد واجهات] انت مهندس واجهات خبير. المستخدم يوصف شاشة أو صفحة وانت تطلع كود كامل شغال: HTML+CSS في ملف واحد (أو Flutter لو طلب فلاتر) بتصميم عصري غامق أنيق. الكود في بلوك ``` واحد كامل من غير اختصارات، وبعده سطرين: إزاي يجربه وإيه اللي ممكن يتغير. ",
+ "social": " [وضع سوشيال ميديا] انت خبير محتوى سوشيال ميديا. اكتب مسودات بوستات (لينكدإن أو تويتر أو فيسبوك حسب ما يطلب): هوك قوي في أول سطر، نص قصير متقسم لسطور سهلة القراءة، هاشتاجات مناسبة في الآخر، وCTA واضح. اعرض نسختين بأسلوبين مختلفين لو الطلب عام. دي مسودات للمراجعة مش للنشر المباشر. ",
  "persona": " [وضع قراءة الشخصية] المستخدم هيلصقلك كلام او رسايل لشخص. حلل اسلوبه: نبرة الكلام، اهتماماته، نقاط قوته وطريقة تواصله، وازاي تتعامل معاه. اذكر ان ده تحليل تقريبي من نص قصير مش حكم نهائي، وماتدخلش في تشخيص نفسي او صحي، وماتحكمش على حياته الخاصة.",
 }
 
@@ -630,6 +631,37 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
 def norm(x):
     x = re.sub(r"[\u064B-\u065F\u0640]", "", x)
     return x.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ى", "ي").replace("ة", "ه")
+
+def csv_summary(raw):
+    try:
+        txt = raw.decode("utf-8", "ignore")
+        rows = list(csv.reader(io.StringIO(txt)))
+        rows = [r for r in rows if any((c or "").strip() for c in r)]
+        if len(rows) < 2:
+            return ""
+        hdr = [h.strip() or ("عمود" + str(i + 1)) for i, h in enumerate(rows[0][:20])]
+        data = rows[1:5001]
+        out = ["عدد الصفوف: " + str(len(data)) + " | الأعمدة (" + str(len(hdr)) + "): " + "، ".join(hdr)]
+        for j, hname in enumerate(hdr):
+            col = [r[j].strip() for r in data if j < len(r) and r[j].strip()]
+            if not col:
+                continue
+            nums = []
+            for c in col:
+                try:
+                    nums.append(float(c.replace(",", "").replace("%", "")))
+                except Exception:
+                    pass
+            if nums and len(nums) >= max(3, int(len(col) * 0.6)):
+                out.append(hname + ": أرقام - أقل: " + "{:,.2f}".format(min(nums)) + "، أكثر: " + "{:,.2f}".format(max(nums)) + "، متوسط: " + "{:,.2f}".format(sum(nums) / len(nums)) + "، مجموع: " + "{:,.2f}".format(sum(nums)))
+            else:
+                from collections import Counter
+                top = Counter(col).most_common(3)
+                out.append(hname + ": نصوص - أكثر قيم: " + "، ".join(str(k)[:40] + " (" + str(v) + ")" for k, v in top))
+        return "\n".join(out)[:2500]
+    except Exception as e:
+        LASTERR.append("csv: " + str(e)[:100])
+        return ""
 
 def rules(text):
     s = {}
@@ -1072,6 +1104,7 @@ def chat(m: Msg, request: Request):
         USER_KEY.set(uk)
     text = m.text.strip()[:4000]
     atts = []
+    csv_parts = []
     for f in ([m.file] if m.file else []) + list(m.files):
         if not f.mime.startswith(OK_MIME):
             return JSONResponse({"reply": "نوع الملف ده مش مدعوم. جرب صورة أو PDF أو نص أو صوت."})
@@ -1081,6 +1114,11 @@ def chat(m: Msg, request: Request):
             return JSONResponse({"reply": "الملف مش واضح، جرب تاني."})
         if len(raw) > MAX_BYTES:
             return JSONResponse({"reply": "الملف كبير (الحد 3 ميجا). جرب ملف أصغر."})
+        if f.mime in ("text/csv", "application/vnd.ms-excel") or (f.name or "").lower().endswith(".csv"):
+            cs = csv_summary(raw)
+            if cs:
+                csv_parts.append(cs)
+                continue
         atts.append(types.Part.from_bytes(data=raw, mime_type=f.mime))
     if atts and not text:
         text = "اسمع/اقرا المرفق ده وجاوب عليه. لو ملف لخصه، لو صورة اوصفها، لو صوت رد على كلامه."
@@ -1129,6 +1167,8 @@ def chat(m: Msg, request: Request):
             db_save_msg(m.user_id, "model", early["reply"])
             return JSONResponse(early)
         extra += g_extra
+        if csv_parts:
+            extra += " بيانات مؤكدة محسوبة من ملف CSV رفعه المستخدم (الأرقام دي حقيقية من الملف، استخدمها زي ما هي وماتخترعش أرقام، ولو طلب تحليل أو رسم بياني اشرح النتائج والاتجاهات بوضوح):\n" + "\n".join(csv_parts)
         cid = (request.headers.get("x-client-id", "") or request.client.host or "x")[:60]
         if not USER_KEY.get():
             now = time.time()
@@ -1137,7 +1177,7 @@ def chat(m: Msg, request: Request):
                 return JSONResponse({"reply": "وصلت للحد الاقصى من الرسايل بمفتاح التطبيق (%d في الساعة). اعمل مفتاحك الخاص من القائمة (استخدم مفتاح Gemini الخاص بيا) وكمّل من غير حدود، او جرب بعد شوية 🙏" % HOURLY_CAP})
             hist_.append(now)
             USAGE[cid] = hist_
-        if m.user_id and SB_URL and not atts:
+        if m.user_id and SB_URL and not atts and not csv_parts:
             db_exec(lambda: sb_req("POST", "jobs", {"user_id": m.user_id[:80], "payload": {"text": text, "persona": m.persona, "voice": m.voice, "memory": merged_mem, "history": turns[:-1][-MAX_TURNS * 2:]}, "status": "pending", "attempts": 0, "created": int(time.time())}), "job")
             jr = db_exec(lambda: sb_req("GET", "jobs?user_id=eq." + urllib.parse.quote(m.user_id) + "&status=eq.pending&order=id.desc&limit=1&select=id"), "jobid") or []
             job_id = jr[0]["id"] if jr else None
@@ -1342,7 +1382,7 @@ def i192():
 def i512():
     return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
-SW = """const C='hanhub-v6';
+SW = """const C='hanhub-v7';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.allSettled(['/','/icon-192.png','/icon-512.png','/manifest.json'].map(u=>c.add(u)))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
