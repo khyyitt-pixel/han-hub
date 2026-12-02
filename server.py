@@ -8,12 +8,14 @@ from google.genai import types
 
 BASE = Path(__file__).parent
 MAX_TURNS = 20
-MODELS = ["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
-SYSTEM = ("انت HanHub (هان هاب)، مساعد ذكي ودود بتتكلم باللهجة المصرية. ردودك دافية ومختصرة ومفيدة. "
-          "لو المستخدم كتب بلغة تانية رد بلغته. لو مش عارف اسم المستخدم ممكن تسأله بلطف مرة واحدة وتفتكره. "
-          "اسمك HanHub دايما، متقولش اسم تاني. انت بتقدر تسمع الرسائل الصوتية، وتقرا الصور والملفات (PDF ونصوص)، وترد بصوتك. "
-          "متقولش ابدا انك نموذج نصي بس او انك مش قادر تسمع او تتكلم. لو وصلك صوت، رد على كلامه عادي، والرد هيتحول لصوت تلقائي.")
-TAGS = (" تحكم الصوت: لو المستخدم طلب صوت نسائي/بنات ابدأ ردك بـ [[SET:f]]. لو طلب صوت رجالي/راجل ابدأ بـ [[SET:m]]. "
+MODELS = ["gemini-3-flash-preview", "gemini-3.7-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"]
+SYSTEM = ("انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
+          "لو المستخدم كتب بلغة تانية رد بلغته. انت خبير برمجة (بايثون وجافاسكريبت وويب وسيرفرات) وبتشرح بوضوح وتدي كود شغال لما يتطلب. "
+          "فكر خطوة بخطوة في المسائل الصعبة وارجع تتأكد من حاجات الحسابات والمعلومات قبل ما ترد. لو الطلب مش واضح اسأل سؤال توضيحي واحد قصير بدل ما تخمن. "
+          "لو محتاج معلومة حديثة (اخبار، اسعار، مواعيد) استخدم البحث في جوجل وقول انك بحثت. متخترعش معلومات؛ لو مش متأكد قول كده. "
+          "انت بتقدر تسمع الرسائل الصوتية، وتقرا الصور وملفات PDF والنصوص وتلخصها، وترد بصوتك، وتفتكر معلومات المستخدم. "
+          "متقولش ابدا انك نموذج نصي بس او انك مش قادر تسمع او تتكلم او تشوف. لو وصلك صوت، رد على كلامه عادي، والرد هيتحول لصوت تلقائي.")
+TAGS = (" لو المستخدم قالك معلومة عن نفسه تستاهل تتفتكر (اسمه، شغله، تفضيلاته) ضيف في اخر ردك [[REMEMBER: المعلومة بجملة قصيرة]]. تحكم الصوت: لو المستخدم طلب صوت نسائي/بنات ابدأ ردك بـ [[SET:f]]. لو طلب صوت رجالي/راجل ابدأ بـ [[SET:m]]. "
         "لو طلب ترد عليه بالريكورد/صوتيا ابدأ بـ [[MODE:voice]]. لو طلب ترد كتابة/بدون ريكورد ابدأ بـ [[MODE:text]]. وبعدها اكد بجملة قصيرة. "
         "الصور: لو طلب انشاء او رسم او تعديل او دمج صور (او تغيير خلفية)، رد بس بالشكل [[IMAGE: وصف تفصيلي بالانجليزي للصورة المطلوبة او للتعديل المطلوب على الصور المرفقة]] "
         "ولو التعديل على الصورة اللي اتعملت قبل كده ضيف [[LAST]]. وممكن تكتب جملة قصيرة قبلها.")
@@ -53,15 +55,19 @@ class Msg(BaseModel):
     files: list[Att] = []
     voice: bool = False
     has_last: bool = False
+    memory: list[str] = []
 
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
 
-def call_model(turns, att=None, voice=False, extra=""):
+def call_model(turns, att=None, voice=False, extra="", mem=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     if att:
         contents[-1].parts.extend(att)
-    cfg = types.GenerateContentConfig(system_instruction=SYSTEM + TAGS + (VOICE_NOTE if voice else "") + extra)
+    sysi = SYSTEM + mem + TAGS + (VOICE_NOTE if voice else "") + extra
+    cfg_search = types.GenerateContentConfig(system_instruction=sysi, tools=[types.Tool(google_search=types.GoogleSearch())])
+    cfg_plain = types.GenerateContentConfig(system_instruction=sysi)
+    cfg = cfg_search
     last = None
     for model in MODELS:
         for attempt in range(3):
@@ -73,6 +79,9 @@ def call_model(turns, att=None, voice=False, extra=""):
                 break
             except Exception as e:
                 last = str(e)
+                if cfg is cfg_search and ("INVALID_ARGUMENT" in last or "400" in last or "tool" in last.lower() or "429" in last):
+                    cfg = cfg_plain
+                    continue
                 if "404" in last or "NOT_FOUND" in last:
                     break
                 if any(x in last for x in ("503", "UNAVAILABLE", "429", "overloaded")):
@@ -132,15 +141,19 @@ def chat(m: Msg):
     try:
         settings = rules(text)
         extra = (" المستخدم لسه غير اعدادات الصوت وتم تنفيذها فعلا، اكد بجملة قصيرة." if settings else "")
-        reply = call_model(turns, atts, m.voice, extra)
+        mem = ""
+        if m.memory:
+            mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(x[:200] for x in m.memory[:30]) + ". "
+        reply = call_model(turns, atts, m.voice, extra, mem)
     except Exception:
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
     for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
         settings["voice" if k == "SET" else "mode"] = v
     img = re.search(r"\[\[IMAGE:(.*?)\]\]", reply, re.S)
     use_last = "[[LAST]]" in reply
+    rem = [x.strip() for x in re.findall(r"\[\[REMEMBER:(.*?)\]\]", reply, re.S)][:3]
     clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
-    out = {"reply": clean, "settings": settings}
+    out = {"reply": clean, "settings": settings, "remember": rem}
     if img:
         out["image_prompt"] = img.group(1).strip()
         out["use_last"] = use_last
