@@ -143,7 +143,9 @@ def ground_poem(text):
         words = set(norm(q2).split())
         hits, seen = [], set()
         ws = q2.split()
-        qs = [x for x in dict.fromkeys([q2, " ".join(ws[1:]), " ".join(ws[:4]), q]) if x]
+        va = " ".join(("أ" + w[1:]) if w.startswith("ا") and not w.startswith("ال") else w for w in ws)
+        vi = " ".join(("إ" + w[1:]) if w.startswith("ا") and not w.startswith("ال") else w for w in ws)
+        qs = [x for x in dict.fromkeys([va, vi, q2, " ".join(ws[1:]), " ".join(ws[:4]), q]) if x]
         def one(args):
             qq, pg = args
             try:
