@@ -1,7 +1,8 @@
-import os, time, base64, io, re, wave, json, csv, contextvars, urllib.request, urllib.parse, html as htmllib
+import os, time, base64, io, re, wave, json, csv, contextvars, urllib.request, urllib.parse, html as htmllib, secrets, hashlib
 from pathlib import Path
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from datetime import datetime, timezone, timedelta
+from fastapi import FastAPI, Request, Body
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, RedirectResponse
 from pydantic import BaseModel
 from google import genai
 from google.genai import types
@@ -1621,6 +1622,315 @@ def image(r: ImgReq):
     elif "NOT_FOUND" in last or "404" in last or "not supported" in last.lower():
         msg = "موديل الصور مش متاح على المفتاح المجاني ده."
     return JSONResponse({"message": msg, "error": last[:1200]}, status_code=502)
+
+# ================= email connectors =================
+# self-service email connect: Google + Microsoft OAuth (no passwords), IMAP/app-password
+# vault fallback. Secrets are AES-GCM encrypted per-account and never returned by any route.
+CONNECT_VAULT_KEY = os.environ.get("CONNECT_VAULT_KEY", "")
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
+MS_OAUTH_CLIENT_ID = os.environ.get("MS_OAUTH_CLIENT_ID", "")
+MS_OAUTH_CLIENT_SECRET = os.environ.get("MS_OAUTH_CLIENT_SECRET", "")
+CONNECT_REDIRECT_BASE = os.environ.get("CONNECT_REDIRECT_BASE", "https://han-hub-omega.vercel.app")
+GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.send"
+MS_SCOPES = "offline_access Mail.Read Mail.ReadWrite Mail.Send"
+
+def _vkey():
+    return hashlib.sha256(CONNECT_VAULT_KEY.encode()).digest() if CONNECT_VAULT_KEY else None
+
+def vault_enc(plain):
+    k = _vkey()
+    if not k or plain is None:
+        return None
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    iv = os.urandom(12)
+    return base64.b64encode(iv + AESGCM(k).encrypt(iv, plain.encode(), None)).decode()
+
+def vault_dec(blob):
+    k = _vkey()
+    if not k or not blob:
+        return None
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        raw = base64.b64decode(blob)
+        return AESGCM(k).decrypt(raw[:12], raw[12:], None).decode()
+    except Exception:
+        return None
+
+def http_post_form(url, data, timeout=20):
+    req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode(),
+        headers={"Content-Type": "application/x-www-form-urlencoded"})
+    return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+
+def http_json(url, headers=None, method="GET", payload=None, timeout=20):
+    data = json.dumps(payload).encode() if payload is not None else None
+    h = {"Content-Type": "application/json"}
+    if headers:
+        h.update(headers)
+    req = urllib.request.Request(url, data=data, headers=h, method=method)
+    return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+
+def b64url_json(seg):
+    seg += "=" * (-len(seg) % 4)
+    return json.loads(base64.urlsafe_b64decode(seg.encode()))
+
+@app.post("/connect/begin")
+def connect_begin(b: dict = Body(...)):
+    user_id, provider = (b.get("user_id") or "").strip(), (b.get("provider") or "").strip()
+    if not user_id:
+        return JSONResponse({"ok": False, "error": "missing_user"}, status_code=400)
+    state = secrets.token_urlsafe(24)
+    if provider == "google":
+        if not GOOGLE_OAUTH_CLIENT_ID:
+            return {"ok": False, "error": "google_not_configured"}
+        db_exec(lambda: sb_req("POST", "conn_states", {"state": state, "user_id": user_id, "provider": provider}), "conn_state")
+        url = ("https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
+            "client_id": GOOGLE_OAUTH_CLIENT_ID, "redirect_uri": CONNECT_REDIRECT_BASE + "/connect/callback/google",
+            "response_type": "code", "scope": GMAIL_SCOPES, "access_type": "offline", "prompt": "consent", "state": state}))
+        return {"ok": True, "url": url}
+    if provider == "microsoft":
+        if not MS_OAUTH_CLIENT_ID:
+            return {"ok": False, "error": "microsoft_not_configured"}
+        db_exec(lambda: sb_req("POST", "conn_states", {"state": state, "user_id": user_id, "provider": provider}), "conn_state")
+        url = ("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?" + urllib.parse.urlencode({
+            "client_id": MS_OAUTH_CLIENT_ID, "redirect_uri": CONNECT_REDIRECT_BASE + "/connect/callback/microsoft",
+            "response_type": "code", "scope": MS_SCOPES, "response_mode": "query", "state": state,
+            "prompt": "select_account"}))
+        return {"ok": True, "url": url}
+    if provider == "imap":
+        return {"ok": True, "form": ["host", "port", "email", "password"]}
+    return JSONResponse({"ok": False, "error": "unknown_provider"}, status_code=400)
+
+def _conn_state_user(state, provider):
+    rows = sb_req("GET", "conn_states?state=eq." + urllib.parse.quote(state) + "&provider=eq." + provider + "&select=user_id,created_at&limit=1") or []
+    db_exec(lambda: sb_req("DELETE", "conn_states?state=eq." + urllib.parse.quote(state)), "conn_state_del")
+    if not rows:
+        return None
+    try:
+        ts = datetime.fromisoformat(str(rows[0]["created_at"]).replace("Z", "+00:00"))
+        if (datetime.now(timezone.utc) - ts).total_seconds() > 900:
+            return None
+    except Exception:
+        pass
+    return rows[0]["user_id"]
+
+def _conn_upsert(user_id, provider, email, secret, scopes):
+    enc = vault_enc(secret) if secret else None
+    row = {"user_id": user_id, "provider": provider, "email": email, "scopes": scopes, "status": "active"}
+    if enc:
+        row["enc_secret"] = enc
+    old = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&provider=eq." + provider + "&email=eq." + urllib.parse.quote(email) + "&select=id&limit=1") or []
+    if old:
+        db_exec(lambda: sb_req("PATCH", "conn_accounts?id=eq." + old[0]["id"], {k: v for k, v in row.items() if k != "user_id"}), "conn_up")
+    else:
+        db_exec(lambda: sb_req("POST", "conn_accounts", row), "conn_ins")
+
+@app.get("/connect/callback/google")
+def connect_cb_google(code: str = "", state: str = "", error: str = ""):
+    if error or not code:
+        return RedirectResponse("/?conn_error=" + urllib.parse.quote(error or "no_code"))
+    user_id = _conn_state_user(state, "google")
+    if not user_id:
+        return RedirectResponse("/?conn_error=state")
+    try:
+        tok = http_post_form("https://oauth2.googleapis.com/token", {
+            "client_id": GOOGLE_OAUTH_CLIENT_ID, "client_secret": GOOGLE_OAUTH_CLIENT_SECRET,
+            "code": code, "grant_type": "authorization_code",
+            "redirect_uri": CONNECT_REDIRECT_BASE + "/connect/callback/google"})
+        email = ""
+        if tok.get("id_token"):
+            try:
+                email = b64url_json(tok["id_token"].split(".")[1]).get("email", "")
+            except Exception:
+                pass
+        if not email:
+            prof = http_json("https://www.googleapis.com/oauth2/v2/userinfo", {"Authorization": "Bearer " + tok["access_token"]})
+            email = prof.get("email", "")
+        _conn_upsert(user_id, "google", email, tok.get("refresh_token") or tok.get("access_token"), GMAIL_SCOPES)
+        return RedirectResponse("/?connected=google&mail=" + urllib.parse.quote(email))
+    except Exception as e:
+        LASTERR.append("cb-google: " + str(e)[:200])
+        return RedirectResponse("/?conn_error=exchange")
+
+@app.get("/connect/callback/microsoft")
+def connect_cb_ms(code: str = "", state: str = "", error: str = ""):
+    if error or not code:
+        return RedirectResponse("/?conn_error=" + urllib.parse.quote(error or "no_code"))
+    user_id = _conn_state_user(state, "microsoft")
+    if not user_id:
+        return RedirectResponse("/?conn_error=state")
+    try:
+        tok = http_post_form("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+            "client_id": MS_OAUTH_CLIENT_ID, "client_secret": MS_OAUTH_CLIENT_SECRET,
+            "code": code, "grant_type": "authorization_code",
+            "redirect_uri": CONNECT_REDIRECT_BASE + "/connect/callback/microsoft",
+            "response_type": "code", "scope": MS_SCOPES})
+        email = ""
+        if tok.get("id_token"):
+            try:
+                claims = b64url_json(tok["id_token"].split(".")[1])
+                email = claims.get("preferred_username") or claims.get("email", "")
+            except Exception:
+                pass
+        if not email:
+            me = http_json("https://graph.microsoft.com/v1.0/me", {"Authorization": "Bearer " + tok["access_token"]})
+            email = me.get("mail") or me.get("userPrincipalName", "")
+        _conn_upsert(user_id, "microsoft", email, tok.get("refresh_token"), MS_SCOPES)
+        return RedirectResponse("/?connected=microsoft&mail=" + urllib.parse.quote(email))
+    except Exception as e:
+        LASTERR.append("cb-ms: " + str(e)[:200])
+        return RedirectResponse("/?conn_error=exchange")
+
+@app.post("/connect/imap")
+def connect_imap(b: dict = Body(...)):
+    user_id = (b.get("user_id") or "").strip()
+    host, port, email, pw = (b.get("host") or "").strip(), int(b.get("port") or 993), (b.get("email") or "").strip(), b.get("password") or ""
+    if not (user_id and host and email and pw):
+        return JSONResponse({"ok": False, "error": "missing_fields"}, status_code=400)
+    try:
+        import imaplib
+        M = imaplib.IMAP4_SSL(host, port)
+        M.login(email, pw)
+        M.logout()
+    except Exception as e:
+        msg = str(e).lower()
+        if "authentication" in msg or "credential" in msg or "login" in msg:
+            return {"ok": False, "error": "auth_failed", "hint": "البروفايدر رافض تسجيل الدخول بباسورد. جرب باسورد تطبيق (App Password) او اربط بحساب جوجل/مايكروسوفت من الزرارين فوق."}
+        return {"ok": False, "error": "unreachable", "hint": "مش قادر اوصل للسيرفر ده. اتاكد من اسم الهوست والبورت (الغالب imap على بورت 993)."}
+    enc = vault_enc(pw)
+    if not enc:
+        return JSONResponse({"ok": False, "error": "vault_not_configured"}, status_code=500)
+    _conn_upsert(user_id, "imap", email, pw, "imap:" + host + ":" + str(port))
+    return {"ok": True, "email": email}
+
+@app.get("/connect/list")
+def connect_list(user_id: str = ""):
+    try:
+        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&select=id,provider,email,status,created_at&order=created_at.desc&limit=20") or []
+    except Exception as e:
+        LASTERR.append("conn_list: " + str(e)[:150])
+        rows = []
+    return {"accounts": rows}
+
+@app.post("/connect/disconnect")
+def connect_disconnect(b: dict = Body(...)):
+    user_id, acc = (b.get("user_id") or "").strip(), (b.get("account_id") or "").strip()
+    if not (user_id and acc):
+        return JSONResponse({"ok": False}, status_code=400)
+    db_exec(lambda: sb_req("DELETE", "conn_accounts?id=eq." + acc + "&user_id=eq." + urllib.parse.quote(user_id)), "conn_del")
+    return {"ok": True}
+
+def _google_access(acc):
+    secret = vault_dec(acc.get("enc_secret"))
+    if not secret:
+        return None
+    tok = http_post_form("https://oauth2.googleapis.com/token", {
+        "client_id": GOOGLE_OAUTH_CLIENT_ID, "client_secret": GOOGLE_OAUTH_CLIENT_SECRET,
+        "refresh_token": secret, "grant_type": "refresh_token"})
+    return tok.get("access_token")
+
+def _ms_access(acc):
+    secret = vault_dec(acc.get("enc_secret"))
+    if not secret:
+        return None
+    tok = http_post_form("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+        "client_id": MS_OAUTH_CLIENT_ID, "client_secret": MS_OAUTH_CLIENT_SECRET,
+        "refresh_token": secret, "grant_type": "refresh_token", "scope": MS_SCOPES})
+    new_rt = tok.get("refresh_token")
+    if new_rt and new_rt != secret:
+        enc = vault_enc(new_rt)
+        if enc:
+            db_exec(lambda: sb_req("PATCH", "conn_accounts?id=eq." + acc["id"], {"enc_secret": enc}), "conn_rt")
+    return tok.get("access_token")
+
+def mail_list(acc, q="", maxn=8):
+    out = []
+    if acc["provider"] == "google":
+        at = _google_access(acc)
+        if not at:
+            return out
+        url = "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=" + str(maxn)
+        if q:
+            url += "&q=" + urllib.parse.quote(q)
+        ids = [m["id"] for m in (http_json(url, {"Authorization": "Bearer " + at}).get("messages") or [])]
+        for mid in ids:
+            try:
+                msg = http_json("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + mid + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date", {"Authorization": "Bearer " + at})
+                hd = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
+                out.append({"id": mid, "from": hd.get("From", "")[:80], "subject": hd.get("Subject", "")[:140], "date": hd.get("Date", "")[:40], "snippet": (msg.get("snippet") or "")[:200]})
+            except Exception:
+                pass
+    elif acc["provider"] == "microsoft":
+        at = _ms_access(acc)
+        if not at:
+            return out
+        url = "https://graph.microsoft.com/v1.0/me/messages?$top=" + str(maxn) + "&$select=id,subject,from,receivedDateTime,bodyPreview"
+        if q:
+            url = "https://graph.microsoft.com/v1.0/me/messages?$top=" + str(maxn) + "&$search=\"" + q.replace('"', '') + "\"&$select=id,subject,from,receivedDateTime,bodyPreview"
+        for m in (http_json(url, {"Authorization": "Bearer " + at}).get("value") or []):
+            out.append({"id": m.get("id", ""), "from": (m.get("from") or {}).get("emailAddress", {}).get("address", ""), "subject": (m.get("subject") or "")[:140], "date": m.get("receivedDateTime", ""), "snippet": (m.get("bodyPreview") or "")[:200]})
+    return out
+
+@app.get("/mail/messages")
+def mail_messages(user_id: str = "", q: str = "", max: int = 8):
+    accs = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&status=eq.active&select=id,provider,email,enc_secret&limit=10") or []
+    res = []
+    for acc in accs[:3]:
+        try:
+            msgs = mail_list(acc, q, max)
+            res.append({"account": acc["email"], "provider": acc["provider"], "messages": msgs})
+        except Exception as e:
+            LASTERR.append("mail_list: " + str(e)[:200])
+            res.append({"account": acc["email"], "provider": acc["provider"], "messages": [], "error": "fetch_failed"})
+    return {"accounts": res}
+
+@app.post("/mail/draft")
+def mail_draft(b: dict = Body(...)):
+    user_id = (b.get("user_id") or "").strip()
+    acc_id, to, subject, body = b.get("account_id") or "", (b.get("to") or "").strip(), (b.get("subject") or "").strip(), (b.get("body") or "").strip()
+    if not (user_id and acc_id and to and body):
+        return JSONResponse({"ok": False, "error": "missing_fields"}, status_code=400)
+    acc = sb_req("GET", "conn_accounts?id=eq." + acc_id + "&user_id=eq." + urllib.parse.quote(user_id) + "&select=id,provider,email&limit=1") or []
+    if not acc:
+        return JSONResponse({"ok": False, "error": "no_account"}, status_code=404)
+    token = secrets.token_urlsafe(16)
+    exp = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+    db_exec(lambda: sb_req("POST", "conn_approvals", {"token": token, "user_id": user_id, "account_id": acc_id, "action": "send", "payload": {"to": to, "subject": subject, "body": body}, "expires_at": exp}), "conn_appr")
+    return {"ok": True, "approve_token": token, "preview": {"from": acc[0]["email"], "to": to, "subject": subject, "body": body[:500]}}
+
+@app.post("/mail/send")
+def mail_send(b: dict = Body(...)):
+    user_id, token = (b.get("user_id") or "").strip(), (b.get("approve_token") or "").strip()
+    rows = sb_req("GET", "conn_approvals?token=eq." + urllib.parse.quote(token) + "&user_id=eq." + urllib.parse.quote(user_id) + "&used=eq.false&select=*&limit=1") or []
+    if not rows:
+        return JSONResponse({"ok": False, "error": "bad_token"}, status_code=403)
+    ap = rows[0]
+    try:
+        if datetime.now(timezone.utc) > datetime.fromisoformat(str(ap["expires_at"]).replace("Z", "+00:00")):
+            return JSONResponse({"ok": False, "error": "expired"}, status_code=403)
+    except Exception:
+        pass
+    acc = sb_req("GET", "conn_accounts?id=eq." + ap["account_id"] + "&select=id,provider,email,enc_secret&limit=1") or []
+    if not acc:
+        return JSONResponse({"ok": False, "error": "no_account"}, status_code=404)
+    acc = acc[0]
+    p = ap["payload"]
+    raw = ("From: " + acc["email"] + "\r\nTo: " + p["to"] + "\r\nSubject: " + (p.get("subject") or "") + "\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + p["body"]).encode()
+    try:
+        if acc["provider"] == "google":
+            at = _google_access(acc)
+            http_json("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {"Authorization": "Bearer " + at}, "POST", {"raw": base64.urlsafe_b64encode(raw).decode()})
+        elif acc["provider"] == "microsoft":
+            at = _ms_access(acc)
+            http_json("https://graph.microsoft.com/v1.0/me/sendMail", {"Authorization": "Bearer " + at}, "POST",
+                {"message": {"subject": p.get("subject") or "", "body": {"contentType": "Text", "content": p["body"]}, "toRecipients": [{"emailAddress": {"address": p["to"]}}]}})
+        else:
+            return JSONResponse({"ok": False, "error": "imap_send_unsupported"}, status_code=400)
+        db_exec(lambda: sb_req("PATCH", "conn_approvals?token=eq." + urllib.parse.quote(token), {"used": True}), "conn_used")
+        return {"ok": True}
+    except Exception as e:
+        LASTERR.append("mail_send: " + str(e)[:200])
+        return JSONResponse({"ok": False, "error": "send_failed"}, status_code=502)
 
 @app.get("/health")
 def health():
