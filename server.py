@@ -846,13 +846,23 @@ STOPQ = ("ايه","هي","هو","قولي","قول","عايز","عاوز","مم�
 def kclean(text):
     return " ".join(w for w in norm(text).split() if len(w) > 2 and w not in STOPQ)[:80] or norm(text)[:80]
 
+def qcands(query):
+    ws = [w for w in (query or "").split() if len(w) > 1]
+    out = []
+    for c in [" ".join(ws[:3]), " ".join(ws[:2]), ws[0] if ws else ""]:
+        if c and c not in out:
+            out.append(c)
+    return out
+
 def wiki_search_title(query, lang):
-    try:
-        _, h = bot_get("https://" + lang + ".wikipedia.org/w/api.php?action=query&list=search&srsearch=" + urllib.parse.quote(query[:80]) + "&srlimit=1&format=json", 200000, 8)
-        rs = json.loads(h).get("query", {}).get("search", [])
-        return rs[0]["title"] if rs else None
-    except Exception as e:
-        LASTERR.append("wikis: " + str(e)[:100])
+    for q in qcands(query):
+        try:
+            _, h = bot_get("https://" + lang + ".wikipedia.org/w/api.php?action=query&list=search&srsearch=" + urllib.parse.quote(q[:80]) + "&srlimit=1&format=json", 200000, 8)
+            rs = json.loads(h).get("query", {}).get("search", [])
+            if rs:
+                return rs[0]["title"]
+        except Exception as e:
+            LASTERR.append("wikis: " + str(e)[:100])
     return None
 
 def wiki_summary(lang, title):
@@ -872,13 +882,16 @@ def wikidata_facts(query):
     try:
         rs = []
         for q, lg in ((query, "ar"), (en_q(query), "en")):
-            try:
-                _, h = bot_get("https://www.wikidata.org/w/api.php?action=wbsearchentities&search=" + urllib.parse.quote(q[:60]) + "&language=" + lg + "&uselang=" + lg + "&format=json&limit=1", 200000, 8)
-                rs = json.loads(h).get("search", [])
-                if rs:
-                    break
-            except Exception:
-                continue
+            for qq in qcands(q):
+                try:
+                    _, h = bot_get("https://www.wikidata.org/w/api.php?action=wbsearchentities&search=" + urllib.parse.quote(qq[:60]) + "&language=" + lg + "&uselang=" + lg + "&format=json&limit=1", 200000, 8)
+                    rs = json.loads(h).get("search", [])
+                    if rs:
+                        break
+                except Exception:
+                    continue
+            if rs:
+                break
         if not rs:
             return []
         ent = rs[0]; qid = ent["id"]; label = ent.get("label") or qid
