@@ -335,7 +335,7 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     last = None
     ntxt = turns[-1]["text"]
     smart = need_search or bool(extra) or bool(att) or len(ntxt) > 160 or bool(re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم", ntxt, re.I))
-    order = MODELS if smart else [MODELS[2], MODELS[0], MODELS[3]]
+    order = [MODELS[0], MODELS[3]]
     for model in order:
         for attempt in range(2):
             try:
