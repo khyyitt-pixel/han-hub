@@ -424,6 +424,9 @@ def models():
 def dbg(kind: str = "yt", q: str = ""):
     import traceback
     try:
+        if kind == "fetch":
+            u, h = http_get(q, 200000, 8)
+            return {"url": u, "len": len(h), "head": strip_html(h)[:700], "raw": h[:300]}
         if kind == "yt":
             return {"yt": yt_search(q)}
         if kind == "poem":
