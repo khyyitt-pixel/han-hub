@@ -1,4 +1,4 @@
-import os, time
+import os, time, base64
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -34,12 +34,23 @@ class Turn(BaseModel):
     role: str
     text: str
 
-class Msg(BaseModel):
-    text: str
-    history: list[Turn] = []
+class Att(BaseModel):
+    mime: str
+    data: str
+    name: str = ""
 
-def call_model(turns):
+class Msg(BaseModel):
+    text: str = ""
+    history: list[Turn] = []
+    file: Att | None = None
+
+OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
+MAX_BYTES = 3_000_000
+
+def call_model(turns, att=None):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
+    if att is not None:
+        contents[-1].parts.append(att)
     cfg = types.GenerateContentConfig(system_instruction=SYSTEM)
     last = None
     for model in MODELS:
@@ -63,6 +74,19 @@ def call_model(turns):
 @app.post("/chat")
 def chat(m: Msg):
     text = m.text.strip()[:4000]
+    att = None
+    if m.file:
+        if not m.file.mime.startswith(OK_MIME):
+            return JSONResponse({"reply": "نوع الملف ده مش مدعوم. جرب صورة أو PDF أو نص أو صوت."})
+        try:
+            raw = base64.b64decode(m.file.data)
+        except Exception:
+            return JSONResponse({"reply": "الملف مش واضح، جرب تاني."})
+        if len(raw) > MAX_BYTES:
+            return JSONResponse({"reply": "الملف كبير (الحد 3 ميجا). جرب ملف أصغر."})
+        att = types.Part.from_bytes(data=raw, mime_type=m.file.mime)
+        if not text:
+            text = "اسمع/اقرا المرفق ده وجاوب عليه. لو ملف لخصه، لو صورة اوصفها، لو صوت رد على كلامه."
     if not text:
         return JSONResponse({"reply": "اكتب حاجة الأول 🙂"})
     turns = []
@@ -77,7 +101,7 @@ def chat(m: Msg):
         turns.pop()
     turns.append({"role": "user", "text": text})
     try:
-        reply = call_model(turns)
+        reply = call_model(turns, att)
     except Exception:
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
     return {"reply": reply}
