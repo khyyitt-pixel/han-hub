@@ -215,8 +215,21 @@ def image(r: ImgReq):
         except Exception as e:
             last = model + ": " + str(e)[:260] + " || " + last
             continue
+    if not r.images:
+        try:
+            import urllib.request, urllib.parse
+            u = "https://image.pollinations.ai/prompt/" + urllib.parse.quote(r.prompt[:600]) + "?width=1024&height=1024&nologo=true&model=flux"
+            req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 HanHub"})
+            data = urllib.request.urlopen(req, timeout=40).read()
+            if len(data) > 2000 and len(data) < 3_200_000:
+                return {"image": base64.b64encode(data).decode(), "mime": "image/jpeg", "model": "pollinations-flux"}
+            last = "pollinations size " + str(len(data)) + " || " + last
+        except Exception as e:
+            last = "pollinations: " + str(e)[:120] + " || " + last
     msg = "معرفتش أعمل الصورة دلوقتي."
-    if "429" in last or "RESOURCE_EXHAUSTED" in last:
+    if r.images:
+        msg = "تعديل ودمج الصور محتاج موديل صور من جوجل، وده مش متاح على المفتاح المجاني دلوقتي (الحد خلص/مقفول)."
+    elif "429" in last or "RESOURCE_EXHAUSTED" in last:
         msg = "حد الاستخدام المجاني لتوليد الصور خلص دلوقتي. جرب بعد شوية."
     elif "NOT_FOUND" in last or "404" in last or "not supported" in last.lower():
         msg = "موديل الصور مش متاح على المفتاح المجاني ده."
