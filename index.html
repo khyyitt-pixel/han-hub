@@ -230,8 +230,15 @@ async function send(v,fl,voice){
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   if(imgs.length){const ks=[];for(const f of imgs){const k="a"+Date.now()+"i"+ks.length;await idbPut(k,b64blob(f.data,f.mime));ks.push(k)}uExtra={imgs:ks}}
   try{
-    const body=JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice,has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||"",reply_to:window.__rp||"",user_id:localStorage.getItem("uid")||""});window.__rp="";window.__rpbar&&window.__rpbar();
-    let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),60000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});clearTimeout(to);const jj=await r.json();if(r.ok&&jj&&(jj.reply||jj.image_prompt)&&!(jj.reply||"").startsWith("السيرفر مشغول")){j=jj}else if(at===3&&jj&&jj.reply){j=jj}}catch(e){}
+    const body=JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice,has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||"",reply_to:window.__rp||"",user_id:localStorage.getItem("uid")||"",stream:true});window.__rp="";window.__rpbar&&window.__rpbar();
+    let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
+      if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true;
+        for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+          while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line)continue;try{const o=JSON.parse(line);
+            if(o.t){if(first){first=false;w.classList.remove("typing");w.textContent=""}w.textContent+=o.t;scroll()}
+            if(o.final)fj=o.final}catch(e){}}}
+        clearTimeout(to);if(fj&&(fj.reply||fj.image_prompt)&&!(fj.reply||"").startsWith("السيرفر مشغول"))j=fj;else if(at===3&&fj&&fj.reply)j=fj}
+      else{clearTimeout(to);const jj=await r.json();if(r.ok&&jj&&(jj.reply||jj.image_prompt)&&!(jj.reply||"").startsWith("السيرفر مشغول")){j=jj}else if(at===3&&jj&&jj.reply){j=jj}}}catch(e){}
       if(!j&&at<3){w.textContent="لحظة، بحاول تاني...";await new Promise(z=>setTimeout(z,1500+at*1500))}}
     if(!j)j={reply:"مقدرتش أوصل للرد دلوقتي، ابعتها تاني كمان لحظة 🙏"};w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
     await new Promise(z=>setTimeout(z,500+Math.random()*800));
