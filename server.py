@@ -463,8 +463,8 @@ def dbg(kind: str = "yt", q: str = ""):
         if kind == "yt":
             return {"yt": yt_search(q)}
         if kind == "poem":
-            t, urls = grounded_urls("ابحث عن صفحة القصيدة المطلوبة على موقع aldiwan.net وارجع رابط الصفحة فقط. الطلب: " + q)
-            return {"err": LASTERR[-3:], "ddg": ddg("افضل موقع لتعلم البرمجة")[:3], "t": t[:300], "urls": urls[:6], "g": ground_poem(q)[:800]}
+            g = ground_poem(q)
+            return {"err": LASTERR[-4:], "g": g[:600]}
         return {"links": ground_links(q)}
     except Exception:
         return {"err": traceback.format_exc()[-600:]}
