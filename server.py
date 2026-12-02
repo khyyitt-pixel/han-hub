@@ -25,7 +25,7 @@ TAGS = (" لو المستخدم قالك معلومة عن نفسه تستاهل
         "مهم: انت مبتقدرش تعمل صور بنفسك هنا، والنظام بيحاول يرسمها بعدك، فمتقولش انك رسمتها ولا هتديها، بس اكتب جملة قصيرة زي (ثواني بجهزها). "
         "ولو التعديل على الصورة اللي اتعملت قبل كده ضيف [[LAST]]. وممكن تكتب جملة قصيرة قبلها. "
         "التذكير: لو طلب تفكره بحاجة بعد وقت (مثلا كمان ١٠ دقايق او ساعة) ضيف في اخر ردك [[REMIND:عدد الدقايق بالارقام|نص التذكير]] واكد له ان التذكير هيظهر طالما التطبيق مفتوح او متثبت. ")
-VOICE_NOTE = " الرد ده هيتقال بصوت عالي: خليه قصير (جملتين لتلاتة) بكلام منطوق طبيعي من غير رموز ولا ايموجي ولا قوايم."
+VOICE_NOTE = " الرد ده هيتقال بصوت عالي: خليه قصير (جملتين لتلاتة) بكلام منطوق طبيعي من غير رموز ولا ايموجي ولا قوايم. لو المستخدم طلب في الصوت تغيير طريقة الرد (رد بكتابة / رد بريكورد / بلاش ريكورد) ابدأ ردك فورا بالتاج المناسب [[MODE:text]] او [[MODE:voice]] وبعدها اكد بجملة قصيرة."
 
 def get_key():
     k = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -461,9 +461,9 @@ def rules(text):
         s["voice"] = "f"
     elif re.search(r"رجالي|صوت راجل|ذكر|صوت ولد", n):
         s["voice"] = "m"
-    if re.search(r"بدون ريكورد|من غير ريكورد|بلا ريكورد|بدون صوت|من غير صوت|كتابه", n) and re.search(r"كلمني|رد|ريكورد|صوت", n):
+    if re.search(r"كتابه|مكتوب|بدون ريكورد|من غير ريكورد|بلا ريكورد|بدون صوت|من غير صوت|بلاش ريكورد|بلاش صوت|اوقف الصوت|وقف الصوت", n) and re.search(r"رد|كلم|صوت|ريكورد|جواب|اجاب|ابعت|اكتب", n):
         s["mode"] = "text"
-    elif re.search(r"ريكورد|رد صوتي|بالصوت|ردود صوتيه|رسايل صوتيه", n):
+    elif re.search(r"ريكورد|رد صوتي|بالصوت|ردود صوتيه|رسايل صوتيه|كلميني صوت|اسمعني|ردودك صوت", n):
         s["mode"] = "voice"
     return s
 
@@ -730,7 +730,7 @@ def i192():
 def i512():
     return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
-SW = """const C='hanhub-v1';
+SW = """const C='hanhub-v2';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.add('/')).catch(()=>{}))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
