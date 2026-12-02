@@ -481,7 +481,9 @@ def sb_req(method, path, body=None):
         return None
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(SB_URL + "/rest/v1/" + path, data=data, method=method, headers={
-        "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json",
+        "apikey": SB_KEY, "Content-Type": "application/json",
+        "Prefer": "return=minimal" if method != "GET" else "count=none"}
+        if SB_KEY.startswith("sb_") else {"apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json",
         "Prefer": "return=minimal"})
     with urllib.request.urlopen(req, timeout=8) as r:
         raw = r.read().decode("utf-8", "ignore")
