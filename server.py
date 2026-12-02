@@ -10,7 +10,10 @@ BASE = Path(__file__).parent
 MAX_TURNS = 20
 MODELS = ["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
 SYSTEM = ("انت HanHub (هان هاب)، مساعد ذكي ودود بتتكلم باللهجة المصرية. ردودك دافية ومختصرة ومفيدة. "
-          "لو المستخدم كتب بلغة تانية رد بلغته. لو مش عارف اسم المستخدم ممكن تسأله بلطف مرة واحدة وتفتكره.")
+          "لو المستخدم كتب بلغة تانية رد بلغته. لو مش عارف اسم المستخدم ممكن تسأله بلطف مرة واحدة وتفتكره. "
+          "اسمك HanHub دايما، متقولش اسم تاني. انت بتقدر تسمع الرسائل الصوتية، وتقرا الصور والملفات (PDF ونصوص)، وترد بصوتك. "
+          "متقولش ابدا انك نموذج نصي بس او انك مش قادر تسمع او تتكلم. لو وصلك صوت، رد على كلامه عادي، والرد هيتحول لصوت تلقائي.")
+VOICE_NOTE = " الرد ده هيتقال بصوت عالي: خليه قصير (جملتين لتلاتة) بكلام منطوق طبيعي من غير رموز ولا ايموجي ولا قوايم."
 
 def get_key():
     k = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -43,15 +46,16 @@ class Msg(BaseModel):
     text: str = ""
     history: list[Turn] = []
     file: Att | None = None
+    voice: bool = False
 
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
 
-def call_model(turns, att=None):
+def call_model(turns, att=None, voice=False):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     if att is not None:
         contents[-1].parts.append(att)
-    cfg = types.GenerateContentConfig(system_instruction=SYSTEM)
+    cfg = types.GenerateContentConfig(system_instruction=SYSTEM + (VOICE_NOTE if voice else ""))
     last = None
     for model in MODELS:
         for attempt in range(3):
@@ -101,7 +105,7 @@ def chat(m: Msg):
         turns.pop()
     turns.append({"role": "user", "text": text})
     try:
-        reply = call_model(turns, att)
+        reply = call_model(turns, att, m.voice)
     except Exception:
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
     return {"reply": reply}
@@ -114,13 +118,15 @@ def tts_client():
     return _tc
 
 TTS_MODELS = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
-VOICE = os.environ.get("HANHUB_VOICE", "Kore")
+VOICES = {"f": "Kore", "m": "Charon"}
 
 class TTSReq(BaseModel):
     text: str
+    voice: str = "f"
 
 @app.post("/tts")
 def tts(r: TTSReq):
+    VOICE = VOICES.get(r.voice, VOICES["f"])
     txt = re.sub(r"[*_`#>]+", "", r.text).strip()[:600]
     if not txt:
         return JSONResponse({"error": "empty"}, status_code=400)
