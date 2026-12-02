@@ -151,13 +151,34 @@ const tr=document.getElementById("tr"),clip=document.getElementById("clip");cons
 const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 function scroll(){log.scrollTop=log.scrollHeight}
-function meta(c,time,tick){return '<div class="meta">'+HA+'<span>'+time+'</span>'+(tick?'<span class="tick">✓✓</span>':"")+'<span class="cpy" title="نسخ الرسالة">📋</span>'+'</div>'}
+function meta(c,time,tick){return '<div class="meta">'+HA+'<span>'+time+'</span>'+(tick?'<span class="tick">✓✓</span>':"")+'<span class="pin" title="تثبيت الرسالة">📌</span>'+'<span class="cpy" title="نسخ الرسالة">📋</span>'+'</div>'}
 function add(txt,c,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
   m.innerHTML='<div class="tx"></div>'+meta(c,time||hm(new Date()),c==="u");m.firstChild.textContent=txt;r.appendChild(m);log.appendChild(r);scroll();return m.firstChild}
 document.getElementById("log").addEventListener("click",e=>{const b=e.target.closest(".cpy");if(!b)return;const m=b.closest(".m");const tx=m&&m.querySelector(".tx");const v=tx?tx.textContent:"";if(!v)return;
  const done=()=>{b.textContent="تم النسخ ✓";setTimeout(()=>b.textContent="📋",1500)};
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(done).catch(()=>{const ta=document.createElement("textarea");ta.value=v;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done()}catch(x){}ta.remove()})}
  else{const ta=document.createElement("textarea");ta.value=v;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done()}catch(x){}ta.remove()}});
+// chat search + pinned messages
+(function(){const st=document.createElement("style");st.textContent=".row.pinned .m{outline:1.5px solid #d4af37;border-radius:14px}#sbar{position:sticky;top:0;z-index:5;background:#0d0d12;padding:6px;border-bottom:1px solid #3a3322;gap:6px;align-items:center}#sbar input{flex:1;background:#14141c;border:1px solid #3a3322;border-radius:9px;padding:7px 10px;color:#e8dfc8;font-size:13px}#sbar .chip{padding:5px 9px;border-radius:8px;border:1px solid #3a3322;background:transparent;color:#cbbf9e;font-size:11.5px;cursor:pointer}";document.head.appendChild(st);
+const pins=new Set(JSON.parse(localStorage.getItem("pins")||"[]"));
+const hash=s=>{let h=0;for(let i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))|0}return "p"+h+"_"+s.length};
+const save=()=>localStorage.setItem("pins",JSON.stringify([...pins]));
+const bar=document.createElement("div");bar.id="sbar";bar.style.display="none";
+const inp=document.createElement("input");inp.placeholder="ابحث في المحادثة...";
+const chip=document.createElement("button");chip.className="chip";chip.textContent="📌 المثبتة فقط";
+bar.appendChild(inp);bar.appendChild(chip);
+document.getElementById("log").before(bar);
+let pinOnly=false;
+function apply(){const q=inp.value.trim();[...document.querySelectorAll("#log .row")].forEach(r=>{const t=r.textContent||"";const ok=(!q||t.includes(q))&&(!pinOnly||r.classList.contains("pinned"));r.style.display=ok?"":"none"})}
+inp.oninput=apply;
+chip.onclick=()=>{pinOnly=!pinOnly;chip.style.borderColor=pinOnly?"#d4af37":"#3a3322";apply()};
+const sb=document.createElement("button");sb.textContent="🔍";sb.title="بحث في المحادثة";sb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+sb.onclick=()=>{const on=bar.style.display==="none";bar.style.display=on?"flex":"none";if(on)inp.focus();else{inp.value="";pinOnly=false;chip.style.borderColor="#3a3322";apply()}};
+document.getElementById("cl").after(sb);
+function markPins(){[...document.querySelectorAll("#log .row")].forEach(r=>{const tx=r.querySelector(".tx");if(!tx)return;if(pins.has(hash(tx.textContent||"")))r.classList.add("pinned")})}
+document.getElementById("log").addEventListener("click",e=>{const p=e.target.closest(".pin");if(!p)return;const r=p.closest(".row");const tx=r.querySelector(".tx");const h=hash(tx?tx.textContent:"");if(pins.has(h)){pins.delete(h);r.classList.remove("pinned")}else{pins.add(h);r.classList.add("pinned")}save();if(pinOnly)apply()});
+new MutationObserver(markPins).observe(document.getElementById("log"),{childList:true});
+markPins()})();
 document.getElementById("log").addEventListener("dblclick",e=>{const m=e.target.closest(".m");if(!m)return;let r=m.querySelector(".rx");
  if(r){r.remove();return}
  r=document.createElement("span");r.className="rx";r.textContent="❤️";r.style.cssText="position:absolute;bottom:-10px;inset-inline-start:6px;font-size:14px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))";
