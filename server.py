@@ -146,6 +146,7 @@ LINK_RX = re.compile(r"ويكي|wikipedia|اخبار|news|صور|خريطة|اق
 REDFLAG_RX = re.compile(r"ألم في الصدر|وجع في صدري|صعوبة تنفس|مش قادر اتنفس|اغماء|فقدان وعي|نزيف|شلل|تنميل في نص جسم|صداع مفاجئ شديد|تشنجات|تشوش ذهني|براز فيه دم|قيء فيه دم|سكتة|جلطة|جلطه|سكته")
 DOSE_RX = re.compile(r"جرعه|جرعة|كم حبة|كام حبة|كل كام ساعة|قد ايه من الدوا|ملجم|مجم|كم مل|كام مل")
 SELFHARM_RX = re.compile(r"انتحار|اقتل نفسي|أذي نفسي|اوذي نفسي|انهي حياتي|أنهي حياتي|مش عايز اعيش|مش عايزة اعيش|عايز اموت|عايزة اموت|نفسي اموت|الموت احسن|إيذاء النفس|ايذاء النفس|suicide|kill myself|end my life|self.?harm")
+KNOW_RX = re.compile(r"عاصمه|عدد سكان|سكان مدينه|سكان دوله|عمله|لغه رسميه|تاريخ|امتي (تاسست|انشات|اتفتحت|مات|اتولد|بدا)|مين (هو|هي|اول|مؤسس|مخترع|كاتب|رئيس)|من (هو|هي|اول|مؤسس|مخترع)|معلومه عن|معلومات عن|عرفني (علي|ب)|كوكب|مجره|محيط|نهر|جبل|صحراء|مخترع|فيلسوف|روايه|رواية|مؤلف|شركه|شركة|مؤسس|رئيس دوله|ملك|سلطان|حرب|معركه|ثوره|اكبر|اصغر|اطول|اعمق|اعلي|اسرع|اقدم")
 TRAVEL_RX = re.compile(r"طيران|حجز طياره|حجز طيران|رحله طيران|رحلة طيران|قطار|قطارات|حجز قطار|اتوبيس|اوتوبيس|جو باص|go\s*bus|egyptair|مصر للطيران|سكاي|skyscanner|حجز فندق|فنادق|تذكره|تذكرة|سفر|رحله ل|رحلة ل|اجازه في|اجازة في")
 TRAVEL_LINKS = " روابط رسمية مؤكدة للسفر (استخدم منها المناسب للطلب فقط ومتخترعش أي رابط تاني، ومتعملش أي حجز أو دفع - المستخدم هو اللي يحجز ويدفع بنفسه من الموقع الرسمي): مصر للطيران: https://www.egyptair.com | حجز قطارات مصر (هيئة السكك الحديدية): https://enr.gov.eg | Go Bus: https://go-bus.com | Google Flights لمقارنة أسعار الطيران: https://www.google.com/travel/flights | Skyscanner: https://www.skyscanner.com | Booking للفنادق: https://www.booking.com | Uber: https://www.uber.com/eg/en/ "
 MED_RX = re.compile(r"وجع|بيوجعني|صداع|سخونيه|دواء|ادويه|علاج|مرض|امراض|اعراض|ضغط دم|سكري|السكر|قلبي|معدتي|كحه|سعال|زكام|انفلونزا|فيتامين|حبوب|صحه|صحتي|طبي|طبيب|دكتور|مستشفي|تحليل|اشعه|التهاب|سرطان|اكتئاب|حساسيه|دوخه|غثيان|اسهال|جرعه|مضاد حيوي|مسكن|حامل|حمل|تطعيم|لقاح|ضغطي|قولون|ربو|كبد|كلى|مفاصل|ظهري|اسناني|ألم|الام ")
@@ -841,6 +842,125 @@ def post_process(reply, settings, m):
         out["use_last"] = use_last
     return out
 
+STOPQ = ("ايه","هي","هو","قولي","قول","عايز","عاوز","ممكن","بتاع","ازاي","يعني","في","من","عن","علي","الي","ما","كم","كام","فين","امتي","مين","لو","سمحت","يا","ده","دي","اللي","حاجه","بقولك")
+def kclean(text):
+    return " ".join(w for w in norm(text).split() if len(w) > 2 and w not in STOPQ)[:80] or norm(text)[:80]
+
+def wiki_search_title(query, lang):
+    try:
+        _, h = bot_get("https://" + lang + ".wikipedia.org/w/api.php?action=query&list=search&srsearch=" + urllib.parse.quote(query[:80]) + "&srlimit=1&format=json", 200000, 8)
+        rs = json.loads(h).get("query", {}).get("search", [])
+        return rs[0]["title"] if rs else None
+    except Exception as e:
+        LASTERR.append("wikis: " + str(e)[:100])
+    return None
+
+def wiki_summary(lang, title):
+    try:
+        _, h = bot_get("https://" + lang + ".wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(title.replace(" ", "_")), 300000, 8)
+        d = json.loads(h)
+        ex = (d.get("extract") or "").strip()
+        url = ((d.get("content_urls", {}).get("desktop", {}) or {}).get("page")) or ("https://" + lang + ".wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_")))
+        if len(ex) > 80:
+            return ex[:1200], url
+    except Exception as e:
+        LASTERR.append("wikip: " + str(e)[:100])
+    return None, None
+
+WD_PROPS = {"P1082": "عدد السكان", "P571": "التأسيس", "P569": "تاريخ الميلاد", "P570": "تاريخ الوفاة", "P36": "العاصمة", "P2046": "المساحة", "P2048": "الارتفاع", "P6": "رئيس الحكومة", "P35": "رئيس الدولة", "P37": "اللغة الرسمية", "P38": "العملة", "P495": "بلد المنشأ", "P1128": "عدد الموظفين", "P50": "المؤلف", "P577": "تاريخ النشر"}
+def wikidata_facts(query):
+    try:
+        rs = []
+        for q, lg in ((query, "ar"), (en_q(query), "en")):
+            try:
+                _, h = bot_get("https://www.wikidata.org/w/api.php?action=wbsearchentities&search=" + urllib.parse.quote(q[:60]) + "&language=" + lg + "&uselang=" + lg + "&format=json&limit=1", 200000, 8)
+                rs = json.loads(h).get("search", [])
+                if rs:
+                    break
+            except Exception:
+                continue
+        if not rs:
+            return []
+        ent = rs[0]; qid = ent["id"]; label = ent.get("label") or qid
+        _, h2 = bot_get("https://www.wikidata.org/wiki/Special:EntityData/" + qid + ".json", 2000000, 10)
+        claims = json.loads(h2)["entities"][qid].get("claims", {})
+        facts = []
+        for p, ar_name in WD_PROPS.items():
+            for cl in claims.get(p, [])[:2]:
+                try:
+                    v = cl["mainsnak"]["datavalue"]["value"]
+                    if isinstance(v, dict):
+                        if "amount" in v:
+                            val = "{:,.0f}".format(float(v["amount"]))
+                        elif "time" in v:
+                            val = v["time"].lstrip("+").split("T")[0]
+                        else:
+                            continue
+                    else:
+                        val = str(v)
+                    facts.append(ar_name + ": " + val)
+                except Exception:
+                    continue
+        if facts:
+            return ["[Wikidata - " + label + "]\n" + "\n".join(facts[:8]) + "\nالمصدر: https://www.wikidata.org/wiki/" + qid]
+    except Exception as e:
+        LASTERR.append("wd: " + str(e)[:100])
+    return []
+
+def countries_facts(query):
+    for q in [query, en_q(query)]:
+        try:
+            _, h = bot_get("https://restcountries.com/v3.1/translation/" + urllib.parse.quote(q[:40]) + "?fields=name,capital,population,area,languages,currencies", 300000, 8)
+            d = json.loads(h)
+            if isinstance(d, list) and d:
+                c = d[0]
+                nm = c.get("name", {}).get("common") or ""
+                cap = ", ".join(c.get("capital") or [])
+                pop = "{:,}".format(c.get("population") or 0)
+                area = "{:,}".format(c.get("area") or 0)
+                langs = ", ".join((c.get("languages") or {}).values())
+                cur = ", ".join((v.get("name", "") + (" (" + v.get("symbol", "") + ")" if v.get("symbol") else "")) for v in (c.get("currencies") or {}).values())
+                return ["[REST Countries - " + nm + "]\nالعاصمة: " + cap + "\nعدد السكان: " + pop + "\nالمساحة: " + area + " كم²\nاللغات: " + langs + "\nالعملة: " + cur + "\nالمصدر: https://restcountries.com"]
+        except Exception as e:
+            LASTERR.append("rc: " + str(e)[:100])
+    return []
+
+def openlib_facts(query):
+    out = []
+    try:
+        _, h = bot_get("https://openlibrary.org/search.json?q=" + urllib.parse.quote(query[:80]) + "&limit=2&fields=title,author_name,first_publish_year,key", 300000, 8)
+        for d in (json.loads(h).get("docs") or [])[:2]:
+            t = d.get("title", "")
+            a = ", ".join((d.get("author_name") or [])[:3])
+            y = d.get("first_publish_year", "")
+            if t:
+                out.append("[Open Library: " + t + (" - " + a if a else "") + (" (" + str(y) + ")" if y else "") + "]\nالمصدر: https://openlibrary.org" + (d.get("key") or ""))
+    except Exception as e:
+        LASTERR.append("ol: " + str(e)[:100])
+    return out
+
+def ground_knowledge(text):
+    nt = norm(text)
+    parts = []
+    clean = kclean(text)
+    ti = wiki_search_title(clean, "ar")
+    if ti:
+        ex, url = wiki_summary("ar", ti)
+        if ex:
+            parts.append("[ويكيبيديا العربية: " + ti + "]\n" + ex + "\nالمصدر: " + url)
+    if not parts:
+        ti = wiki_search_title(en_q(text), "en")
+        if ti:
+            ex, url = wiki_summary("en", ti)
+            if ex:
+                parts.append("[Wikipedia (EN): " + ti + "]\n" + ex + "\nالمصدر: " + url)
+    parts += wikidata_facts(clean)
+    if re.search(r"عاصمه|عمله|سكان|لغه رسميه|دوله|بلد", nt):
+        parts += countries_facts(clean)
+    if re.search(r"كتاب|روايه|رواية|مؤلف|كاتب", nt):
+        parts += openlib_facts(clean)
+    return "\n\n".join(parts)[:3500]
+
 def build_grounding_extra(text, persona):
     extra = ""
     nt = norm(text)
@@ -871,6 +991,9 @@ def build_grounding_extra(text, persona):
         extra += (" نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر):" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
     if TRAVEL_RX.search(nt):
         extra += TRAVEL_LINKS
+    if KNOW_RX.search(nt) and not (MED_RX.search(nt) or REL_RX.search(nt)):
+        g = cached("kn:" + nt[:60], ground_knowledge, text)
+        extra += (" معلومات معرفية مؤكدة من مصادر (جاوب منها فقط واذكر المصدر والرابط لكل معلومة):" + g) if g else " سؤال معرفي وملقتش مصدر مؤكد دلوقتي، قول للمستخدم بصراحة إنك ملقتش وماتخترعش معلومات."
     if LINK_RX.search(text):
         g = cached("lnk:" + nt[:60], ground_links, text)
         extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
