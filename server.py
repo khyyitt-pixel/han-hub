@@ -2031,6 +2031,62 @@ def notes_delete(b: dict = Body(...)):
     db_exec(lambda: sb_req("DELETE", "notes?id=eq." + nid + "&user_id=eq." + urllib.parse.quote(user_id)), "notes_del")
     return {"ok": True}
 
+# ================= share a chat as a read-only public link =================
+@app.post("/share")
+def share_create(b: dict = Body(...)):
+    user_id = (b.get("user_id") or "").strip()
+    msgs = b.get("messages") or []
+    title = (b.get("title") or "محادثة HanHub").strip()[:120]
+    if not user_id or not msgs:
+        return JSONResponse({"ok": False, "error": "missing_fields"}, status_code=400)
+    clean = []
+    for m in msgs[:80]:
+        t = str(m.get("t") or "")[:2000].strip()
+        if t:
+            clean.append({"r": "u" if m.get("r") == "u" else "b", "t": t, "time": str(m.get("time") or "")[:40]})
+    if not clean:
+        return JSONResponse({"ok": False, "error": "empty_chat"}, status_code=400)
+    try:
+        out = sb_req("POST", "shared_chats", {"user_id": user_id, "title": title, "messages": clean}) or []
+        sid = out[0]["id"]
+        return {"ok": True, "id": sid, "url": "/s/" + sid}
+    except Exception as e:
+        LASTERR.append("share_create: " + str(e)[:150])
+        return JSONResponse({"ok": False, "error": "save_failed"}, status_code=502)
+
+@app.get("/s/{sid}", response_class=HTMLResponse)
+def share_page(sid: str):
+    try:
+        rows = sb_req("GET", "shared_chats?id=eq." + urllib.parse.quote(sid) + "&select=title,messages,created_at&limit=1") or []
+    except Exception as e:
+        LASTERR.append("share_page: " + str(e)[:150])
+        rows = []
+    if not rows:
+        return HTMLResponse("<html dir=rtl><body style='background:#0a0b10;color:#e8dfc8;font-family:sans-serif;text-align:center;padding-top:80px'><h3>اللينك ده مش شغال او المحادثة اتحذفت.</h3></body></html>", status_code=404)
+    row = rows[0]
+    esc = htmllib.escape
+    bubbles = []
+    for m in (row.get("messages") or []):
+        who = "انت" if m.get("r") == "u" else "HanHub"
+        side = "flex-start" if m.get("r") == "u" else "flex-end"
+        bg = "#1d2b1e" if m.get("r") == "u" else "#161922"
+        tm = esc(m.get("time") or "")
+        txt = esc(m.get("t") or "").replace("\n", "<br>")
+        bubbles.append("<div style='display:flex;justify-content:%s;margin:8px 0'><div style='max-width:80%%;background:%s;border:1px solid rgba(216,180,106,.22);border-radius:14px;padding:10px 14px'><div style='font-size:11px;color:#8a6a2c;margin-bottom:4px'>%s</div><div style='font-size:14.5px;line-height:1.7'>%s</div><div style='font-size:10px;color:#9a8f6f;margin-top:4px'>%s</div></div></div>" % (side, bg, who, txt, tm))
+    title = esc(row.get("title") or "محادثة HanHub")
+    date = esc(str(row.get("created_at") or "")[:10])
+    page = ("<!doctype html><html dir=rtl lang=ar><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<title>" + title + " | HanHub</title></head>"
+            "<body style='margin:0;background:#0a0b10;color:#e8dfc8;font-family:sans-serif'>"
+            "<div style='max-width:640px;margin:0 auto;padding:20px 14px'>"
+            "<div style='text-align:center;border-bottom:1px solid rgba(216,180,106,.22);padding-bottom:14px;margin-bottom:14px'>"
+            "<div style='font-size:22px;color:#d8b46a;font-weight:900'>✦ " + title + "</div>"
+            "<div style='font-size:12px;color:#9a8f6f;margin-top:4px'>محادثة مشتركة من HanHub · " + date + "</div></div>"
+            + "".join(bubbles) +
+            "<div style='text-align:center;font-size:12px;color:#9a8f6f;margin-top:24px;border-top:1px solid rgba(216,180,106,.22);padding-top:14px'>اتشاركت من <a style='color:#d8b46a' href='/'>HanHub</a> — المساعد الشخصي المجاني</div>"
+            "</div></body></html>")
+    return HTMLResponse(page)
+
 @app.get("/health")
 def health():
     return {"ok": True}
