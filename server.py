@@ -137,7 +137,8 @@ LINK_RX = re.compile(r"لينك|رابط|link|url|يوتيوب|youtube|فيدي�
 def ground_poem(text):
     out = ""
     try:
-        q = re.sub(r"(اكتبلي|اكتب|هاتلي|عايز|ابعتلي|قصيدة|قصيده|القصيدة|كاملة|بالابيات|الابيات|ابيات|شعر)\\s*", " ", text)[:100].strip() or text[:100]
+        STOP = {"اكتبلي", "اكتب", "هاتلي", "عايز", "ابعتلي", "قصيدة", "قصيده", "القصيدة", "القصيده", "كاملة", "كامله", "بالابيات", "الابيات", "ابيات", "شعر", "قصيدتي", "عايزه", "عايزة", "ممكن", "لو", "سمحت", "بتاعة", "بتاعه", "اسمها"}
+        q = " ".join(w for w in norm(text).split() if w not in STOP)[:100].strip() or text[:100]
         q2 = " ".join(w for w in q.split() if not w.startswith("لل") and w not in ("ل", "لـ", "من", "عن", "في"))
         poet = " ".join(w for w in q.split() if w.startswith("لل"))
         words = set(norm(q2).split())
