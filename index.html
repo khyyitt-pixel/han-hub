@@ -2,23 +2,68 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0b10">
 <title>HanHub</title>
 <style>
+:root{--gold:#d8b46a;--gold2:#f3dca2;--gold3:#8a6a2c;--bg:#0a0b10;--panel:#12141c;--line:rgba(216,180,106,.22)}
 *{box-sizing:border-box}
-body{margin:0;background:#0f1115;color:#eee;font-family:system-ui,Tahoma,sans-serif;display:flex;flex-direction:column;height:100dvh}
-header{padding:14px;text-align:center;background:#171a21;font-weight:bold}
-#log{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
-.m{max-width:85%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;line-height:1.6}
-.u{align-self:flex-start;background:#2b5cff}
-.b{align-self:flex-end;background:#232733}
-form{display:flex;gap:8px;padding:10px;background:#171a21}
-input{flex:1;padding:12px;border-radius:12px;border:0;background:#232733;color:#eee;font-size:16px}
-button{padding:12px 18px;border:0;border-radius:12px;background:#2b5cff;color:#fff;font-size:16px}
+html,body{height:100%}
+body{margin:0;color:#ece8dd;font-family:"Segoe UI",Tahoma,system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;
+background:radial-gradient(1200px 520px at 50% -140px,rgba(216,180,106,.16),transparent 60%),var(--bg)}
+header{padding:calc(14px + env(safe-area-inset-top)) 16px 10px;text-align:center;border-bottom:1px solid var(--line);
+background:linear-gradient(180deg,rgba(18,20,28,.95),rgba(10,11,16,.7))}
+.logo{width:132px;height:132px;display:block;margin:0 auto;filter:drop-shadow(0 4px 18px rgba(216,180,106,.28))}
+.brand{margin:2px 0 0;font-family:Georgia,"Times New Roman",serif;letter-spacing:.42em;font-size:15px;font-weight:600;
+background:linear-gradient(90deg,var(--gold3),var(--gold2),var(--gold3));-webkit-background-clip:text;background-clip:text;color:transparent;padding-inline-start:.42em}
+.sub{margin-top:3px;font-size:11px;color:#8d8778;letter-spacing:.18em}
+.rule{display:flex;align-items:center;gap:10px;justify-content:center;margin-top:8px;color:var(--gold3)}
+.rule i{height:1px;width:64px;background:linear-gradient(90deg,transparent,var(--gold3))}
+.rule i:last-child{transform:scaleX(-1)}
+.rule b{width:6px;height:6px;transform:rotate(45deg);background:var(--gold);display:block}
+#log{flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
+.m{max-width:84%;padding:11px 15px;border-radius:16px;white-space:pre-wrap;line-height:1.7;font-size:15.5px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.u{align-self:flex-start;background:linear-gradient(135deg,#f0d28a,#b88f3e);color:#1a1405;border-end-start-radius:4px;font-weight:500}
+.b{align-self:flex-end;background:var(--panel);border:1px solid var(--line);border-end-end-radius:4px}
+form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(18,20,28,.96);border-top:1px solid var(--line)}
+input{flex:1;min-width:0;padding:13px 16px;border-radius:14px;border:1px solid var(--line);background:#0d0f15;color:#eee;font-size:16px;outline:none}
+input:focus{border-color:var(--gold)}
+button{padding:0 20px;border:0;border-radius:14px;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;font-size:16px;font-weight:700;cursor:pointer}
+button:active{transform:scale(.97)}
 </style>
 </head>
 <body>
-<header>HanHub 🤖</header>
+<header>
+<svg class="logo" viewBox="0 0 200 200" role="img" aria-label="HA">
+<defs>
+<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="200" y2="200"><stop offset="0" stop-color="#f7e6b4"/><stop offset=".5" stop-color="#d8b46a"/><stop offset="1" stop-color="#8a6a2c"/></linearGradient>
+<radialGradient id="bg" cx=".5" cy=".4" r=".7"><stop offset="0" stop-color="#1b1d27"/><stop offset="1" stop-color="#0a0b10"/></radialGradient>
+</defs>
+<circle cx="100" cy="100" r="94" fill="url(#bg)" stroke="url(#g)" stroke-width="3"/>
+<circle cx="100" cy="100" r="86" fill="none" stroke="url(#g)" stroke-width="1" stroke-dasharray="1.5 5" stroke-linecap="round"/>
+<circle cx="100" cy="100" r="78" fill="none" stroke="url(#g)" stroke-width="1.2" opacity=".7"/>
+<g fill="url(#g)">
+<path d="M100 2l5 7-5 7-5-7z"/><path d="M100 184l5 7-5 7-5-7z"/>
+<path d="M2 100l7-5 7 5-7 5z"/><path d="M184 100l7-5 7 5-7 5z"/>
+</g>
+<g fill="none" stroke="url(#g)" stroke-width="1.4" stroke-linecap="round" opacity=".85">
+<path d="M34 62q-10 10-4 24M166 62q10 10 4 24M34 138q-10-10-4-24M166 138q10-10 4-24"/>
+</g>
+<g fill="none" stroke="url(#g)" stroke-linecap="square" stroke-linejoin="miter">
+<g stroke-width="9">
+<path d="M46 66V134M82 66V134"/>
+<path d="M108 134L127 66L146 134"/>
+</g>
+<g stroke-width="5"><path d="M46 100H82"/><path d="M114 114H140"/></g>
+<g stroke-width="2"><path d="M40 66h12M76 66h12M40 134h12M76 134h12M119 66h16M100 134h16M138 134h16" opacity=".9"/></g>
+</g>
+<path d="M92 156h16M100 152v8" stroke="url(#g)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+<path d="M100 40l3 4-3 4-3-4z" fill="url(#g)"/>
+</svg>
+<div class="brand">HANHUB</div>
+<div class="sub">HANEEN &nbsp;·&nbsp; ANWAR</div>
+<div class="rule"><i></i><b></b><i></i></div>
+</header>
 <div id="log"></div>
 <form id="f"><input id="t" placeholder="اكتب رسالتك..." autocomplete="off"><button>إرسال</button></form>
 <script>
