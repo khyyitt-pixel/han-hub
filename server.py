@@ -367,6 +367,7 @@ class Msg(BaseModel):
     memory: list[str] = []
     persona: str = ""
     reply_to: str = ""
+    user_id: str = ""
 
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
@@ -467,6 +468,95 @@ def rules(text):
     elif re.search(r"ريكورد|رد صوتي|بالصوت|ردود صوتيه|رسايل صوتيه|كلميني صوت|اسمعني|ردودك صوت", n):
         s["mode"] = "voice"
     return s
+
+
+# ---- web push + server-side reminders (free: VAPID + Supabase REST + external cron hits /tick) ----
+SB_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+SB_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
+VAPID_PRIV = os.environ.get("VAPID_PRIVATE", "")
+VAPID_PUB = "BCozzbWf5S7Q5yFlcwgVAU0UDbbqgY6vZP9LSfZY6q9LkSfQnVIr6vmDjfdAPpvpVPaA5FnizFmeiiUDVuEmBR8"
+
+def sb_req(method, path, body=None):
+    if not SB_URL or not SB_KEY:
+        return None
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(SB_URL + "/rest/v1/" + path, data=data, method=method, headers={
+        "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json",
+        "Prefer": "return=minimal"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        raw = r.read().decode("utf-8", "ignore")
+        return json.loads(raw) if raw.strip() else []
+
+def send_push(sub, title, body, url="/"):
+    if not VAPID_PRIV:
+        return False
+    try:
+        from pywebpush import webpush
+        webpush(subscription_info=sub, data=json.dumps({"title": title, "body": body, "url": url}),
+                vapid_private_key=VAPID_PRIV, vapid_claims={"sub": "mailto:khyyitt@gmail.com"}, timeout=8)
+        return True
+    except Exception as e:
+        LASTERR.append("push: " + str(e)[:150])
+        return False
+
+@app.get("/vapid-public")
+def vapid_public():
+    return {"key": VAPID_PUB, "enabled": bool(VAPID_PRIV and SB_URL)}
+
+class PushSub(BaseModel):
+    user_id: str = ""
+    sub: dict = {}
+
+@app.post("/push-sub")
+def push_sub(p: PushSub):
+    try:
+        sb_req("POST", "push_subs", {"user_id": p.user_id[:80], "sub": p.sub})
+        return {"ok": True}
+    except Exception as e:
+        LASTERR.append("push-sub: " + str(e)[:150])
+        return {"ok": False}
+
+class Rem(BaseModel):
+    user_id: str = ""
+    minutes: int = 5
+    txt: str = ""
+
+@app.post("/remind")
+def remind(r: Rem):
+    try:
+        subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(r.user_id) + "&select=sub") or []
+        sub = subs[0]["sub"] if subs else None
+        at = int(time.time()) + max(1, min(r.minutes, 10080)) * 60
+        sb_req("POST", "rems", {"user_id": r.user_id[:80], "at": at, "txt": r.txt[:200], "sub": sub, "done": False})
+        return {"ok": True, "at": at}
+    except Exception as e:
+        LASTERR.append("remind: " + str(e)[:150])
+        return {"ok": False}
+
+@app.get("/tick")
+def tick(secret: str = ""):
+    if not SB_KEY or secret != SB_KEY[-12:]:
+        return JSONResponse({"ok": False}, status_code=403)
+    sent = 0
+    try:
+        rows = sb_req("GET", "rems?done=eq.false&at=lte." + str(int(time.time())) + "&select=id,txt,sub&limit=20") or []
+        for row in rows:
+            if row.get("sub") and send_push(row["sub"], "HanHub ⏰", row.get("txt", "")):
+                sent += 1
+            sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"done": True})
+    except Exception as e:
+        LASTERR.append("tick: " + str(e)[:150])
+    return {"ok": True, "sent": sent}
+
+def push_reply(user_id, preview):
+    if not user_id:
+        return
+    try:
+        subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(user_id) + "&select=sub&limit=3") or []
+        for row in subs:
+            send_push(row["sub"], "HanHub", "رديت على رسالتك: " + preview[:80])
+    except Exception as e:
+        LASTERR.append("push-reply: " + str(e)[:150])
 
 @app.post("/chat")
 def chat(m: Msg, request: Request):
@@ -570,8 +660,18 @@ def chat(m: Msg, request: Request):
         clean = "معرفتش أرد المرة دي، جرب تاني 🙏"
     rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
     out = {"reply": clean, "settings": settings, "remember": rem}
+    if m.user_id:
+        try:
+            push_reply(m.user_id, clean)
+        except Exception:
+            pass
     if rm:
         out["remind"] = {"min": int(rm.group(1)), "text": rm.group(2).strip()[:200]}
+        if m.user_id:
+            try:
+                remind(Rem(user_id=m.user_id, minutes=int(rm.group(1)), txt=rm.group(2).strip()[:200]))
+            except Exception:
+                pass
     if img:
         out["image_prompt"] = img.group(1).strip()
         out["use_last"] = use_last
@@ -731,11 +831,13 @@ def i192():
 def i512():
     return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
-SW = """const C='hanhub-v2';
+SW = """const C='hanhub-v3';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.add('/')).catch(()=>{}))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
-e.respondWith(fetch(r).then(x=>{if(r.mode==='navigate'){const y=x.clone();caches.open(C).then(c=>c.put('/',y))}return x}).catch(()=>caches.match(r.mode==='navigate'?'/':r)))});"""
+e.respondWith(fetch(r).then(x=>{if(r.mode==='navigate'){const y=x.clone();caches.open(C).then(c=>c.put('/',y))}return x}).catch(()=>caches.match(r.mode==='navigate'?'/':r)))});
+self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على رسالتك',url:'/'};try{d=e.data.json()}catch(x){}e.waitUntil(self.registration.showNotification(d.title||'HanHub',{body:d.body||'',icon:'/icon-192.png',dir:'rtl',lang:'ar',data:{url:d.url||'/'}}))});
+self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
 @app.get("/sw.js")
 def sw():
