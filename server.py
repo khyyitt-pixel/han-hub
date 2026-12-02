@@ -54,21 +54,26 @@ def http_get(url, n=400000, t=7):
 
 def ddg(q, k=6):
     try:
-        _, h = http_get("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(q), 300000, 8)
+        _, h = http_get("https://www.bing.com/search?setlang=ar&q=" + urllib.parse.quote(q), 400000, 8)
         out = []
-        for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', h, re.S):
-            u = m.group(1)
-            mm = re.search(r"uddg=([^&]+)", u)
-            if mm:
-                u = urllib.parse.unquote(mm.group(1))
-            if u.startswith("//"):
-                u = "https:" + u
+        for m in re.finditer(r'<li class="b_algo".*?<h2[^>]*><a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', h, re.S):
+            u = htmllib.unescape(m.group(1))
+            if "bing.com/ck/a" in u:
+                mm = re.search(r"[?&]u=a1([^&]+)", u)
+                if mm:
+                    try:
+                        z = mm.group(1)
+                        u = base64.urlsafe_b64decode(z + "=" * (-len(z) % 4)).decode()
+                    except Exception:
+                        continue
+            if not u.startswith("http"):
+                continue
             out.append((htmllib.unescape(re.sub(r"<[^>]+>", "", m.group(2))).strip(), u))
             if len(out) >= k:
                 break
         return out
     except Exception as e:
-        LASTERR.append("ddg: " + str(e)[:150])
+        LASTERR.append("bing: " + str(e)[:150])
         return []
 
 LASTERR = []
@@ -132,22 +137,20 @@ LINK_RX = re.compile(r"لينك|رابط|link|url|يوتيوب|youtube|فيدي�
 def ground_poem(text):
     out = ""
     try:
-        q = re.sub(r"(اكتبلي|اكتب|هاتلي|عايز|ابعتلي|قصيدة|قصيده|القصيدة|كاملة|بالابيات|الابيات|ابيات)\s*", " ", text)[:100].strip()
-        cands = [u for _, u in ddg("site:aldiwan.net " + q)]
-        if not [u for u in cands if "aldiwan.net" in u]:
-            t, urls = grounded_urls("ابحث عن صفحة القصيدة المطلوبة على موقع aldiwan.net (ديوان العرب) وارجع رابط الصفحة فقط. الطلب: " + text[:300])
-            cands = [resolve(u) for _, u in urls][:6] + re.findall(r"https?://(?:www\.)?aldiwan\.net/[^\s)\]]+", t)
-        cands = [u for u in cands if "aldiwan.net" in u]
-        for u in cands[:2]:
+        q = re.sub(r"(اكتبلي|اكتب|هاتلي|عايز|ابعتلي|قصيدة|قصيده|القصيدة|كاملة|بالابيات|الابيات|ابيات|شعر)\\s*", " ", text)[:100].strip() or text[:100]
+        req = urllib.request.Request("https://www.aldiwan.net/search/results?type=poems&order=relevance&page=1&q=" + urllib.parse.quote(q), headers=dict(UA, Accept="application/json"))
+        with urllib.request.urlopen(req, timeout=8) as r:
+            hits = json.loads(r.read(400000).decode("utf-8", "ignore")).get("hits", [])
+        for hit in hits[:2]:
+            u = "https://www.aldiwan.net" + hit["url"]
             try:
                 fu, h = http_get(u, 300000, 7)
                 body = strip_html(h)
-                title = re.search(r"(?is)<title>(.*?)</title>", h)
-                out += "\n[نص مؤكد من " + fu + " | العنوان: " + (htmllib.unescape(title.group(1)).strip() if title else "") + "]\n" + body[:5000] + "\n"
-            except Exception:
-                continue
-    except Exception:
-        pass
+                out += "\n[نص مؤكد من " + fu + " | العنوان: " + hit.get("title", "") + " | الشاعر: " + hit.get("poet_name", "") + "]\n" + body[:4500] + "\n"
+            except Exception as e:
+                LASTERR.append("poem fetch: " + str(e)[:100])
+    except Exception as e:
+        LASTERR.append("poem search: " + str(e)[:150])
     return out
 
 def ground_links(text):
@@ -431,7 +434,7 @@ def dbg(kind: str = "yt", q: str = ""):
             return {"yt": yt_search(q)}
         if kind == "poem":
             t, urls = grounded_urls("ابحث عن صفحة القصيدة المطلوبة على موقع aldiwan.net وارجع رابط الصفحة فقط. الطلب: " + q)
-            return {"err": LASTERR[-3:], "ddg": ddg("site:aldiwan.net على قدر اهل العزم")[:3], "t": t[:300], "urls": urls[:6], "g": ground_poem(q)[:800]}
+            return {"err": LASTERR[-3:], "ddg": ddg("افضل موقع لتعلم البرمجة")[:3], "t": t[:300], "urls": urls[:6], "g": ground_poem(q)[:800]}
         return {"links": ground_links(q)}
     except Exception:
         return {"err": traceback.format_exc()[-600:]}
