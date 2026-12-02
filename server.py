@@ -2094,6 +2094,27 @@ def share_page(sid: str):
             "</div></body></html>")
     return HTMLResponse(page)
 
+# ================= reminders list/manage (for the اليوم panel) =================
+@app.get("/reminders")
+def reminders_list(user_id: str = ""):
+    if not user_id:
+        return {"rems": []}
+    try:
+        rows = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(user_id) + "&done=eq.false&select=id,at,txt,recur&order=at.asc&limit=50") or []
+    except Exception as e:
+        LASTERR.append("rems_list: " + str(e)[:150])
+        rows = []
+    return {"rems": rows}
+
+@app.post("/reminders/delete")
+def reminders_delete(b: dict = Body(...)):
+    user_id = (b.get("user_id") or "").strip()
+    rid = str(b.get("id") or "").strip()
+    if not (user_id and rid):
+        return JSONResponse({"ok": False}, status_code=400)
+    db_exec(lambda: sb_req("DELETE", "rems?id=eq." + rid + "&user_id=eq." + urllib.parse.quote(user_id)), "rems_del")
+    return {"ok": True}
+
 @app.get("/health")
 def health():
     return {"ok": True}
