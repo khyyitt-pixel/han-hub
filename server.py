@@ -1097,6 +1097,96 @@ def ground_knowledge(text):
         parts += openlib_facts(clean)
     return "\n\n".join(parts)[:3500]
 
+REMIND_INTENT_RX = re.compile(r"فكرن|فاكرن|ذكرن|خطرن|نبهن|قومن|صحين|افتكرن|فتكرن|remind", re.I)
+WDAYS_N = {"الاتنين": 0, "الثلاثاء": 1, "الاربعاء": 2, "الخميس": 3, "الجمعه": 4, "السبت": 5, "الحد": 6}
+RECUR_N = {"يوم": "daily", "جمعة": "fri", "جمعه": "fri", "سبت": "sat", "حد": "sun", "اتنين": "mon", "ثلاثاء": "tue", "اربعاء": "wed", "خميس": "thu"}
+RECUR_AR = {"daily": "كل يوم", "mon": "كل اتنين", "tue": "كل تلاتاء", "wed": "كل اربعاء", "thu": "كل خميس", "fri": "كل جمعة", "sat": "كل سبت", "sun": "كل حد"}
+
+def clean_rem_txt(orig):
+    t = re.sub(r"(ممكن|لو سمحت|يا هان|فكرني|فاكرني|ذكرني|ذكّرني|خطرني|نبهني|قومني|صحيني|افتكرني|فتكرني)", " ", orig)
+    t = re.sub(r"(بعد|كمان)\s*([0-9٠-٩]+|ربع|تلت|تولت|نص|نصف)?\s*(دقيقة|دقايق|دقيقه|دقيقتين|دقيتين|ساعة|ساعه|ساعتين|ساعات|يوم|يومين|ايام|أيام)", " ", t)
+    t = re.sub(r"الساع[هة]\s*[0-9٠-٩]{1,2}([:\.][0-9٠-٩]{2})?\s*(ص|م|مساء|مساءً|الصبح|صباحا|صباحاً|بالليل|الليل|الظهر|الضهر|العصر|عصرا|المغرب)?", " ", t)
+    t = re.sub(r"(بكرة|بكره|النهارده|النهاردة)", " ", t)
+    t = re.sub(r"يوم\s+(الاتنين|الاثنين|الإثنين|الثلاثاء|الاربعاء|الأربعاء|الخميس|الجمعه|الجمعة|السبت|الحد|الاحد|الأحد)", " ", t)
+    t = re.sub(r"كل\s+(يوم|جمعة|جمعه|سبت|حد|اتنين|ثلاثاء|اربعاء|خميس)", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" ،.؟!")
+    t = re.sub(r"^(ان|إن|اني|إني|انو|انه|إنو|إنه|ب|بـ|بأن|بإن)\s+", "", t)
+    return t.strip()
+
+def parse_reminder(text):
+    try:
+        from zoneinfo import ZoneInfo
+        from datetime import datetime, timedelta
+        t = norm(text).translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+        now = datetime.now(ZoneInfo("Africa/Cairo"))
+        hm = re.search(r"الساعه (\d{1,2})(?:[:\.](\d{2}))?\s*(ص|م|مساء|الصبح|صباحا|بالليل|الليل|الظهر|الضهر|العصر|عصرا|المغرب)?", t)
+        def hour_from(hm):
+            hh = int(hm.group(1)); mm = int(hm.group(2) or 0)
+            suf = hm.group(3) or ""
+            if suf and suf not in ("ص", "الصبح", "صباحا") and hh < 12:
+                hh += 12
+            return hh % 24, mm
+        m = re.search(r"كل (يوم|جمعة|جمعه|سبت|حد|اتنين|ثلاثاء|اربعاء|خميس)", t)
+        if m:
+            recur = RECUR_N.get(m.group(1), "daily")
+            hh, mm = hour_from(hm) if hm else (9, 0)
+            cand = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+            if recur == "daily":
+                if cand <= now:
+                    cand += timedelta(days=1)
+            else:
+                wd = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}[recur]
+                cand += timedelta(days=(wd - now.weekday()) % 7)
+                if cand <= now:
+                    cand += timedelta(days=7)
+            return (int(cand.timestamp()), clean_rem_txt(text), recur)
+        m = re.search(r"(?:بعد|كمان)\s*(\d+|ربع|تلت|تولت|نص|نصف)?\s*(دقيقة|دقايق|دقيقه|دقيقتين|دقيتين|ساعة|ساعه|ساعتين|ساعات|يوم|يومين|ايام)", t)
+        if m:
+            numraw, unit = m.group(1), m.group(2)
+            if unit == "ساعتين":
+                mins = 120
+            elif unit in ("دقيقتين", "دقيتين"):
+                mins = 2
+            elif unit == "يومين":
+                mins = 2880
+            elif numraw and numraw.isdigit():
+                mins = int(numraw) * (60 if unit.startswith("ساع") else 1440 if unit in ("يوم", "ايام") else 1)
+            elif numraw in ("ربع", "نص", "نصف", "تلت", "تولت"):
+                mins = {"ربع": 15, "نص": 30, "نصف": 30, "تلت": 20, "تولت": 20}[numraw] if unit.startswith("ساع") else 1
+            else:
+                mins = 60 if unit.startswith("ساع") else 1440 if unit in ("يوم", "ايام") else 1
+            return (int((now + timedelta(minutes=mins)).timestamp()), clean_rem_txt(text), None)
+        if hm:
+            hh, mm = hour_from(hm)
+            dayoff = 1 if ("بكرة" in t or "بكره" in t) else 0
+            wd_m = re.search(r"يوم (الاتنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت|الحد)", t)
+            if wd_m:
+                wd = WDAYS_N[wd_m.group(1)]
+                cand = (now + timedelta(days=(wd - now.weekday()) % 7)).replace(hour=hh, minute=mm, second=0, microsecond=0)
+                if cand <= now:
+                    cand += timedelta(days=7)
+            else:
+                cand = (now + timedelta(days=dayoff)).replace(hour=hh, minute=mm, second=0, microsecond=0)
+                if cand <= now and dayoff == 0:
+                    cand += timedelta(days=1)
+            return (int(cand.timestamp()), clean_rem_txt(text), None)
+    except Exception as e:
+        LASTERR.append("parse_rem: " + str(e)[:120])
+    return None
+
+def fmt_when(at):
+    from zoneinfo import ZoneInfo
+    from datetime import datetime, timedelta
+    d = datetime.fromtimestamp(at, ZoneInfo("Africa/Cairo"))
+    now = datetime.now(ZoneInfo("Africa/Cairo"))
+    clock = str(d.hour % 12 or 12) + ":" + ("%02d" % d.minute) + (" ص" if d.hour < 12 else " م")
+    if d.date() == now.date():
+        return "النهارده " + clock
+    if d.date() == (now + timedelta(days=1)).date():
+        return "بكرة " + clock
+    days = ["الاتنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الحد"]
+    return "يوم " + days[d.weekday()] + " " + d.strftime("%d/%m") + " " + clock
+
 def cairo_now():
     try:
         from zoneinfo import ZoneInfo
@@ -1251,6 +1341,23 @@ def chat(m: Msg, request: Request):
         _out = {"reply": "تمام، هرد عليك بالكتابة من دلوقتي ✍️" if settings["mode"] == "text" else "تمام، هرد عليك بريكورد من دلوقتي 🎙️ وهفضل كده لحد ما تقولي رد بكتابة.", "settings": settings, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
         return _out
+    if m.user_id and SB_URL and not atts and REMIND_INTENT_RX.search(nq):
+        pr = parse_reminder(text)
+        if pr:
+            try:
+                at, rtxt, recur = pr
+                rtxt = rtxt or "اللي طلبته"
+                subs = db_exec(lambda: sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(m.user_id) + "&select=sub"), "remsub") or []
+                row = {"user_id": m.user_id[:80], "at": at, "txt": rtxt[:200], "sub": (subs[0]["sub"] if subs else None), "done": False}
+                if recur:
+                    row["recur"] = recur
+                db_exec(lambda: sb_req("POST", "rems", row), "remsave")
+                every = (" " + RECUR_AR.get(recur, "")) if recur else ""
+                _out = {"reply": "تمام ⏰ هفكرك " + fmt_when(at) + every + " بـ«" + rtxt[:80] + "»", "settings": {}, "remember": []}
+                db_save_msg(m.user_id, "model", _out["reply"])
+                return _out
+            except Exception as e:
+                LASTERR.append("remshort: " + str(e)[:150])
     job_id = None
     try:
         extra = (" المستخدم لسه غير اعدادات الصوت وتم تنفيذها فعلا، اكد بجملة قصيرة." if settings else "")
