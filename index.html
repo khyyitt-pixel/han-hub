@@ -308,6 +308,10 @@ const st=document.querySelector(".st");
 function show(){const m=localStorage.getItem("pmode")||"";st.textContent=m?(m.startsWith("lang:")?"معلم "+m.slice(5):"وضع: "+P[m].split(" ")[1]):"متصل";[...box.querySelectorAll("button")].forEach(b=>{b.style.borderColor=(b.dataset.m===m||(m.startsWith("lang:")&&b.dataset.m==="lang"))?"#d4af37":"#3a3322";b.style.color=(b.dataset.m===m)?"#f2d77c":"#cbbf9e"})}
 Object.keys(P).forEach(k=>{const b=document.createElement("button");b.dataset.m=k;b.textContent=P[k];b.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #3a3322;background:transparent;font-size:12.5px;cursor:pointer";b.onclick=()=>{if(k==="lang"){langPick();return}if(k)localStorage.setItem("pmode",k);else localStorage.removeItem("pmode");show()};box.appendChild(b)});
 document.getElementById("cl").after(box);show();
+const mb=document.createElement("button");mb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+function mshow(){mb.textContent=(localStorage.getItem("mode")==="voice")?"🎙️ الرد: ريكورد (اضغط عشان يبقى كتابة)":"✍️ الرد: كتابة (اضغط عشان يبقى ريكورد)"}
+mb.onclick=()=>{const nv=(localStorage.getItem("mode")==="voice")?"text":"voice";localStorage.setItem("mode",nv);mode=nv;mshow();add(nv==="text"?"تمام، هرد عليك بالكتابة من دلوقتي ✍️":"تمام، هرد عليك بريكورد 🎙️ وهفضل كده لحد ما تقول رد بكتابة","a")};
+mshow();box.after(mb);
 window.setPersona=k=>{if(k)localStorage.setItem("pmode",k);else localStorage.removeItem("pmode");show()}})();
 // reminders (works while app is open or installed as app)
 (function(){function get(){try{return JSON.parse(localStorage.getItem("rems")||"[]")}catch(e){return[]}}
