@@ -480,6 +480,20 @@ function crender(){cpan.innerHTML="";let s={c:0};try{s=JSON.parse(localStorage.g
 cbtn3.onclick=()=>{const vis=cpan.style.display!=="none";cpan.style.display=vis?"none":"block";if(!vis)crender()};
 const nb3=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("وضع الليل")||b.textContent.includes("وضع النهار"));
 if(nb3)nb3.after(cbtn3);cbtn3.after(cpan)})();
+// share chat as a public read-only link
+(function(){const uid=()=>localStorage.getItem("uid")||"";
+const sb2=document.createElement("button");sb2.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";sb2.textContent="📤 شارك المحادثة";
+sb2.onclick=async()=>{
+ if(!hist||!hist.some(e=>e.text&&e.text.trim())){try{add("مفيش محادثة للمشاركة لسه.","b")}catch(e){}return}
+ const title=(prompt("عنوان المشاركة؟","محادثة HanHub")||"").trim();if(!title)return;
+ const messages=hist.slice(-80).map(e=>({r:e.role==="user"?"u":"b",t:(e.text||"").slice(0,2000),time:e.t||""})).filter(m=>m.t);
+ try{const r=await fetch("/share",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid(),title:title,messages:messages})});
+  const d=await r.json();
+  if(d.ok){const url=location.origin+d.url;try{await navigator.clipboard.writeText(url)}catch(e){}
+   add("اتفضل لينك المشاركة (اتحفظ في الحافظة). خد بالك: اي حد معاه اللينك يقدر يشوف المحادثة دي:<br><a href='"+d.url+"' target='_blank' style='color:var(--gold)'>"+url+"</a>","b");try{scroll()}catch(e){}}
+  else add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}catch(e){add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}};
+const nb4=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("تحدياتي"));
+if(nb4)nb4.after(sb2)})();
 // notes & lists: synced per user across devices
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function nel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
