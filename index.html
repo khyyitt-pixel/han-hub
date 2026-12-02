@@ -537,6 +537,31 @@ pab.onclick=async()=>{if(!pt.value.trim())return;
 pb.onclick=()=>{const vis=ppan.style.display!=="none";ppan.style.display=vis?"none":"block";if(!vis)pload()};
 const nb5=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("شارك المحادثة"));
 if(nb5)nb5.after(pb);pb.after(ppan)})();
+// today panel: upcoming reminders, synced from the server
+(function(){const uid=()=>localStorage.getItem("uid")||"";
+function tel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
+async function tapi(p,m,b){try{const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});return await r.json()}catch(e){return{ok:false}}}
+const TBTN="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+const tb=tel("button",TBTN,"📅 يومي");
+const tpan=tel("div","display:none;background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");
+tpan.appendChild(tel("div","font-size:14px;margin-bottom:8px;color:#f2d77c","📅 تذكيراتك الجاية — بتتبعت بوش حتى وانت قافل التطبيق"));
+const tlist=tel("div","display:flex;flex-direction:column;gap:6px");tpan.appendChild(tlist);
+const REC={daily:"كل يوم",weekly:"كل اسبوع",hourly:"كل ساعة",minutely:"كل دقيقة",mon:"كل اتنين",tue:"كل تلات",wed:"كل اربع",thu:"كل خميس",fri:"كل جمعة",sat:"كل سبت",sun:"كل حد"};
+async function tload(){tlist.innerHTML="";const d=await tapi("/reminders?user_id="+encodeURIComponent(uid()));
+ const rows=d.rems||[];
+ if(!rows.length){tlist.appendChild(tel("div","font-size:12.5px;color:#9a8f6f","مفيش تذكيرات جاية. قولّي في الشات: فكرني بكذا الساعة كذا."));return}
+ rows.forEach(r=>{const row=tel("div","display:flex;align-items:center;gap:8px;background:#101018;border:1px solid #3a3322;border-radius:10px;padding:8px 10px");
+  const dt=new Date((r.at||0)*1000);
+  const when=dt.toLocaleString("ar-EG",{weekday:"short",month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"});
+  row.appendChild(tel("span","flex:1;font-size:12.5px;color:#e8dfc8",r.txt||""));
+  const meta=when+(r.recur?(" · "+(REC[r.recur]||(r.recur.startsWith("hours:")?"كل "+r.recur.slice(6)+" ساعة":r.recur))):"");
+  row.appendChild(tel("span","font-size:11px;color:#b09a55;white-space:nowrap",meta));
+  const del=tel("button",TBTN,"🗑");del.style.padding="2px 7px";del.style.margin="0";
+  del.onclick=async()=>{await tapi("/reminders/delete","POST",{user_id:uid(),id:r.id});tload()};
+  row.appendChild(del);tlist.appendChild(row)})}
+tb.onclick=()=>{const vis=tpan.style.display!=="none";tpan.style.display=vis?"none":"block";if(!vis)tload()};
+const nb6=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("مشاريعي"));
+if(nb6)nb6.after(tb);tb.after(tpan)})();
 // notes & lists: synced per user across devices
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function nel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
