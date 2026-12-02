@@ -504,7 +504,7 @@ class Msg(BaseModel):
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
 
-OR_MODELS = ["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free"]
+OR_MODELS = ["openrouter/free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"]
 
 def call_model_stream(turns, voice=False, extra="", mem=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
