@@ -224,7 +224,57 @@ if(!navigator.onLine){if(fl.length){alert("المرفقات محتاجة نت، 
  const w=add(v,"u");const mt=w.closest(".m").querySelector(".meta")||w.parentElement;
  const b=add("⏳ في الانتظار: هيتبعت ويتنفذ أول ما النت يرجع، والرد هيوصلك بإشعار.","a");b.style.opacity=".75";
  return}
+if(!fl.length&&/^\s*(شوف|اعرض|اقرا|اقرأ)?\s*(ال)?(إيميلات|ايميلات|إيميل|ايميل|ميلات|بريد)/.test(v)){mailCmd();return}
+if(!fl.length&&/لخص\s*(ال)?(إيميلات|ايميلات|ميلات)/.test(v)&&window.__mails){window.__rp="دي أحدث إيميلات المستخدم من Gmail (قراءة فقط): "+window.__mails.map((x,i)=>(i+1)+") من "+x.from+" | عنوان: "+x.subj+" | مقتطف: "+x.snip).join(" || ");send("لخص الإيميلات دول باختصار وقولي لو في حاجة مهمة محتاجة رد سريع 📬",[],null);return}
+if(!fl.length&&/(الواجبات|كلاسروم|الكلاس|الكورسات)/.test(v)){classCmd();return}
 send(v,fl,null)}
+function escH(x){return (x||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+async function mailCmd(){
+ if(!sb||!user){add("عشان أشوف إيميلاتك (قراءة بس، مش هقدر أبعت أو أمسح أي حاجة) سجل دخول بحساب جوجل الأول 🔒","b");gLogin();return}
+ const tok=sessionStorage.getItem("gtok");
+ if(!tok){add("محتاج إذن قراءة الإيميلات من جوجل. سجل دخول تاني بنفس الحساب وهو هيطلب منك الإذن الجديد، وافق عليه وهتلاقيني جاهز 🔒","b");gLogin();return}
+ const w=add("...بجيب أحدث الإيميلات 📬","b");w.classList.add("typing");
+ try{
+  const h={Authorization:"Bearer "+tok};
+  const lr=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=6&labelIds=INBOX",{headers:h});
+  if(lr.status===401||lr.status===403){sessionStorage.removeItem("gtok");w.classList.remove("typing");w.textContent="صلاحية جوجل محتاجة تتجدد. سجل دخول تاني من القائمة (خروج وبعدين دخول) وهتلاقيني جاهز 🔒";return}
+  const lj=await lr.json();
+  const items=[];
+  for(const m of (lj.messages||[]).slice(0,6)){
+   try{const mr=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+m.id+"?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date",{headers:h});
+   const mj=await mr.json();const hd=k=>{const f=(mj.payload&&mj.payload.headers||[]).find(x=>x.name===k);return f?f.value:""};
+   items.push({from:(hd("From").replace(/<[^>]*>/g,"").trim()||hd("From")),subj:hd("Subject")||"(بدون عنوان)",date:hd("Date"),snip:mj.snippet||""})}catch(e){}}
+  window.__mails=items;
+  w.classList.remove("typing");
+  if(!items.length){w.textContent="مفيش إيميلات في الإنبوكس دلوقتي 📭";return}
+  w.innerHTML="أحدث "+items.length+" إيميلات في الإنبوكس:<br><br>"+items.map((x,i)=>"<b>"+(i+1)+". "+escH(x.subj)+"</b><br><small>من: "+escH(x.from)+"</small>").join("<br>")+"<br><br><small>قولي «لخص الإيميلات» وهفصلك أهم حاجة فيهم 📬</small>";
+  scroll()}catch(e){w.classList.remove("typing");w.textContent="مقدرتش أجيب الإيميلات دلوقتي، جرب تاني كمان شوية 🙏"}}
+async function classCmd(){
+ if(!sb||!user){add("عشان أشوف واجباتك على Classroom (قراءة بس) سجل دخول بحساب جوجل بتاع الجامعة الأول 🔒","b");gLogin();return}
+ const tok=sessionStorage.getItem("gtok");
+ if(!tok){add("محتاج إذن قراءة Classroom من جوجل. سجل دخول تاني بنفس الحساب ووافق على الإذن الجديد 🔒","b");gLogin();return}
+ const w=add("...بجيب الكورسات والواجبات 📚","b");w.classList.add("typing");
+ try{
+  const h={Authorization:"Bearer "+tok};
+  const cr=await fetch("https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=10",{headers:h});
+  if(cr.status===401||cr.status===403){sessionStorage.removeItem("gtok");w.classList.remove("typing");w.textContent="صلاحية جوجل محتاجة تتجدد. سجل دخول تاني (خروج وبعدين دخول) وهتلاقيني جاهز 🔒";return}
+  const cj=await cr.json();
+  const courses=cj.courses||[];
+  if(!courses.length){w.classList.remove("typing");w.textContent="مفيش كورسات نشطة على الحساب ده 📚";return}
+  const now=new Date();const out=[];
+  for(const c of courses.slice(0,8)){
+   let line="<b>📘 "+escH(c.name)+"</b>";
+   try{const wr=await fetch("https://classroom.googleapis.com/v1/courses/"+c.id+"/courseWork?pageSize=6&orderBy=dueDate%20asc",{headers:h});
+    const wj=await wr.json();
+    const ups=(wj.courseWork||[]).filter(x=>x.dueDate).map(x=>{
+     const d=new Date((x.dueDate.year||0),(x.dueDate.month||1)-1,(x.dueDate.day||1));
+     return {t:x.title,d:d,past:d<now}}).filter(x=>!x.past).slice(0,4);
+    if(ups.length)line+="<br><small>واجبات جاية: "+ups.map(x=>escH(x.t)+" ("+x.d.toLocaleDateString("ar-EG")+")").join("، ")+"</small>";
+    else line+="<br><small>مفيش واجبات قريبة ✅</small>"}catch(e){}
+   out.push(line)}
+  w.classList.remove("typing");
+  w.innerHTML="كورساتك على Classroom:<br><br>"+out.join("<br><br>");
+  scroll()}catch(e){w.classList.remove("typing");w.textContent="مقدرتش أجيب بيانات Classroom دلوقتي، جرب تاني 🙏"}}
 document.getElementById("f").onsubmit=e=>{e.preventDefault();doSend()};
 function addImage(c,src,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";m.style.padding="4px 4px 3px";
   m.innerHTML='<a target="_blank"><img class="pic"></a>'+meta(c,time||hm(new Date()),c==="u");m.querySelector("img").src=src;m.querySelector("a").href=src;m.querySelector("a").download="hanhub.png";r.appendChild(m);log.appendChild(r);setTimeout(scroll,60);return r}
@@ -295,10 +345,10 @@ function renderAcc(){acc.innerHTML="";
   b.onclick=async()=>{const v=i.value.trim();if(!v.includes("@"))return;b.disabled=true;b.textContent="...";const r=await sb.auth.signInWithOtp({email:v,options:{emailRedirectTo:location.origin+"/"}});
     b.disabled=false;b.textContent="ابعتلي لينك الدخول";msg.textContent=r.error?("مقدرتش أبعت: "+r.error.message):"اتبعت لينك على إيميلك، افتحه وهتدخل تلقائي ✅"};
   acc.appendChild(b);
-  const g=document.createElement("button");g.textContent="الدخول بحساب Google";g.onclick=async()=>{const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/"}});if(r.error)msg.textContent="Google مش متفعل لسه"};acc.appendChild(g);g.style.display=GOOGLE_ON?"":"none";
+  const g=document.createElement("button");g.textContent="الدخول بحساب Google";g.onclick=async()=>{const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/",scopes:"https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly https://www.googleapis.com/auth/classroom.announcements.readonly",queryParams:{access_type:"offline",prompt:"consent"}}});if(r.error)msg.textContent="Google مش متفعل لسه"};acc.appendChild(g);g.style.display=GOOGLE_ON?"":"none";
   const msg=document.createElement("div");acc.appendChild(msg)}
 const GOOGLE_ON=true;
-if(sb){sb.auth.onAuthStateChange((ev,s)=>{const was=user;user=s?s.user:null;renderAcc();
+if(sb){sb.auth.onAuthStateChange((ev,s)=>{if(s&&s.provider_token)sessionStorage.setItem("gtok",s.provider_token);const was=user;user=s?s.user:null;renderAcc();
   if(ev==="SIGNED_OUT"){localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("mem");localStorage.removeItem("hist2");location.reload();return}
   if(user&&(!was||was.id!==user.id))syncDown()});sb.auth.getSession().then(r=>{if(r.data&&r.data.session){user=r.data.session.user;renderAcc();syncDown()}})}
 renderAcc();
@@ -349,7 +399,7 @@ const gate=document.createElement("div");gate.className="gate";gate.style.displa
 function gset(html){gate.innerHTML='<div class="gc">'+html+'</div>';gate.style.display="flex"}
 function gclose(){gate.style.display="none"}
 function gLogin(){gset('<h2>HanHub</h2><p>سجّل دخول عشان محادثاتك تتحفظ وتظهر على أي جهاز.</p><button class="pr gg" id="gg"><svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> تسجيل الدخول بحساب Google</button><div id="gm" class="sm"></div><div class="sm">أو بالإيميل:</div><input id="ge" type="email" placeholder="your@email.com"><button class="sm2" id="gs">ابعتلي لينك الدخول على الإيميل</button><button id="gk" class="sm">تخطي والدخول من غير حساب</button>');
- gate.querySelector("#gg").onclick=async()=>{const m=gate.querySelector("#gm");m.textContent="...";const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/"}});if(r.error)m.textContent="دخول Google لسه مش متفعل. استخدم الإيميل او تخطى دلوقتي."};
+ gate.querySelector("#gg").onclick=async()=>{const m=gate.querySelector("#gm");m.textContent="...";const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/",scopes:"https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly https://www.googleapis.com/auth/classroom.announcements.readonly",queryParams:{access_type:"offline",prompt:"consent"}}});if(r.error)m.textContent="دخول Google لسه مش متفعل. استخدم الإيميل او تخطى دلوقتي."};
  gate.querySelector("#gs").onclick=async()=>{const v=gate.querySelector("#ge").value.trim();if(!v.includes("@"))return;const m=gate.querySelector("#gm");m.textContent="...";const r=await sb.auth.signInWithOtp({email:v,options:{emailRedirectTo:location.origin+"/"}});m.textContent=r.error?("مقدرتش أبعت: "+r.error.message):"اتبعت لينك على إيميلك، افتحه وهتدخل تلقائي ✅"};
  gate.querySelector("#gk").onclick=()=>{localStorage.setItem("gate","1");gKey()}}
 function gKey(){if(localStorage.getItem("keyd")){gclose();return}
