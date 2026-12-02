@@ -449,6 +449,46 @@ async function render(c){
 }
 cb.onclick=()=>{if(panel){panel.remove();panel=null;return}panel=el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");cb.after(panel);render(panel)};
 document.getElementById("cl").after(cb);})();
+// notes & lists: synced per user across devices
+(function(){const uid=()=>localStorage.getItem("uid")||"";
+function nel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
+async function napi(p,m,b){try{const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});return await r.json()}catch(e){return{ok:false}}}
+const NBTN="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+const NINP="display:block;width:100%;box-sizing:border-box;margin:4px 0;padding:8px;border-radius:8px;border:1px solid #3a3322;background:#101018;color:#e8dfc8;font-size:13px";
+const nb=nel("button",NBTN,"📝 ملاحظاتي");
+const cbtn=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("الايميلات"));
+if(cbtn)cbtn.after(nb);else document.getElementById("cl").after(nb);
+const pan=nel("div","display:none;background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");
+pan.appendChild(nel("div","font-size:14px;margin-bottom:8px;color:#f2d77c","📝 ملاحظاتي وقوائمي — متزامنة على كل اجهزتك"));
+const addRow=nel("div","display:flex;gap:6px;margin-bottom:10px;align-items:center");
+const ti=nel("input",NINP,"");ti.placeholder="عنوان الملاحظة او القايمة";ti.style.flex="1";ti.style.margin="0";
+const kind=nel("select",NINP);[["ملاحظة","note"],["قايمة","list"]].forEach(p=>{const o=nel("option",null,p[0]);o.value=p[1];kind.appendChild(o)});kind.style.width="86px";kind.style.margin="0";
+const ab=nel("button",NBTN,"➕ اضف");ab.style.margin="0";addRow.appendChild(ti);addRow.appendChild(kind);addRow.appendChild(ab);pan.appendChild(addRow);
+const list=nel("div","display:flex;flex-direction:column;gap:10px");pan.appendChild(list);
+function noteEl(n){const box=nel("div","background:#101018;border:1px solid #3a3322;border-radius:10px;padding:10px");
+ const hd=nel("div","display:flex;justify-content:space-between;align-items:center;margin-bottom:6px");
+ hd.appendChild(nel("div","font-weight:700;color:#f2d77c",n.title));
+ const del=nel("button",NBTN,"🗑");del.style.padding="2px 8px";del.style.margin="0";del.onclick=async()=>{await napi("/notes/delete","POST",{user_id:uid(),id:n.id});load()};hd.appendChild(del);box.appendChild(hd);
+ if(n.kind==="list"){const items=n.items||[];
+  items.forEach((it,i)=>{const row=nel("div","display:flex;gap:6px;align-items:center;margin:3px 0");
+   const chk=nel("input",null,"");chk.type="checkbox";chk.checked=!!it.done;
+   chk.onchange=async()=>{items[i].done=chk.checked;await napi("/notes/update","POST",{user_id:uid(),id:n.id,items})};
+   const lbl=nel("span","font-size:12.5px;color:"+(it.done?"#9a8f6f;text-decoration:line-through":"#e8dfc8"),it.t);
+   row.appendChild(chk);row.appendChild(lbl);box.appendChild(row)});
+  const ar=nel("div","display:flex;gap:6px;margin-top:6px");const ni=nel("input",NINP,"");ni.placeholder="اضف عنصر...";ni.style.flex="1";ni.style.margin="0";
+  const plus=nel("button",NBTN,"➕");plus.style.padding="6px 10px";plus.style.margin="0";
+  plus.onclick=async()=>{if(!ni.value.trim())return;items.push({t:ni.value.trim(),done:false});await napi("/notes/update","POST",{user_id:uid(),id:n.id,items});load()};
+  ar.appendChild(ni);ar.appendChild(plus);box.appendChild(ar)}
+ else{const ta=nel("textarea",NINP,n.body||"");ta.rows=3;ta.placeholder="اكتب هنا...";
+  ta.onblur=async()=>{if(ta.value!==(n.body||""))await napi("/notes/update","POST",{user_id:uid(),id:n.id,body:ta.value})};box.appendChild(ta)}
+ return box}
+async function load(){list.innerHTML="";const d=await napi("/notes?user_id="+encodeURIComponent(uid()));
+ (d.notes||[]).forEach(n=>list.appendChild(noteEl(n)));
+ if(!(d.notes||[]).length)list.appendChild(nel("div","font-size:12.5px;color:#9a8f6f","مفيش ملاحظات لسه. اضف اول واحدة من فوق."))}
+ab.onclick=async()=>{if(!ti.value.trim())return;
+ await napi("/notes","POST",{user_id:uid(),kind:kind.value,title:ti.value.trim(),body:"",items:[]});ti.value="";load()};
+nb.onclick=()=>{const vis=pan.style.display!=="none";pan.style.display=vis?"none":"block";if(!vis)load()};
+nb.after(pan)})();
 // reminders (works while app is open or installed as app)
 (function(){function get(){try{return JSON.parse(localStorage.getItem("rems")||"[]")}catch(e){return[]}}
 window.addRem=(min,txt)=>{const r=get();r.push({at:Date.now()+min*60000,txt:txt});localStorage.setItem("rems",JSON.stringify(r));if("Notification" in window&&Notification.permission==="default")Notification.requestPermission()};
