@@ -275,6 +275,7 @@ class Msg(BaseModel):
     has_last: bool = False
     memory: list[str] = []
     persona: str = ""
+    reply_to: str = ""
 
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
@@ -407,6 +408,8 @@ def chat(m: Msg, request: Request):
         turns.pop(0)
     if turns and turns[-1]["role"] == "user":
         turns.pop()
+    if m.reply_to.strip():
+        text = "[المستخدم بيرد على الرسالة دي من المحادثة: «" + m.reply_to.strip()[:600] + "»] " + text
     turns.append({"role": "user", "text": text})
     settings = rules(text)
     nq = norm(text)
