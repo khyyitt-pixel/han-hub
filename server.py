@@ -582,6 +582,37 @@ def pool_call(turns, voice=False, extra="", mem=""):
             last = "cf:" + str(e)[:120]
     raise RuntimeError(last)
 
+def gen_reply(turns, atts, voice, extra, mem):
+    """Race: Gemini starts immediately; OpenRouter pool hedges after 12s or on Gemini error. First success wins."""
+    import threading
+    res = {}
+    def run_gem():
+        try:
+            res["r"] = call_model(turns, atts, voice, extra, mem)
+        except Exception as e:
+            res["e1"] = e
+    def run_pool():
+        try:
+            res["r2"] = pool_call(turns, voice, extra, mem)
+        except Exception as e:
+            res["e2"] = e
+    tg = threading.Thread(target=run_gem, daemon=True)
+    tg.start()
+    end = time.time() + 50
+    pool_started = False
+    while time.time() < end:
+        if "r" in res:
+            return res["r"]
+        if "r2" in res:
+            return res["r2"]
+        if not pool_started and (("e1" in res) or time.time() > end - 38):
+            pool_started = True
+            threading.Thread(target=run_pool, daemon=True).start()
+        if pool_started and "e1" in res and "e2" in res:
+            raise res["e1"]
+        time.sleep(0.3)
+    raise TimeoutError("gen_reply timeout")
+
 def call_model(turns, att=None, voice=False, extra="", mem=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     if att:
@@ -1267,7 +1298,7 @@ def chat(m: Msg, request: Request):
                 yield json.dumps({"final": fout}, ensure_ascii=False) + "\n"
             return StreamingResponse(gen(), media_type="application/x-ndjson")
         try:
-            reply = call_model(turns, atts, m.voice, extra, mem)
+            reply = gen_reply(turns, atts, m.voice, extra, mem)
         except Exception as e1:
             if USER_KEY.get() and any(x in str(e1) for x in ("429", "RESOURCE_EXHAUSTED", "quota", "API key", "403")):
                 USER_KEY.set("")
