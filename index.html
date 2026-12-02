@@ -27,6 +27,8 @@ background-color:#0b0d13;background-image:url("data:image/svg+xml,%3Csvg xmlns='
 .u .m:before{right:-8px;background:#ecd08a;clip-path:polygon(0 0,100% 0,0 100%)}
 .b .m:before{left:-8px;background:#1b1e29;clip-path:polygon(100% 0,0 0,100% 100%)}
 .tx{white-space:pre-wrap}
+.cpy{cursor:pointer;opacity:.45;font-size:11px;margin-inline-start:4px;user-select:none;-webkit-user-select:none}
+.cpy:active{opacity:1}
 .meta{display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:10.5px;opacity:.7;margin-top:1px;direction:ltr}
 .u .meta{color:#4a3a14;opacity:.85}
 .tick{font-size:12px;letter-spacing:-3px;color:#2c7a8c}
@@ -149,9 +151,13 @@ const tr=document.getElementById("tr"),clip=document.getElementById("clip");cons
 const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 function scroll(){log.scrollTop=log.scrollHeight}
-function meta(c,time,tick){return '<div class="meta">'+HA+'<span>'+time+'</span>'+(tick?'<span class="tick">✓✓</span>':"")+'</div>'}
+function meta(c,time,tick){return '<div class="meta">'+HA+'<span>'+time+'</span>'+(tick?'<span class="tick">✓✓</span>':"")+'<span class="cpy" title="نسخ الرسالة">📋</span>'+'</div>'}
 function add(txt,c,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
   m.innerHTML='<div class="tx"></div>'+meta(c,time||hm(new Date()),c==="u");m.firstChild.textContent=txt;r.appendChild(m);log.appendChild(r);scroll();return m.firstChild}
+document.getElementById("log").addEventListener("click",e=>{const b=e.target.closest(".cpy");if(!b)return;const m=b.closest(".m");const tx=m&&m.querySelector(".tx");const v=tx?tx.textContent:"";if(!v)return;
+ const done=()=>{b.textContent="تم النسخ ✓";setTimeout(()=>b.textContent="📋",1500)};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(done).catch(()=>{const ta=document.createElement("textarea");ta.value=v;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done()}catch(x){}ta.remove()})}
+ else{const ta=document.createElement("textarea");ta.value=v;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done()}catch(x){}ta.remove()}});
 const idb=new Promise(res=>{try{const q=indexedDB.open("hanhub",1);q.onupgradeneeded=()=>q.result.createObjectStore("m");q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)}catch(e){res(null)}});
 async function idbPut(k,b){const d=await idb;if(!d)return;return new Promise(r=>{const x=d.transaction("m","readwrite").objectStore("m").put(b,k);x.onsuccess=x.onerror=()=>r()})}
 async function idbGet(k){const d=await idb;if(!d)return null;return new Promise(r=>{const x=d.transaction("m").objectStore("m").get(k);x.onsuccess=()=>r(x.result||null);x.onerror=()=>r(null)})}
@@ -246,7 +252,7 @@ async function send(v,fl,voice){
         clearTimeout(to);if(fj&&(fj.reply||fj.image_prompt)&&!(fj.reply||"").startsWith("السيرفر مشغول"))j=fj;else if(at===3&&fj&&fj.reply)j=fj}
       else{clearTimeout(to);const jj=await r.json();if(r.ok&&jj&&(jj.reply||jj.image_prompt)&&!(jj.reply||"").startsWith("السيرفر مشغول")){j=jj}else if(at===3&&jj&&jj.reply){j=jj}}}catch(e){}
       if(!j&&at<3){w.textContent="لحظة، بحاول تاني...";await new Promise(z=>setTimeout(z,1500+at*1500))}}
-    if(!j)j={reply:"مقدرتش أوصل للرد دلوقتي، ابعتها تاني كمان لحظة 🙏"};w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
+    if(!j){j={reply:"⏳ طلبك اتسجل وهيتنفذ في الخلفية حتى لو قفلت التطبيق، وأول ما الرد يجهز هتلاقيه هنا وهيوصلك إشعار 🔔"};setTimeout(syncMsgs,20000);setTimeout(syncMsgs,60000);setTimeout(syncMsgs,150000)}w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
     await new Promise(z=>setTimeout(z,500+Math.random()*800));
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
@@ -388,7 +394,18 @@ async function obAll(){const d=await idb;if(!d)return[];return new Promise(r=>{c
 async function obPut(a){const d=await idb;if(!d)return;return new Promise(r=>{const x=d.transaction("m","readwrite").objectStore("m").put(a,"outbox");x.onsuccess=x.onerror=()=>r()})}
 async function obAdd(o){const a=await obAll();a.push(o);await obPut(a);if("serviceWorker" in navigator){try{const rg=await navigator.serviceWorker.ready;if("sync" in rg)await rg.sync.register("outbox")}catch(e){}}}
 async function obFlush(){if(!navigator.onLine)return;const a=await obAll();if(!a.length)return;await obPut([]);for(const o of a){try{window.__rp=o.rp||"";send(o.v,[],null)}catch(e){const r=await obAll();r.push(o);await obPut(r)}}}
-window.addEventListener("online",()=>obFlush());
+window.addEventListener("online",()=>{obFlush();setTimeout(syncMsgs,1500)});
+let lastSyncId=+(localStorage.getItem("syncId")||0);
+async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!navigator.onLine)return;
+ try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+lastSyncId);const j=await r.json();
+  if(!j.messages||!j.messages.length)return;
+  const rt=hist.slice(-20).map(x=>(x.text||"").slice(0,120));let added=false;
+  j.messages.forEach(m=>{lastSyncId=Math.max(lastSyncId,m.id);
+   if(m.role==="model"&&m.txt&&!rt.some(x=>x&&x===m.txt.slice(0,120))){
+    add(m.txt,"b",hm(new Date(m.ts*1000)));hist.push({role:"model",text:m.txt,t:hm(new Date(m.ts*1000))});added=true}});
+  localStorage.setItem("syncId",lastSyncId);
+  if(added){hist=hist.slice(-40);saveChats();scroll()}}catch(e){}}
+setTimeout(syncMsgs,4000);setTimeout(syncMsgs,15000);
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type==="flush")obFlush()});
 setTimeout(()=>{if(navigator.onLine)obFlush()},3000);
 </script>
