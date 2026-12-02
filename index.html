@@ -170,22 +170,22 @@ async function send(v,fl,voice){
   const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.map(f=>f.name).join("، "));
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   try{
-    const r=await fetch("/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg,memory:mem})});
-    const j=await r.json();w.classList.remove("typing");
+    const ac=new AbortController();const to=setTimeout(()=>ac.abort(),70000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:v,history:hist.slice(-40),files:fl,voice:!!voice||mode==="voice",has_last:!!lastImg,memory:mem})});
+    clearTimeout(to);const j=await r.json();w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
     const busy=(j.reply||"").startsWith("السيرفر مشغول");
     if(j.image_prompt){
-      w.textContent=j.reply||"🎨 بجهز الصورة...";w.classList.add("typing");
+      w.textContent="🎨 بجهز الصورة...";w.classList.add("typing");
       const src=imgs.length?imgs:(lastImg&&j.use_last?[lastImg]:[]);
       try{const ir=await fetch("/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:j.image_prompt,images:src})});const ij=await ir.json();
         if(ij.image){const row=w.closest(".row");addImage("b","data:"+ij.mime+";base64,"+ij.image);row.remove();lastImg={mime:ij.mime,data:ij.image,name:"hanhub.png"}}
-        else{w.classList.remove("typing");w.textContent=ij.message||"معرفتش أعمل الصورة دلوقتي."}}catch(e){w.classList.remove("typing");w.textContent="معرفتش أعمل الصورة دلوقتي."}
+        else{w.classList.remove("typing");j.reply=(ij.message||"معرفتش أعمل الصورة دلوقتي.")+" بس أقدر أوصفلك الصورة بالكلام، أو أكتبلك برومبت جاهز تستخدمه في أي برنامج رسم. تحب؟";w.textContent=j.reply}}catch(e){w.classList.remove("typing");j.reply="معرفتش أعمل الصورة دلوقتي. أقدر أوصفهالك بالكلام أو أكتبلك برومبت جاهز. تحب؟";w.textContent=j.reply}
     }else{
       w.textContent=j.reply;
       if((voice||mode==="voice")&&!busy&&j.reply)await speak(w,j.reply)}
     if(!busy){hist.push({role:"user",text:label,t:time},{role:"model",text:j.reply||"🎨",t:hm(new Date())});hist=hist.slice(-40);localStorage.setItem("hist2",JSON.stringify(hist))}
-  }catch(err){w.classList.remove("typing");w.textContent="حصل خطأ في الاتصال، جرب تاني."}
+  }catch(err){w.classList.remove("typing");w.textContent="السيرفر أتأخر في الرد، جرب تاني كمان شوية 🙏"}
   scroll()}
 stat();
 upd();
