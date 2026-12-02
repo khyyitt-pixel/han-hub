@@ -65,6 +65,13 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 .ci.on{background:#1d212c;border:1px solid var(--line)}
 .ci span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px}
 .ci button{border:0;background:transparent;color:#a99a76;font-size:15px;cursor:pointer;padding:4px}
+.cs{margin:8px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:#0d0f15;color:#eee;font-size:14px;outline:none}
+.ci span{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.4}
+.acc{border-top:1px solid var(--line);padding:10px;font-size:13px;color:#cbbf9e;display:flex;flex-direction:column;gap:7px}
+.acc input{padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#0d0f15;color:#eee;font-size:14px;outline:none;direction:ltr}
+.acc button{padding:9px 10px;border-radius:10px;border:1px solid var(--gold);background:transparent;color:var(--gold2);font-size:13.5px;cursor:pointer}
+.acc button.pr{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;border:0;font-weight:700}
+.acc .em{direction:ltr;word-break:break-all;color:var(--gold2)}
 </style>
 </head>
 <body>
@@ -97,7 +104,7 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 </svg>
 <div class="hd"><div class="brand">HANHUB</div><div class="st">متصل</div></div><button type="button" id="mn" class="mn" title="القائمة">⋮</button>
 </header>
-<div id="dr" class="dr"><div class="dp"><div class="dh"><b>المحادثات</b><button type="button" id="nc" class="nc">＋ محادثة جديدة</button></div><div id="cl"></div></div></div>
+<div id="dr" class="dr"><div class="dp"><div class="dh"><b>المحادثات</b><button type="button" id="nc" class="nc">＋ محادثة جديدة</button></div><input id="cs" class="cs" placeholder="ابحث في المحادثات..." autocomplete="off"><div id="cl"></div><div id="acc" class="acc"></div></div></div>
 <div id="log"></div>
 <div id="chip"></div>
 <form id="f">
@@ -105,14 +112,24 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 <button type="button" id="act" class="sd" title="إرسال">🎤</button>
 <input type="file" id="fi" multiple hidden accept="image/*,application/pdf,text/*,.txt,.md,.csv,.json">
 </form>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 const HA='<svg class="ha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="currentColor">HA</text></svg>';
 let chats=[];try{chats=JSON.parse(localStorage.getItem("chats2")||"[]")}catch(e){chats=[]}
 if(!chats.length){let old=[];try{old=JSON.parse(localStorage.getItem("hist2")||"[]")}catch(e){}chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:old,ts:Date.now()}]}
 let curId=localStorage.getItem("curChat");if(!chats.find(c=>c.id===curId))curId=chats[0].id;
 const cur=()=>chats.find(c=>c.id===curId);
-let hist=cur().msgs;
-function saveChats(){cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId)}
+let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
+function saveChats(){cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
+const SB_URL="https://jbshqneilsfkgfunheoe.supabase.co",SB_KEY="sb_publishable_NCZdYIS8l3u32HLzYqvf5g_upy7eBi4";
+let sb=null,user=null;try{sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){}
+let pt=null;function pushSoon(){if(!sb||!user)return;clearTimeout(pt);pt=setTimeout(pushAll,1200)}
+async function pushAll(){if(!sb||!user)return;try{const rows=chats.filter(c=>c.msgs.length||c.id===curId).map(c=>({id:c.id,user_id:user.id,title:c.title,msgs:c.msgs,updated_at:new Date(c.ts).toISOString()}));if(rows.length)await sb.from("chats").upsert(rows);await sb.from("profiles").upsert({user_id:user.id,memory:mem})}catch(e){}}
+async function syncDown(){try{const r=await sb.from("chats").select("*");const remote=r.data||[];
+  for(const x of remote){const t=new Date(x.updated_at).getTime();const l=chats.find(c=>c.id===x.id);if(!l)chats.push({id:x.id,title:x.title,msgs:x.msgs,ts:t});else if(t>l.ts){l.title=x.title;l.msgs=x.msgs;l.ts=t}}
+  const p=await sb.from("profiles").select("memory").maybeSingle();if(p.data&&Array.isArray(p.data.memory)){p.data.memory.forEach(m=>{if(!mem.includes(m))mem.push(m)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
+  chats=chats.filter((c,i)=>c.msgs.length||c.id===curId||remote.find(x=>x.id===c.id));
+  if(!chats.find(c=>c.id===curId))curId=chats[0].id;hist=cur().msgs;localStorage.setItem("chats2",JSON.stringify(chats));await pushAll();showChat();renderList()}catch(e){}}
 let vsel=localStorage.getItem("voice")||"f";
 const tr=document.getElementById("tr"),clip=document.getElementById("clip");const log=document.getElementById("log"),t=document.getElementById("t"),act=document.getElementById("act"),rt=document.getElementById("rt"),chip=document.getElementById("chip"),fi=document.getElementById("fi");
 const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
@@ -145,7 +162,6 @@ async function showChat(){const my=++sc;log.innerHTML="";add("أهلاً! أنا
     }catch(x){}
     add(e.text,c,e.t)}}
 showChat();
-let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
 let pends=[],lastImg=null,mode=localStorage.getItem("mode")||"text";
 function stat(){}
 function setPend(a){pends=a||[];chip.style.display=pends.length?"block":"none";chip.textContent=pends.length?"📎 "+pends.map(p=>p.name).join("، ")+" (اضغط للإلغاء)":"";upd()}
@@ -219,16 +235,36 @@ async function send(v,fl,voice){
   scroll()}
 stat();
 const dr=document.getElementById("dr"),cl=document.getElementById("cl");
-function renderList(){cl.innerHTML="";[...chats].sort((a,b)=>b.ts-a.ts).forEach(c=>{const d=document.createElement("div");d.className="ci"+(c.id===curId?" on":"");
+const cs=document.getElementById("cs");cs.oninput=()=>renderList();
+function renderList(){cl.innerHTML="";const q=cs.value.trim().toLowerCase();[...chats].filter(c=>!q||c.title.toLowerCase().includes(q)).sort((a,b)=>b.ts-a.ts).forEach(c=>{const d=document.createElement("div");d.className="ci"+(c.id===curId?" on":"");
   d.innerHTML='<span></span><button title="تعديل الاسم">✏️</button><button title="حذف">🗑</button>';d.firstChild.textContent=c.title;
   d.onclick=e=>{if(e.target.tagName==="BUTTON")return;saveChats();curId=c.id;hist=c.msgs;localStorage.setItem("curChat",curId);showChat();renderList();dr.classList.remove("on")};
   const [b1,b2]=d.querySelectorAll("button");
-  b1.onclick=()=>{const n=prompt("اسم المحادثة:",c.title);if(n&&n.trim()){c.title=n.trim().slice(0,40);saveChats();renderList()}};
-  b2.onclick=()=>{if(!confirm("تمسح المحادثة دي؟"))return;chats=chats.filter(x=>x!==c);if(!chats.length)chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()}];if(c.id===curId){curId=chats[0].id;hist=chats[0].msgs;showChat()}saveChats();renderList()};
+  b1.onclick=()=>{const n=prompt("اسم المحادثة:",c.title);if(n&&n.trim()){c.title=n.trim().slice(0,60);saveChats();renderList()}};
+  b2.onclick=()=>{if(!confirm("تمسح المحادثة دي؟"))return;chats=chats.filter(x=>x!==c);if(sb&&user)sb.from("chats").delete().eq("id",c.id).then(()=>{});if(!chats.length)chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()}];if(c.id===curId){curId=chats[0].id;hist=chats[0].msgs;showChat()}saveChats();renderList()};
   cl.appendChild(d)})}
 document.getElementById("mn").onclick=()=>{renderList();dr.classList.add("on")};
 dr.onclick=e=>{if(e.target===dr)dr.classList.remove("on")};
-document.getElementById("nc").onclick=()=>{saveChats();const c={id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()};chats.push(c);curId=c.id;hist=c.msgs;showChat();saveChats();renderList();dr.classList.remove("on")};
+document.getElementById("nc").onclick=()=>{saveChats();const nm=prompt("اسم المحادثة (اختياري):","");const c={id:"c"+Date.now(),title:(nm&&nm.trim())?nm.trim().slice(0,60):"محادثة جديدة",msgs:[],ts:Date.now()};chats.push(c);curId=c.id;hist=c.msgs;showChat();saveChats();renderList();dr.classList.remove("on")};
+
+const acc=document.getElementById("acc");
+function renderAcc(){acc.innerHTML="";
+  if(!sb){acc.textContent="تسجيل الدخول مش متاح دلوقتي";return}
+  if(user){const e=document.createElement("div");e.className="em";e.textContent=user.email;acc.appendChild(e);
+    const b=document.createElement("button");b.textContent="تبديل الحساب / تسجيل خروج";b.onclick=async()=>{await pushAll();await sb.auth.signOut()};acc.appendChild(b);return}
+  const t0=document.createElement("div");t0.textContent="سجّل دخول عشان محادثاتك تتحفظ وتظهر على أي جهاز";acc.appendChild(t0);
+  const i=document.createElement("input");i.type="email";i.placeholder="your@email.com";acc.appendChild(i);
+  const b=document.createElement("button");b.className="pr";b.textContent="ابعتلي لينك الدخول";
+  b.onclick=async()=>{const v=i.value.trim();if(!v.includes("@"))return;b.disabled=true;b.textContent="...";const r=await sb.auth.signInWithOtp({email:v,options:{emailRedirectTo:location.origin+"/"}});
+    b.disabled=false;b.textContent="ابعتلي لينك الدخول";msg.textContent=r.error?("مقدرتش أبعت: "+r.error.message):"اتبعت لينك على إيميلك، افتحه وهتدخل تلقائي ✅"};
+  acc.appendChild(b);
+  const g=document.createElement("button");g.textContent="الدخول بحساب Google";g.onclick=async()=>{const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/"}});if(r.error)msg.textContent="Google مش متفعل لسه"};acc.appendChild(g);g.style.display=GOOGLE_ON?"":"none";
+  const msg=document.createElement("div");acc.appendChild(msg)}
+const GOOGLE_ON=false;
+if(sb){sb.auth.onAuthStateChange((ev,s)=>{const was=user;user=s?s.user:null;renderAcc();
+  if(ev==="SIGNED_OUT"){localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("mem");localStorage.removeItem("hist2");location.reload();return}
+  if(user&&(!was||was.id!==user.id))syncDown()});sb.auth.getSession().then(r=>{if(r.data&&r.data.session){user=r.data.session.user;renderAcc();syncDown()}})}
+renderAcc();
 renderList();
 upd();
 </script>
