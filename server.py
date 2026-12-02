@@ -138,9 +138,20 @@ def ground_poem(text):
     out = ""
     try:
         q = re.sub(r"(اكتبلي|اكتب|هاتلي|عايز|ابعتلي|قصيدة|قصيده|القصيدة|كاملة|بالابيات|الابيات|ابيات|شعر)\\s*", " ", text)[:100].strip() or text[:100]
-        req = urllib.request.Request("https://www.aldiwan.net/search/results?type=poems&order=relevance&page=1&q=" + urllib.parse.quote(q), headers=dict(UA, Accept="application/json"))
-        with urllib.request.urlopen(req, timeout=8) as r:
-            hits = json.loads(r.read(400000).decode("utf-8", "ignore")).get("hits", [])
+        q2 = " ".join(w for w in q.split() if not w.startswith("لل") and w not in ("ل", "لـ", "من", "عن", "في"))
+        poet = " ".join(w for w in q.split() if w.startswith("لل"))
+        words = set(norm(q2).split())
+        hits, seen = [], set()
+        for qq in (q2, q):
+            if not qq:
+                continue
+            req = urllib.request.Request("https://www.aldiwan.net/search/results?type=poems&order=relevance&page=1&q=" + urllib.parse.quote(qq), headers=dict(UA, Accept="application/json"))
+            with urllib.request.urlopen(req, timeout=8) as r:
+                for x in json.loads(r.read(400000).decode("utf-8", "ignore")).get("hits", []):
+                    if x["url"] not in seen:
+                        seen.add(x["url"])
+                        hits.append(x)
+        hits.sort(key=lambda x: -len(words & set(norm(x.get("title", "")).split())))
         for hit in hits[:2]:
             u = "https://www.aldiwan.net" + hit["url"]
             try:
