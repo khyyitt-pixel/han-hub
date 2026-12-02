@@ -1,13 +1,11 @@
 # HanHub
 
-A small Egyptian-Arabic AI chat assistant (FastAPI + Gemini). Each visitor gets a private memory keyed by a random id stored in their browser.
+A small Egyptian-Arabic AI chat assistant (FastAPI + Gemini). Chat history is kept in each visitor's own browser (localStorage) and sent with every message, so visitors never see each other's chats and the server stores nothing.
 
 ## Run locally
     pip install -r requirements.txt
     export GEMINI_API_KEY=your_key   # or put it in key.txt (never commit it)
     uvicorn server:app --port 8000
 
-## Deploy (Render)
-Build: `pip install -r requirements.txt`
-Start: `uvicorn server:app --host 0.0.0.0 --port $PORT`
-Set env var `GEMINI_API_KEY` in the dashboard.
+## Deploy
+Set the `GEMINI_API_KEY` environment variable on the host. Never commit keys.
