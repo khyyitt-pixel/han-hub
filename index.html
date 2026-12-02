@@ -275,7 +275,7 @@ function renderAcc(){acc.innerHTML="";
   acc.appendChild(b);
   const g=document.createElement("button");g.textContent="الدخول بحساب Google";g.onclick=async()=>{const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/"}});if(r.error)msg.textContent="Google مش متفعل لسه"};acc.appendChild(g);g.style.display=GOOGLE_ON?"":"none";
   const msg=document.createElement("div");acc.appendChild(msg)}
-const GOOGLE_ON=false;
+const GOOGLE_ON=true;
 if(sb){sb.auth.onAuthStateChange((ev,s)=>{const was=user;user=s?s.user:null;renderAcc();
   if(ev==="SIGNED_OUT"){localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("mem");localStorage.removeItem("hist2");location.reload();return}
   if(user&&(!was||was.id!==user.id))syncDown()});sb.auth.getSession().then(r=>{if(r.data&&r.data.session){user=r.data.session.user;renderAcc();syncDown()}})}
