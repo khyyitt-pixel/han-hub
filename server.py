@@ -708,6 +708,22 @@ def chat(m: Msg, request: Request):
                 return JSONResponse({"reply": "وصلت للحد الاقصى من الرسايل بمفتاح التطبيق (%d في الساعة). اعمل مفتاحك الخاص من القائمة (استخدم مفتاح Gemini الخاص بيا) وكمّل من غير حدود، او جرب بعد شوية 🙏" % HOURLY_CAP})
             hist_.append(now)
             USAGE[cid] = hist_
+        if (m.stream or request.query_params.get("stream")) and not atts:
+            def gen():
+                full = ""
+                try:
+                    for chunk in call_model_stream(turns, m.voice, extra, mem):
+                        full += chunk
+                        yield json.dumps({"t": chunk}, ensure_ascii=False) + "\n"
+                except Exception as e:
+                    LASTERR.append("chat-stream: " + str(e)[:200])
+                    try:
+                        full = pool_call(turns, m.voice, extra, mem)
+                    except Exception as e2:
+                        LASTERR.append("pool: " + str(e2)[:200])
+                        full = ""
+                yield json.dumps({"final": post_process(full, settings, m)}, ensure_ascii=False) + "\n"
+            return StreamingResponse(gen(), media_type="application/x-ndjson")
         try:
             reply = call_model(turns, atts, m.voice, extra, mem)
         except Exception as e1:
@@ -726,22 +742,6 @@ def chat(m: Msg, request: Request):
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
         return JSONResponse({"reply": "السيرفر مشغول دلوقتي، جرب تاني كمان شوية 🙏"})
-    if m.stream and not atts:
-        def gen():
-            full = ""
-            try:
-                for chunk in call_model_stream(turns, m.voice, extra, mem):
-                    full += chunk
-                    yield json.dumps({"t": chunk}, ensure_ascii=False) + "\n"
-            except Exception as e:
-                LASTERR.append("chat-stream: " + str(e)[:200])
-                try:
-                    full = pool_call(turns, m.voice, extra, mem)
-                except Exception as e2:
-                    LASTERR.append("pool: " + str(e2)[:200])
-                    full = ""
-            yield json.dumps({"final": post_process(full, settings, m)}, ensure_ascii=False) + "\n"
-        return StreamingResponse(gen(), media_type="application/x-ndjson")
     return post_process(reply, settings, m)
 
 _tc = None
