@@ -230,7 +230,7 @@ async function send(v,fl,voice){
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   if(imgs.length){const ks=[];for(const f of imgs){const k="a"+Date.now()+"i"+ks.length;await idbPut(k,b64blob(f.data,f.mime));ks.push(k)}uExtra={imgs:ks}}
   try{
-    const body=JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice,has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||""});
+    const body=JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice,has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||"",reply_to:window.__rp||""});window.__rp="";window.__rpbar&&window.__rpbar();
     let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),60000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});clearTimeout(to);const jj=await r.json();if(r.ok&&jj&&(jj.reply||jj.image_prompt)&&!(jj.reply||"").startsWith("السيرفر مشغول")){j=jj}else if(at===3&&jj&&jj.reply){j=jj}}catch(e){}
       if(!j&&at<3){w.textContent="لحظة، بحاول تاني...";await new Promise(z=>setTimeout(z,1500+at*1500))}}
     if(!j)j={reply:"مقدرتش أوصل للرد دلوقتي، ابعتها تاني كمان لحظة 🙏"};w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
@@ -338,6 +338,19 @@ setTimeout(gCheck,900);
 if(sb)sb.auth.onAuthStateChange((ev)=>{if(ev==="SIGNED_IN"){localStorage.setItem("gate","1");if(!localStorage.getItem("keyd"))gKey();else gclose()}});
 renderList();
 upd();
+
+(function(){const lg=document.getElementById("log");lg.style.touchAction="pan-y";
+const bar=document.createElement("div");bar.style.cssText="display:none;margin:0 10px;padding:6px 10px;border-inline-start:3px solid #d4af37;background:#1a1a22;border-radius:8px;color:#cbbf9e;font-size:12.5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";bar.title="اضغط للإلغاء";
+document.getElementById("chip").after(bar);
+window.__rpbar=function(){if(window.__rp){bar.style.display="block";bar.textContent="↩ رد على: "+window.__rp.slice(0,80)}else bar.style.display="none"};
+bar.onclick=()=>{window.__rp="";window.__rpbar()};
+let sx=0,sy=0,row=null;
+lg.addEventListener("pointerdown",e=>{sx=e.clientX;sy=e.clientY;row=e.target.closest(".row")});
+lg.addEventListener("pointerup",e=>{const dx=e.clientX-sx,dy=e.clientY-sy;if(!row||Math.abs(dx)<60||Math.abs(dy)>Math.abs(dx)/2){row=null;return}
+ const tx=row.querySelector(".tx");let s=tx?tx.textContent.trim():"";if(!s)s=row.querySelector("img")?"صورة":"رسالة صوتية";
+ window.__rp=s.slice(0,600);window.__rpbar();row.animate([{transform:"translateX("+(dx>0?20:-20)+"px)"},{transform:"none"}],180);try{navigator.vibrate&&navigator.vibrate(20)}catch(x){}document.getElementById("t").focus();row=null});
+window.__reply=function(r){const tx=r.querySelector(".tx");window.__rp=(tx?tx.textContent:"رسالة").trim().slice(0,600);window.__rpbar()};
+})();
 </script>
 </body>
 </html>
