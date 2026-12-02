@@ -389,6 +389,38 @@ function mshow(){mb.textContent=(localStorage.getItem("mode")==="voice")?"🎙�
 mb.onclick=()=>{const nv=(localStorage.getItem("mode")==="voice")?"text":"voice";localStorage.setItem("mode",nv);mode=nv;mshow();add(nv==="text"?"تمام، هرد عليك بالكتابة من دلوقتي ✍️":"تمام، هرد عليك بريكورد 🎙️ وهفضل كده لحد ما تقول رد بكتابة","a")};
 mshow();box.after(mb);
 window.setPersona=k=>{if(k)localStorage.setItem("pmode",k);else localStorage.removeItem("pmode");show()}})();
+// email connectors: self-service connect card
+(function(){const uid=()=>localStorage.getItem("uid")||"";
+function toast(t){try{add(t,"a")}catch(e){}}
+const qs=new URLSearchParams(location.search);
+if(qs.get("connected")){toast("تم ربط "+(qs.get("mail")||"الايميل")+" ✅ تقدر تسألني عن ايميلاتك في اي وقت");history.replaceState({},"","/")}
+if(qs.get("conn_error")){const e=qs.get("conn_error");toast(e==="state"?"جلسة الربط انتهت صلاحيتها، جرب تربط تاني من زرار 📧":"الربط ماكتملش ("+e+"). جرب تاني او قولي وانا اساعدك");history.replaceState({},"","/")}
+const cb=document.createElement("button");cb.textContent="📧 الايميلات";cb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+let panel=null;
+function el(t,s,txt){const d=document.createElement(t);d.style.cssText=s;if(txt!=null)d.textContent=txt;return d}
+async function api(p,m,b){const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});return r.json()}
+async function render(c){
+ c.innerHTML="";
+ c.appendChild(el("div","font-size:14px;margin-bottom:8px;color:#f2d77c","اربط ايميلك وخلّيني اقراه وابحث فيه ولخصلك الرسايل. الباسوردات مبتتخزنش مع جوجل ومايكروسوفت خالص، والربط بينتهي بزرار فك الربط تحت."));
+ const list=el("div","margin-bottom:10px");c.appendChild(list);
+ try{const d=await api("/connect/list?user_id="+encodeURIComponent(uid()));(d.accounts||[]).forEach(a=>{const r=el("div","display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px;color:#cbbf9e");r.appendChild(el("span","flex:1;overflow:hidden;text-overflow:ellipsis",(a.provider==="google"?"🟢 Gmail: ":a.provider==="microsoft"?"🔵 Microsoft: ":"🟡 IMAP: ")+a.email));const x=el("button","padding:3px 8px;border-radius:8px;border:1px solid #5a2a2a;background:transparent;color:#e08a8a;font-size:11.5px;cursor:pointer","فك الربط");x.onclick=async()=>{x.disabled=true;await api("/connect/disconnect","POST",{user_id:uid(),account_id:a.id});render(c)};r.appendChild(x);list.appendChild(r)});if(!(d.accounts||[]).length)list.appendChild(el("div","font-size:12.5px;color:#9a8f6f","لسه مفيش ايميل مربوط."))}catch(e){list.appendChild(el("div","font-size:12.5px;color:#9a8f6f","مش قادر اجيب القايمة دلوقتي."))}
+ const row=el("div","display:flex;gap:8px;flex-wrap:wrap");
+ const g=el("button","flex:1;min-width:130px;padding:9px;border-radius:10px;border:1px solid #3a3322;background:#1a1a24;color:#f2d77c;font-size:13px;cursor:pointer","ربط Gmail / Google");
+ g.onclick=async()=>{g.disabled=true;try{const d=await api("/connect/begin","POST",{user_id:uid(),provider:"google"});if(d.ok&&d.url)location.href=d.url;else toast(d.error==="google_not_configured"?"ربط جوجل لسه بيتجهز من الناحية التقنية، جرب مايكروسوفت او IMAP دلوقتي":"حصلت مشكلة في بدء الربط، جرب تاني")}catch(e){toast("حصلت مشكلة في بدء الربط، جرب تاني")}g.disabled=false};
+ const mbtn=el("button","flex:1;min-width:130px;padding:9px;border-radius:10px;border:1px solid #3a3322;background:#1a1a24;color:#f2d77c;font-size:13px;cursor:pointer","ربط Microsoft / ايميل الجامعة");
+ mbtn.onclick=async()=>{mbtn.disabled=true;try{const d=await api("/connect/begin","POST",{user_id:uid(),provider:"microsoft"});if(d.ok&&d.url)location.href=d.url;else toast(d.error==="microsoft_not_configured"?"ربط مايكروسوفت لسه بيتجهز من الناحية التقنية، جرب جوجل او IMAP دلوقتي":"حصلت مشكلة في بدء الربط، جرب تاني")}catch(e){toast("حصلت مشكلة في بدء الربط، جرب تاني")}mbtn.disabled=false};
+ row.appendChild(g);row.appendChild(mbtn);c.appendChild(row);
+ const tog=el("button","margin-top:8px;padding:5px 9px;border-radius:8px;border:1px solid #3a3322;background:transparent;color:#9a8f6f;font-size:11.5px;cursor:pointer","ايميل تاني (IMAP / باسورد تطبيق)");
+ const form=el("div","display:none;margin-top:8px");
+ tog.onclick=()=>{form.style.display=form.style.display==="none"?"block":"none"};c.appendChild(tog);c.appendChild(form);
+ form.appendChild(el("div","font-size:11.5px;color:#9a8f6f;margin-bottom:6px","للايميلات اللي مش جوجل او مايكروسوفت. الباسورد بيتشفر وبيتحفظ في خزنة مشفرة ومش بيتعرض لحد ابدا، ولو مزودك رافض الباسورد هقولك تعمل باسورد تطبيق."));
+ const F={};[["host","سيرفر IMAP (مثال: imap.mail.com)"],["port","البورت (993)"],["email","الايميل"],["password","الباسورد / باسورد التطبيق"]].forEach(([k,ph])=>{const i=el("input","display:block;width:100%;box-sizing:border-box;margin:4px 0;padding:8px;border-radius:8px;border:1px solid #3a3322;background:#101018;color:#e8dfc8;font-size:13px");i.placeholder=ph;if(k==="password")i.type="password";F[k]=i;form.appendChild(i)});
+ const st=el("div","font-size:12px;color:#e0b34c;margin-top:4px","");const sv=el("button","margin-top:6px;padding:8px 12px;border-radius:9px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer","ربط");
+ sv.onclick=async()=>{sv.disabled=true;st.textContent="بجرب ادخل على السيرفر...";try{const d=await api("/connect/imap","POST",{user_id:uid(),host:F.host.value.trim(),port:F.port.value.trim()||"993",email:F.email.value.trim(),password:F.password.value});if(d.ok){st.textContent="تم الربط ✅";F.password.value="";render(c)}else st.textContent=d.hint||("اتعذر الربط: "+(d.error||"خطأ"))}catch(e){st.textContent="حصلت مشكلة، جرب تاني"}sv.disabled=false};
+ form.appendChild(sv);form.appendChild(st);
+}
+cb.onclick=()=>{if(panel){panel.remove();panel=null;return}panel=el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");cb.after(panel);render(panel)};
+document.getElementById("cl").after(cb);})();
 // reminders (works while app is open or installed as app)
 (function(){function get(){try{return JSON.parse(localStorage.getItem("rems")||"[]")}catch(e){return[]}}
 window.addRem=(min,txt)=>{const r=get();r.push({at:Date.now()+min*60000,txt:txt});localStorage.setItem("rems",JSON.stringify(r));if("Notification" in window&&Notification.permission==="default")Notification.requestPermission()};
