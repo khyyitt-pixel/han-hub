@@ -73,6 +73,12 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 .acc button.pr{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;border:0;font-weight:700}
 .acc .em{direction:ltr;word-break:break-all;color:var(--gold2)}
 .kb{margin:6px 10px;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:#cbbf9e;font-size:13px;cursor:pointer}.brand{cursor:pointer}
+.gate{position:fixed;inset:0;z-index:99;background:radial-gradient(circle at 50% 0,#1a1608,#07080c 60%);display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto}
+.gc{width:100%;max-width:420px;background:#10131a;border:1px solid var(--line);border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:12px;color:#e8e2d0}
+.gc h2{margin:0;color:var(--gold2);font-size:20px;text-align:center}.gc p,.gc li{font-size:14px;line-height:1.7;color:#cbbf9e;margin:0}.gc ol{margin:0;padding-inline-start:20px}
+.gc input{padding:12px;border-radius:12px;border:1px solid var(--line);background:#0d0f15;color:#eee;font-size:15px;outline:none;direction:ltr}
+.gc button,.gc a.b{padding:12px;border-radius:12px;border:1px solid var(--gold);background:transparent;color:var(--gold2);font-size:15px;cursor:pointer;text-align:center;text-decoration:none}
+.gc .pr{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;border:0;font-weight:700}.gc .sm{border:0;font-size:13px;color:#8d8467}
 </style>
 </head>
 <body>
@@ -128,7 +134,7 @@ setInterval(()=>localStorage.setItem("lastAct",Date.now()),30000);document.addEv
 let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
 function saveChats(){localStorage.setItem("lastAct",Date.now());cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
 const cp=(s,n)=>Array.from(s).slice(0,n).join("");
-function hdrs(){const o={"Content-Type":"application/json"};const k=localStorage.getItem("ukey");if(k)o["X-Gemini-Key"]=k;return o}
+function hdrs(){let cid=localStorage.getItem("cid");if(!cid){cid=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now());localStorage.setItem("cid",cid)}const o={"Content-Type":"application/json","X-Client-Id":cid};const k=localStorage.getItem("ukey");if(k)o["X-Gemini-Key"]=k;return o}
 const SB_URL="https://jbshqneilsfkgfunheoe.supabase.co",SB_KEY="sb_publishable_NCZdYIS8l3u32HLzYqvf5g_upy7eBi4";
 let sb=null,user=null;try{sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){}
 let pt=null;function pushSoon(){if(!sb||!user)return;clearTimeout(pt);pt=setTimeout(pushAll,1200)}
@@ -283,6 +289,21 @@ const b=document.createElement("button");b.className="kb";b.textContent="📲 ث
 b.onclick=async()=>{if(dp){dp.prompt();dp=null;return}
   const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);alert(ios?"على الايفون: افتح اللينك في Safari، اضغط زر المشاركة (المربع والسهم)، بعدين اختار «إضافة إلى الشاشة الرئيسية».":"على الاندرويد: افتح اللينك في Chrome، اضغط ⋮ فوق على اليمين، بعدين «تثبيت التطبيق» او «إضافة إلى الشاشة الرئيسية».")};
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();dp=e});document.getElementById("cl").after(b)})();
+
+const gate=document.createElement("div");gate.className="gate";gate.style.display="none";document.body.appendChild(gate);
+function gset(html){gate.innerHTML='<div class="gc">'+html+'</div>';gate.style.display="flex"}
+function gclose(){gate.style.display="none"}
+function gLogin(){gset('<h2>HanHub</h2><p>سجّل دخول عشان محادثاتك تتحفظ وتظهر على أي جهاز.</p><input id="ge" type="email" placeholder="your@email.com"><button class="pr" id="gs">ابعتلي لينك الدخول على الإيميل</button><div id="gm" class="sm"></div><button id="gk" class="sm">تخطي والدخول من غير حساب</button>');
+ gate.querySelector("#gs").onclick=async()=>{const v=gate.querySelector("#ge").value.trim();if(!v.includes("@"))return;const m=gate.querySelector("#gm");m.textContent="...";const r=await sb.auth.signInWithOtp({email:v,options:{emailRedirectTo:location.origin+"/"}});m.textContent=r.error?("مقدرتش أبعت: "+r.error.message):"اتبعت لينك على إيميلك، افتحه وهتدخل تلقائي ✅"};
+ gate.querySelector("#gk").onclick=()=>{localStorage.setItem("gate","1");gKey()}}
+function gKey(){if(localStorage.getItem("keyd")){gclose();return}
+ gset('<h2>اعمل مفتاح الذكاء الاصطناعي</h2><p>المفتاح ده مجاني وبيخليك تستخدم HanHub من غير حدود مشتركة مع حد. هيتخزن في متصفحك بس.</p><ol><li>افتح Google AI Studio من الزر تحت.</li><li>سجّل بحساب جوجل واضغط <b>Create API key</b>.</li><li>انسخ المفتاح (بيبدأ بـ AIza).</li><li>ارجع هنا والصقه في الخانة واضغط حفظ.</li></ol><a class="b" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">افتح Google AI Studio</a><input id="gkey" placeholder="AIza..." autocomplete="off"><button class="pr" id="gsv">إنشاء/حفظ المفتاح</button><div id="gm" class="sm"></div><button id="go">افتح التطبيق</button><button id="gsk" class="sm">استخدم مفتاح التطبيق</button>');
+ gate.querySelector("#gsv").onclick=()=>{const v=gate.querySelector("#gkey").value.trim();const m=gate.querySelector("#gm");if(!/^[\w-]{30,}$/.test(v)){m.textContent="المفتاح مش شكله صح، انسخه كامل من AI Studio";return}localStorage.setItem("ukey",v);localStorage.setItem("keyd","1");m.textContent="اتحفظ ✅";const kb=document.querySelector(".kb");if(kb)kb.textContent="مفتاح Gemini الخاص بيا: مفعّل (اضغط للتغيير)"};
+ gate.querySelector("#go").onclick=()=>{if(!localStorage.getItem("ukey")&&!localStorage.getItem("keyd")){localStorage.setItem("keyd","1")}gclose()};
+ gate.querySelector("#gsk").onclick=()=>{localStorage.setItem("keyd","1");gclose()}}
+function gCheck(){if(!sb){return}if(user){if(!localStorage.getItem("keyd"))gKey()}else if(!localStorage.getItem("gate"))gLogin()}
+setTimeout(gCheck,900);
+if(sb)sb.auth.onAuthStateChange((ev)=>{if(ev==="SIGNED_IN"){localStorage.setItem("gate","1");if(!localStorage.getItem("keyd"))gKey();else gclose()}});
 renderList();
 upd();
 </script>
