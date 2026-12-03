@@ -2018,6 +2018,14 @@ def b64url_json(seg):
     seg += "=" * (-len(seg) % 4)
     return json.loads(base64.urlsafe_b64decode(seg.encode()))
 
+@app.get("/connect/health")
+def connect_health():
+    return {"client_id_set": bool(GOOGLE_OAUTH_CLIENT_ID), "client_id_tail": GOOGLE_OAUTH_CLIENT_ID[-14:] if GOOGLE_OAUTH_CLIENT_ID else "",
+            "secret_set": bool(GOOGLE_OAUTH_CLIENT_SECRET), "secret_len": len(GOOGLE_OAUTH_CLIENT_SECRET or ""),
+            "secret_prefix_ok": (GOOGLE_OAUTH_CLIENT_SECRET or "").startswith("GOCSPX-"),
+            "vault_key_set": bool(CONNECT_VAULT_KEY), "redirect_base": CONNECT_REDIRECT_BASE,
+            "ms_id_set": bool(MS_OAUTH_CLIENT_ID)}
+
 @app.post("/connect/begin")
 def connect_begin(b: dict = Body(...)):
     user_id, provider = (b.get("user_id") or "").strip(), (b.get("provider") or "").strip()
@@ -2614,7 +2622,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-03-09:30"
+APP_VER = "2026-12-03-09:35"
 
 @app.get("/version")
 def version():
