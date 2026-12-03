@@ -93,9 +93,33 @@ LASTERR = []
 
 TAVILY_KEY = os.environ.get("TAVILY_API_KEY", "")
 
+TV_UID = contextvars.ContextVar("tv_uid", default="")
+TV_DAILY_CAP = 30  # Tavily calls per browser per UTC day; over the cap the Bing fallback answers instead
+
+def _tavily_allowed():
+    """Count one Tavily call for this browser today. False = over the cap (or no id): caller falls back to Bing."""
+    uid = TV_UID.get()
+    if not uid or not SB_URL:
+        return False
+    key = "tv:" + time.strftime("%Y%m%d", time.gmtime()) + ":" + uid
+    try:
+        rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote(key) + "&select=id,body&limit=1") or []
+        if rows:
+            n = int(str(rows[0].get("body") or "0") or "0")
+            if n >= TV_DAILY_CAP:
+                return False
+            sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(rows[0]["id"])), {"body": str(n + 1)})
+        else:
+            sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": key, "body": "1", "items": [], "status": None})
+        return True
+    except Exception:
+        return False
+
 def tavily_search(q, k=6):
     """Real web search via Tavily (free tier). Returns [(title, url, snippet)]."""
     if not TAVILY_KEY:
+        return []
+    if not _tavily_allowed():
         return []
     try:
         req = urllib.request.Request("https://api.tavily.com/search",
@@ -1757,6 +1781,7 @@ def chat(m: Msg, request: Request):
     uk = request.headers.get("x-gemini-key", "").strip()
     if 20 < len(uk) < 120 and re.fullmatch(r"[\w-]+", uk):
         USER_KEY.set(uk)
+    TV_UID.set((m.user_id or "").strip()[:64])
     text = m.text.strip()[:4000]
     atts = []
     csv_parts = []
