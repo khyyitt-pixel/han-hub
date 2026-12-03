@@ -1173,6 +1173,16 @@ setTimeout(()=>{if(navigator.onLine)obFlush()},3000);
 (function(){try{var h=new Date().getHours(),r=document.documentElement.style;
 if(h>=17&&h<21){r.setProperty("--gold","#e8963c");r.setProperty("--gold2","#f7c789");r.setProperty("--gold3","#8a5526");}
 else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#d9c08a");r.setProperty("--gold3","#6e5626");}}catch(e){}})();
+// make links in HanHub replies clickable: [label](https://...) and bare https://... (safe DOM, no innerHTML)
+(function(){const log=document.getElementById("log");if(!log)return;
+const RX=/\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?،؛])/g;let q=false;
+function lk(tx){if(tx.querySelector("a")||tx.querySelector("audio")||tx.children.length)return;const s=tx.textContent;if(s.indexOf("http")<0)return;
+ RX.lastIndex=0;if(!RX.test(s))return;RX.lastIndex=0;const f=document.createDocumentFragment();let last=0,m;
+ while((m=RX.exec(s))){if(m.index>last)f.appendChild(document.createTextNode(s.slice(last,m.index)));
+  const a=document.createElement("a");a.href=m[2]||m[3];a.target="_blank";a.rel="noopener noreferrer";a.textContent=m[1]||m[3];a.style.cssText="color:var(--gold,#f2d77c);text-decoration:underline;word-break:break-all";f.appendChild(a);last=m.index+m[0].length}
+ if(last<s.length)f.appendChild(document.createTextNode(s.slice(last)));tx.textContent="";tx.appendChild(f)}
+function run(){q=false;log.querySelectorAll(".row.b .tx").forEach(lk)}
+new MutationObserver(function(){if(!q){q=true;requestAnimationFrame(run)}}).observe(log,{childList:true,subtree:true,characterData:true});run()})();
 </script>
 </body>
 </html>
