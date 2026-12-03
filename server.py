@@ -815,6 +815,11 @@ def make_pdf(text, title="HanHub"):
     except Exception as e:
         LASTERR.append("pdfimp: " + str(e)[:150])
         return None
+    text = re.sub(r"\*\*(.*?)\*\*", r"\1", text or "")
+    text = re.sub(r"__(.*?)__", r"\1", text)
+    text = re.sub(r"`([^`]*)`", r"\1", text)
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)
+    text = re.sub(r"^\* ", "- ", text, flags=re.M)
     _ls = [l for l in (text or "").splitlines() if not re.search(r"اتفضل|جاهز للتحميل|اضغط للتحميل|للتحميل تحت|مقدرتش أولّد", l)]
     while _ls and not _ls[-1].strip():
         _ls.pop()
@@ -2582,7 +2587,7 @@ def i192():
 def i512():
     return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
-SW = """const C='hanhub-v9';
+SW = """const C='hanhub-v10';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.allSettled(['/','/icon-192.png','/icon-512.png','/manifest.json'].map(u=>c.add(u)))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
@@ -2591,7 +2596,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-03-04:44"
+APP_VER = "2026-12-03-04:52"
 
 @app.get("/version")
 def version():
