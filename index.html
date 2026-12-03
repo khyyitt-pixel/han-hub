@@ -699,7 +699,7 @@ sb2.onclick=async()=>{
  try{const r=await fetch("/share",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid(),title:title,messages:messages})});
   const d=await r.json();
   if(d.ok){const url=location.origin+d.url;try{await navigator.clipboard.writeText(url)}catch(e){}
-   add("اتفضل لينك المشاركة (اتحفظ في الحافظة). خد بالك: اي حد معاه اللينك يقدر يشوف المحادثة دي:<br><a href='"+d.url+"' target='_blank' style='color:var(--gold)'>"+url+"</a>","b");try{scroll()}catch(e){}}
+   add("اتفضل لينك المشاركة (اتحفظ في الحافظة). خد بالك: اي حد معاه اللينك يقدر يشوف المحادثة دي:\n"+url,"b");try{scroll()}catch(e){}}
   else add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}catch(e){add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}};
 const nb4=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("تحدياتي"));
 (nb4||document.getElementById("cl")).after(sb2)})();
