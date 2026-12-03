@@ -616,6 +616,57 @@ go.onclick=async()=>{const files=[...fi.files].slice(0,4);
 cb4.onclick=()=>{cpan4.style.display=cpan4.style.display==="none"?"block":"none"};
 const nb7=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("يومي"));
 if(nb7)nb7.after(cb4);cb4.after(cpan4)})();
+// form filler: paste a form link, review fields, confirm, it fills
+(function(){function cel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
+const BTN5="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+const INP5="display:block;width:100%;box-sizing:border-box;margin:4px 0 8px;padding:8px;border-radius:8px;border:1px solid #3a3322;background:#101018;color:#e8dfc8;font-size:13px";
+const fb=cel("button",BTN5,"📝 املأ فورم");
+const fp=cel("div","display:none;background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");
+fp.appendChild(cel("div","font-size:14px;margin-bottom:8px;color:#f2d77c","📝 تعبئة استمارة: حط لينك الفورم، املى الخانات، راجع، وبعد تأكيدك بس هو يبعت"));
+const urlIn=cel("input",INP5);urlIn.type="url";urlIn.placeholder="لينك الفورم (https://...)";fp.appendChild(urlIn);
+const scan=cel("button",BTN5,"🔍 افحص الفورم");scan.style.margin="0";fp.appendChild(scan);
+const st5=cel("div","font-size:12px;color:#b09a55;margin-top:6px","");fp.appendChild(st5);
+const area=cel("div","margin-top:10px");fp.appendChild(area);
+let curUrl="",fields=[];
+const SENS=/pass|secret|token|card|cvv|pin|national|ssn|باسورد|سر|رقم قومي/i;
+scan.onclick=async()=>{const u=urlIn.value.trim();if(!u){st5.textContent="حط اللينك الأول.";return}
+ st5.textContent="بفحص...";area.innerHTML="";
+ try{const r=await fetch("/form/inspect?url="+encodeURIComponent(u));const j=await r.json();
+  if(!j.ok){st5.textContent="مقدرتش ألاقي فورم جاهز في الصفحة دي (غالبًا بتشتغل بجافاسكريبت كامل أو محتاجة تسجيل دخول).";return}
+  curUrl=u;fields=j.forms[0].fields;
+  st5.textContent="لقيت "+fields.length+" خانة. املى اللي تحب وسيب الباقي فاضي.";
+  fields.forEach((f,i)=>{const wrap=cel("div","margin:8px 0");
+   wrap.appendChild(cel("div","font-size:12.5px;color:#cbbf9e;margin-bottom:3px",(f.label||f.name)+(f.required?" *":"")));
+   let inp;
+   if(f.type==="select"&&f.options){inp=cel("select",INP5);f.options.forEach(o=>{const op=cel("option",null,o.label||o.value);op.value=o.value;inp.appendChild(op)})}
+   else if(f.type==="textarea"){inp=cel("textarea",INP5)}
+   else if(f.type==="checkbox"||f.type==="radio"){inp=cel("input","margin-left:6px");inp.type=f.type;inp.value=f.value||"on";if(f.type==="radio")inp.name="ff_"+f.name}
+   else{inp=cel("input",INP5);inp.type=SENS.test((f.type||"")+" "+f.name+" "+(f.label||""))?"password":(f.type||"text")}
+   inp.dataset.idx=i;wrap.appendChild(inp);area.appendChild(wrap)});
+  const rev=cel("button",BTN5,"👀 راجع قبل التعبئة");rev.style.margin="0";area.appendChild(rev);
+  rev.onclick=()=>{const vals={};const list=[];
+   fields.forEach((f,i)=>{const el2=area.querySelector("[data-idx='"+i+"']");if(!el2)return;
+    if(f.type==="checkbox"){if(el2.checked){(vals[f.name]=vals[f.name]||[]).push(f.value||"on");list.push([f.label,f.value||"on"])}}
+    else if(f.type==="radio"){if(el2.checked){vals[f.name]=f.value||"on";list.push([f.label,f.value])}}
+    else{const v=el2.value.trim();if(v){vals[f.name]=v;list.push([f.label,el2.type==="password"?"••••••":v])}}});
+   if(!list.length){st5.textContent="املأ خانة واحدة على الأقل.";return}
+   area.innerHTML="";area.appendChild(cel("div","font-size:13px;color:#f2d77c;margin-bottom:8px","مراجعة أخيرة — بالضغط على تأكيد هيتبعت البيانات دي للموقع:"));
+   list.forEach(r=>{area.appendChild(cel("div","font-size:12.5px;color:#e8dfc8;margin:3px 0",r[0]+": "+r[1]))});
+   const cf=cel("button",BTN5,"✅ تأكيد وتعبئة");cf.style.margin="6px 6px 0 0";area.appendChild(cf);
+   const bk=cel("button",BTN5,"⬅️ رجوع");bk.style.margin="6px 0 0";area.appendChild(bk);
+   bk.onclick=()=>{scan.onclick()};
+   cf.onclick=async()=>{st5.textContent="بعبّي...";cf.disabled=true;
+    try{const r=await fetch("/form/fill",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:curUrl,form_index:0,values:vals})});
+     const j=await r.json();
+     st5.textContent=j.ok?("اتعبّى بنجاح (HTTP "+j.status+")."+(j.final_url?" الصفحة النهائية: "+j.final_url:"")):("الموقع رد بـ HTTP "+(j.status||"خطأ")+" — غالبًا محتاج تسجيل دخول أو عنده حماية من التعبئة الآلية.");
+    }catch(e){st5.textContent="حصل خطأ في الاتصال."}
+    cf.disabled=false}};
+ }catch(e){st5.textContent="مقدرتش أوصل للصفحة."}};
+fb.onclick=()=>{fp.style.display=fp.style.display==="none"?"block":"none"};
+const nb8=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("ادمج صور"));
+if(nb8&&nb8.nextSibling){nb8.nextSibling.after(fb)}else if(nb8){nb8.after(fb)}
+fb.after(fp)})();
+
 // description-to-video: frames + TTS voiceover assembled client-side (no music)
 (function(){function vel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
 const BTN5="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
