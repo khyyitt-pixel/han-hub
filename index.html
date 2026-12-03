@@ -56,7 +56,7 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 @keyframes p{50%{opacity:.6}}
 #rt{display:none;flex:1;font-size:16px;align-items:center;gap:8px;padding:0 10px;color:#ff8a80;direction:ltr;font-variant-numeric:tabular-nums}
 #rt:before{content:"";width:9px;height:9px;border-radius:50%;background:#e53935;animation:p 1s infinite}
-.typing{opacity:.7}
+.typing{opacity:1;color:#b09a55;position:relative;padding-right:26px}.typing::after{content:"";position:absolute;left:auto;right:6px;top:50%;margin-top:-7px;width:12px;height:12px;border:2px solid #6b5a22;border-top-color:#f2d77c;border-radius:50%;animation:spin 0.8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .vo{margin-inline-start:auto;border:1px solid var(--line);background:#12141c;color:var(--gold2);border-radius:16px;padding:6px 12px;font-size:13px;cursor:pointer}.pic{display:block;max-width:100%;width:260px;border-radius:9px}.mn{margin-inline-start:auto;width:38px;height:38px;border:0;background:transparent;color:var(--gold2);font-size:24px;border-radius:50%;cursor:pointer;padding:0}
 .dr{display:none;position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.55)}.dr.on{display:block}
 .dp{position:absolute;top:0;bottom:0;inset-inline-start:0;width:min(82vw,330px);background:#12141c;border-inline-end:1px solid var(--line);display:flex;flex-direction:column}
@@ -117,8 +117,8 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 <div id="log"></div>
 <div id="chip"></div>
 <form id="f">
-<div class="bx"><button type="button" id="clip" class="ic" title="ارفع ملف أو صورة">📎</button><input id="t" class="t" placeholder="اكتب رسالة" autocomplete="off"><button type="button" id="tr" class="ic" title="إلغاء" style="display:none;color:#ff8a80">🗑</button><div id="rt">0:00</div></div>
-<button type="button" id="act" class="sd" title="إرسال">🎤</button>
+<div class="bx"><button type="button" id="clip" class="ic" title="ارفع ملف أو صورة"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 12.3-8.5 8.5a5.4 5.4 0 0 1-7.6-7.6l9.2-9.2a3.6 3.6 0 0 1 5.1 5.1l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg></button><input id="t" class="t" placeholder="اكتب رسالة" autocomplete="off"><button type="button" id="tr" class="ic" title="إلغاء" style="display:none;color:#ff8a80">🗑</button><div id="rt">0:00</div></div>
+<button type="button" id="act" class="sd" title="إرسال"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21.5"/><line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/></svg></button>
 <input type="file" id="fi" multiple hidden accept="image/*,application/pdf,text/*,.txt,.md,.csv,.json">
 </form>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
@@ -201,7 +201,7 @@ let sc=0;
 async function showChat(){const my=++sc;log.innerHTML="";add("أهلاً! أنا HanHub، اسألني أي حاجة 👋","b");
   for(const e of hist){if(my!==sc)return;const c=e.role==="user"?"u":"b";
     try{
-      if(e.imgs&&e.imgs.length){for(const k of e.imgs){const bl=await idbGet(k);if(my!==sc)return;if(bl)addImage(c,URL.createObjectURL(bl),e.t)}if(e.text&&!/^📎/.test(e.text))add(e.text,c,e.t);continue}
+      if(e.imgs&&e.imgs.length){const srcs=[];for(const k of e.imgs){const bl=await idbGet(k);if(my!==sc)return;if(bl)srcs.push(URL.createObjectURL(bl))}const cap=(e.text&&!/^📎/.test(e.text))?e.text:"";addImageCap(c,srcs,cap,e.t);continue}
       if(e.img){const bl=await idbGet(e.img);if(my!==sc)return;if(bl){addImage(c,URL.createObjectURL(bl),e.t);continue}}
       if(e.type==="voice"&&e.aid){const bl=await idbGet(e.aid);if(my!==sc)return;if(bl){addVoice(c,URL.createObjectURL(bl),e.peaks||[],e.dur||0,e.t,c==="b"?e.text:null);continue}}
     }catch(x){}
@@ -211,7 +211,8 @@ let pends=[],lastImg=null,mode=localStorage.getItem("mode")||"text";
 function stat(){}
 function setPend(a){pends=a||[];chip.style.display=pends.length?"block":"none";chip.textContent=pends.length?"📎 "+pends.map(p=>p.name).join("، ")+" (اضغط للإلغاء)":"";upd()}
 chip.onclick=()=>setPend([]);
-function upd(){if(mr)return;act.textContent=(t.value.trim()||pends.length)?"➤":"🎤";act.title=act.textContent==="➤"?"إرسال":"رسالة صوتية"}
+const MIC_SVG='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21.5"/><line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/></svg>',SEND_SVG='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11.2 20.8 3.2c.7-.35 1.4.35 1.1 1.05l-7.6 17.4c-.35.7-1.4.65-1.65-.1l-2-6.3a.9.9 0 0 0-.6-.6l-6.6-2.1c-.75-.25-.7-1-.1-1.35z"/></svg>';
+function upd(){if(mr)return;const canSend=!!(t.value.trim()||pends.length);act.innerHTML=canSend?SEND_SVG:MIC_SVG;act.title=canSend?"إرسال":"رسالة صوتية"}
 t.oninput=upd;
 const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)};
 document.getElementById("clip").onclick=()=>fi.click();
@@ -252,7 +253,7 @@ async function startRec(){
         const w=wav(buf);send("",[{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"}],{src:URL.createObjectURL(new Blob([w],{type:"audio/wav"})),peaks:peaksOf(buf),dur:buf.duration});}
       catch(e){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}};
     mr.start();t0=Date.now();t.style.display="none";clip.style.display="none";tr.style.display="";rt.style.display="flex";rt.textContent="0:00";tm=setInterval(()=>rt.textContent=fmt((Date.now()-t0)/1000),250);
-    act.classList.add("rec");act.textContent="➤";act.title="ابعت"}
+    act.classList.add("rec");act.innerHTML=SEND_SVG;act.title="ابعت"}
   catch(e){add("محتاج تسمح للمايك من المتصفح.","b")}}
 tr.onclick=()=>{if(mr){cancelled=true;mr.stop()}};
 act.onclick=()=>{if(mr){mr.stop();return}if(uploading)return;if(t.value.trim()||pends.length){doSend();return}startRec()};
@@ -331,6 +332,11 @@ document.getElementById("f").onsubmit=e=>{e.preventDefault();if(uploading)return
    .catch(()=>{w.classList.remove("typing");w.textContent="مصدر التلاوة مش متاح دلوقتي، جرب بعد شوية 🙏"})}
   return}
  doSend()};
+function addImageCap(c,srcs,cap,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";m.style.padding="4px 4px 3px";
+  m.innerHTML=srcs.map(()=>'<a target="_blank"><img class="pic"></a>').join("")+(cap?'<div class="tx" style="padding:2px 6px;font-size:14px"></div>':"")+meta(c,time||hm(new Date()),c==="u");
+  const as=m.querySelectorAll("a");srcs.forEach((sr,i)=>{as[i].querySelector("img").src=sr;as[i].href=sr;as[i].download="hanhub.png"});
+  if(cap)m.querySelector(".tx").textContent=cap;
+  r.appendChild(m);log.appendChild(r);setTimeout(scroll,60);return r}
 function addImage(c,src,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";m.style.padding="4px 4px 3px";
   m.innerHTML='<a target="_blank"><img class="pic"></a>'+meta(c,time||hm(new Date()),c==="u");m.querySelector("img").src=src;m.querySelector("a").href=src;m.querySelector("a").download="hanhub.png";r.appendChild(m);log.appendChild(r);setTimeout(scroll,60);return r}
 async function speak(w,text){
@@ -341,7 +347,8 @@ async function speak(w,text){
 async function send(v,fl,voice){
   const time=hm(new Date());let uExtra={},bExtra={};
   if(voice){addVoice("u",voice.src,voice.peaks,voice.dur,time);try{const ub=await (await fetch(voice.src)).blob();const ua="a"+Date.now()+"u";await idbPut(ua,ub);uExtra={type:"voice",aid:ua,dur:voice.dur,peaks:voice.peaks}}catch(e){}}
-  else{fl.filter(f=>f.mime.startsWith("image/")).forEach(f=>addImage("u","data:"+f.mime+";base64,"+f.data,time));if(v||fl.some(f=>!f.mime.startsWith("image/")))add(v||("📎 "+fl.map(f=>f.name).join("، ")),"u",time)}
+  else{const srcs=fl.filter(f=>f.mime.startsWith("image/")).map(f=>"data:"+f.mime+";base64,"+f.data);const docs=fl.filter(f=>!f.mime.startsWith("image/"));const cap=[v,docs.length?"📎 "+docs.map(f=>f.name).join("، "):""].filter(Boolean).join("\n");
+  if(srcs.length)addImageCap("u",srcs,cap,time);else if(cap)add(cap,"u",time)}
   try{window.__bumpStreak&&window.__bumpStreak()}catch(e){}
   const w=add("...","b");w.classList.add("typing");
   const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.map(f=>f.name).join("، "));
