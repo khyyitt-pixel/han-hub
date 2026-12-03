@@ -95,11 +95,17 @@ TAVILY_KEY = os.environ.get("TAVILY_API_KEY", "")
 
 TV_UID = contextvars.ContextVar("tv_uid", default="")
 TV_DAILY_CAP = 30  # Tavily calls per browser per UTC day; over the cap the Bing fallback answers instead
+TV_DIAG = {"calls": 0, "nouid": 0, "nosb": 0, "capped": 0, "allowed": 0, "errors": 0, "last_error": ""}
 
 def _tavily_allowed():
     """Count one Tavily call for this browser today. False = over the cap (or no id): caller falls back to Bing."""
+    TV_DIAG["calls"] += 1
     uid = TV_UID.get()
-    if not uid or not SB_URL:
+    if not uid:
+        TV_DIAG["nouid"] += 1
+        return False
+    if not SB_URL:
+        TV_DIAG["nosb"] += 1
         return False
     key = "tv:" + time.strftime("%Y%m%d", time.gmtime()) + ":" + uid
     try:
@@ -107,12 +113,17 @@ def _tavily_allowed():
         if rows:
             n = int(str(rows[0].get("body") or "0") or "0")
             if n >= TV_DAILY_CAP:
+                TV_DIAG["capped"] += 1
                 return False
             sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(rows[0]["id"])), {"body": str(n + 1)})
         else:
             sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": key, "body": "1", "items": [], "status": None})
+        TV_DIAG["allowed"] += 1
         return True
-    except Exception:
+    except Exception as e:
+        TV_DIAG["errors"] += 1
+        TV_DIAG["last_error"] = (type(e).__name__ + ": " + str(e))[:160]
+        LASTERR.append("tvcap: " + TV_DIAG["last_error"])
         return False
 
 def tavily_search(q, k=6):
@@ -2381,6 +2392,11 @@ def visit(b: dict = Body(...)):
     except Exception as e:
         LASTERR.append("visit: " + str(e)[:120])
     return {"ok": True, "count": _visit_count()}
+
+@app.get("/diag/tavily")
+def diag_tavily():
+    """Read-only: counts only, no secrets, no user data. Per server instance, resets on restart."""
+    return {"cap_per_browser_per_day": TV_DAILY_CAP, "key_set": bool(TAVILY_KEY), "db_set": bool(SB_URL), "diag": TV_DIAG}
 
 @app.get("/stats")
 def stats():
