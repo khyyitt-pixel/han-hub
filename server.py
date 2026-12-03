@@ -2224,8 +2224,10 @@ def mail_list(acc, q="", maxn=8):
     return out
 
 @app.get("/mail/messages")
-def mail_messages(user_id: str = "", q: str = "", max: int = 8):
+def mail_messages(user_id: str = "", q: str = "", max: int = 8, account_id: str = ""):
     accs = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&status=eq.active&select=id,provider,email,enc_secret&limit=10") or []
+    if account_id:
+        accs = [a for a in accs if str(a.get("id")) == account_id]
     res = []
     for acc in accs[:3]:
         try:
