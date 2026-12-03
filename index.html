@@ -221,19 +221,21 @@ fi.onchange=async()=>{const fs=[...fi.files].slice(0,3);fi.value="";if(!fs.lengt
   uploading=true;chip.style.display="block";chip.textContent="⏳ بيجهز "+fs.map(f=>f.name).join("، ")+"... (ثانية والإرسال يفتح)";upd();
   const out=pends.slice();let failed=false;
   for(const f of fs){
+    let ok=false;
     try{
       if(f.type.startsWith("image/")){
         try{const u=URL.createObjectURL(f);const im=new Image();
           await new Promise((res,rej)=>{im.onload=res;im.onerror=rej;im.src=u;setTimeout(rej,8000)});
           const k=Math.min(1,1280/Math.max(im.width,im.height))||1;const c=document.createElement("canvas");c.width=Math.max(1,im.width*k);c.height=Math.max(1,im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);
-          out.push({mime:"image/jpeg",data:c.toDataURL("image/jpeg",.82).split(",")[1],name:f.name});continue
+          out.push({mime:"image/jpeg",data:c.toDataURL("image/jpeg",.82).split(",")[1],name:f.name});ok=true;continue
         }catch(ie){
           if(f.size>2900000){add("الصورة "+f.name+" كبيرة أوي ومش بتتقرا، الحد 3 ميجا. جرب تاخدها سكرينشوت وتبعتها.","b");failed=true;continue}
-          out.push({mime:f.type,data:b64(await f.arrayBuffer()),name:f.name});continue}
+          out.push({mime:f.type,data:b64(await f.arrayBuffer()),name:f.name});ok=true;continue}
       }
       if(f.size>2900000){add("الملف "+f.name+" كبير، الحد 3 ميجا.","b");failed=true;continue}
-      out.push({mime:f.type||"text/plain",data:b64(await f.arrayBuffer()),name:f.name})
-    }catch(e){add("مقدرتش أجهز الملف "+f.name+" — جرب تاني أو ملف مختلف.","b");failed=true}
+      out.push({mime:f.type||"text/plain",data:b64(await f.arrayBuffer()),name:f.name});ok=true
+    }catch(e){}
+    if(!ok&&!failed){add("مقدرتش أجهز الملف "+f.name+" — جرب تاني أو ملف مختلف.","b");failed=true}
   }
   uploading=false;setPend(out.slice(0,3));
   if(failed&&!out.length){chip.style.display="block";chip.textContent="⚠️ الملف ماتجهزش — الرسالة مش هتتبعت من غيره. اضغط هنا للإلغاء وجرب تاني."}
@@ -379,6 +381,7 @@ async function send(v,fl,voice){
         else{w.classList.remove("typing");j.reply=(ij.message||"معرفتش أعمل الصورة دلوقتي.")+" بس أقدر أوصفلك الصورة بالكلام، أو أكتبلك برومبت جاهز تستخدمه في أي برنامج رسم. تحب؟";w.textContent=j.reply}}catch(e){w.classList.remove("typing");j.reply="معرفتش أعمل الصورة دلوقتي. أقدر أوصفهالك بالكلام أو أكتبلك برومبت جاهز. تحب؟";w.textContent=j.reply}
     }else{
       w.textContent=j.reply;poemActions(w,j.reply);
+      if(j.pdf&&j.pdf.data){try{const pb=atob(j.pdf.data);const ba=new Uint8Array(pb.length);for(let i=0;i<pb.length;i++)ba[i]=pb.charCodeAt(i);const bl=new Blob([ba],{type:"application/pdf"});const a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download=j.pdf.name||"hanhub-document.pdf";a.className="pdfcard";a.textContent="📄 "+(j.pdf.name||"hanhub-document.pdf")+" — اضغط للتحميل";w.appendChild(document.createElement("br"));w.appendChild(a)}catch(pe){}}
       if(mode==="voice"&&!busy&&j.reply){const sp=await speak(w,j.reply);if(sp)bExtra=sp}}
     if(!busy){hist.push(Object.assign({role:"user",text:label,t:time},uExtra),Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));hist=hist.slice(-40);if(cur().title==="محادثة جديدة"){cur().title=(label||"").replace(/^[🎤📎]\s*/u,"");cur().title=cp(cur().title,32)||"محادثة"}saveChats();renderList()}
   }catch(err){w.classList.remove("typing");w.textContent="السيرفر أتأخر في الرد، جرب تاني كمان شوية 🙏"}
@@ -729,7 +732,7 @@ ob.after(op)})();
 // UX fix pack: sticky primary actions, collapsible tools grid, chat-intent tool openers
 (function(){
 const st=document.createElement("style");
-st.textContent=".htoolpanel{max-height:62vh!important;overflow-y:auto!important;overscroll-behavior:contain!important}"
+st.textContent=".htoolpanel{max-height:62vh!important;overflow-y:auto!important;overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch!important}.acc{flex:none!important;max-height:72vh;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior:contain}#cl{flex:1 1 auto!important;min-height:70px}.dp{overscroll-behavior:contain}.pdfcard{display:inline-block;margin-top:8px;padding:10px 14px;border-radius:12px;background:#1d2b36;color:#e8dfc8 !important;text-decoration:none;border:1px solid #c9a227;font-weight:700}"
 +".htoolgo{display:block!important;width:100%!important;box-sizing:border-box!important;padding:13px!important;font-size:15.5px!important;font-weight:bold!important;background:#f2d77c!important;color:#141414!important;border:none!important;border-radius:12px!important;margin-top:10px!important;position:sticky!important;bottom:0!important;box-shadow:0 -4px 12px rgba(0,0,0,.45)!important;z-index:5!important}";
 document.head.appendChild(st);
 const GO=/اعمل الكولاج|اعمل الفيديو|افحص الفورم|تأكيد وتعبئة/;
