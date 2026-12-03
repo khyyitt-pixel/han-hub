@@ -328,13 +328,21 @@ async function idbPut(k,b){const d=await idb;if(!d)return;return new Promise(r=>
 async function idbGet(k){const d=await idb;if(!d)return null;return new Promise(r=>{const x=d.transaction("m").objectStore("m").get(k);x.onsuccess=()=>r(x.result||null);x.onerror=()=>r(null)})}
 const b64blob=(b,m)=>new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:m});
 function freeAudioUrls(){try{(window.__aurls||[]).forEach(u=>{try{URL.revokeObjectURL(u)}catch(e){}});window.__aurls=[];document.querySelectorAll("audio").forEach(a=>{try{a.pause();a.removeAttribute("src");a.load()}catch(e){}})}catch(e){}}
+window.__aq=window.__aq||[];window.__aqBusy=false;window.__aqCur=null;
+function aqPlay(a,pl){try{document.querySelectorAll("audio").forEach(x=>{if(x!==a)x.pause()})}catch(e){}
+  if(a.paused){if(pl)pl.textContent="❚❚";const p=a.play();if(p&&p.catch)p.catch(()=>{if(pl)pl.textContent="▶"});}else{a.pause();if(pl)pl.textContent="▶"}}
+window.__aqAdd=function(src,onend){window.__aq.push({src:src,onend:onend});aqRun()};
+function aqRun(){if(window.__aqBusy)return;const it=window.__aq.shift();if(!it){window.__aqBusy=false;window.__aqCur=null;return}
+  window.__aqBusy=true;const a=new Audio(it.src);window.__aqCur=a;let done=false;
+  const fin=()=>{if(done)return;done=true;window.__aqBusy=false;window.__aqCur=null;try{it.onend&&it.onend()}catch(e){};aqRun()};
+  a.onended=fin;a.onerror=fin;const p=a.play();if(p&&p.catch)p.catch(fin)}
 function addVoice(c,src,peaks,dur,time,tr0){try{if(String(src).indexOf("blob:")===0){window.__aurls=window.__aurls||[];window.__aurls.push(src)}}catch(e){}const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
   const bars=peaks.map(p=>'<i style="height:'+Math.max(12,Math.round(p*100))+'%"></i>').join("");
   m.innerHTML='<div class="vc"><button type="button" class="pl">▶</button><div class="wf">'+bars+'</div></div><div class="vb"><span class="vt">'+fmt(dur)+'</span>'+meta(c,time||hm(new Date()),c==="u")+'</div>';
   const a=new Audio(src),pl=m.querySelector(".pl"),vt=m.querySelector(".vt"),bs=[...m.querySelectorAll(".wf i")];
   const paint=()=>{const f=a.duration?a.currentTime/a.duration:0;bs.forEach((b,i)=>b.classList.toggle("on",i/bs.length<f));vt.textContent=fmt(a.playing||a.currentTime?a.currentTime:dur)};
   a.ontimeupdate=paint;a.onended=()=>{pl.textContent="▶";a.currentTime=0;bs.forEach(b=>b.classList.remove("on"));vt.textContent=fmt(dur)};
-  pl.onclick=()=>{if(a.paused){document.querySelectorAll("audio").forEach(x=>x.pause());a.play();pl.textContent="❚❚"}else{a.pause();pl.textContent="▶"}};
+  pl.onclick=()=>{if(a.paused){aqPlay(a,pl)}else{a.pause();pl.textContent="▶"}};
   m.querySelector(".wf").onclick=e=>{const rc=e.currentTarget.getBoundingClientRect();if(a.duration){a.currentTime=a.duration*((e.clientX-rc.left)/rc.width);paint()}};
   if(tr0){const g=document.createElement("a");g.textContent="عرض النص";g.style.cssText="font-size:11px;color:var(--gold);cursor:pointer;text-decoration:underline;margin-inline-end:8px";const d=document.createElement("div");d.className="tx";d.style.cssText="display:none;margin-top:6px;font-size:14px";d.textContent=tr0;g.onclick=()=>{const s=d.style.display==="none";d.style.display=s?"block":"none";g.textContent=s?"إخفاء النص":"عرض النص"};m.querySelector(".vb").prepend(g);m.appendChild(d)}
 r.appendChild(m);log.appendChild(r);scroll();return m}
@@ -548,11 +556,13 @@ function addAnim(c,frames,cap,time){
   };
   return r}
 async function speak(w,text){
+  if(!w||w.dataset.spoken==="1")return null;w.dataset.spoken="1";
   w.textContent="🎙️ بسجل رد صوتي...";w.classList.add("typing");
   try{let tj=null;for(let attempt=0;attempt<2;attempt++){const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text,voice:vsel})});tj=await tr.json();if(tj&&tj.audio)break;await new Promise(r=>setTimeout(r,700))}
     if(tj&&tj.audio){const x=await wavPeaksFromB64(tj.audio);const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));const row=w.closest(".row");const bl=new Blob([bytes],{type:"audio/wav"});const aid="a"+Date.now()+"b";await idbPut(aid,bl);addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);row.remove();return {type:"voice",aid:aid,dur:x.dur,peaks:x.peaks}}
     else{w.classList.remove("typing");w.textContent=text}}catch(e){w.classList.remove("typing");w.textContent=text}return null}
 async function send(v,fl,voice){
+  if(window.__sending){return}window.__sending=true;
   const c0=curId;const C0=()=>chats.find(c=>c.id===c0)||cur();
   const time=hm(new Date());let uExtra={},bExtra={};
   if(voice){addVoice("u",voice.src,voice.peaks,voice.dur,time);try{const ub=await (await fetch(voice.src)).blob();const ua="a"+Date.now()+"u";await idbPut(ua,ub);uExtra={type:"voice",aid:ua,dur:voice.dur,peaks:voice.peaks}}catch(e){}}
@@ -597,7 +607,7 @@ async function send(v,fl,voice){
         clearTimeout(to);if(fj&&(fj.reply||fj.image_prompt||fj.anim_prompt)&&!(fj.reply||"").startsWith("السيرفر مشغول"))j=fj;else if(at===3&&fj&&fj.reply)j=fj}
       else{clearTimeout(to);const jj=await r.json();if(r.ok&&jj&&(jj.reply||jj.image_prompt||jj.anim_prompt)&&!(jj.reply||"").startsWith("السيرفر مشغول")){j=jj}else if(at===3&&jj&&jj.reply){j=jj}}}catch(e){}
       if(!j&&at<3){w.textContent="لحظة، بحاول تاني...";await new Promise(z=>setTimeout(z,1500+at*1500))}}
-    if(!j){w.classList.remove("typing");w.textContent="📶 الاتصال اتقطع أو السيرفر مش رادي — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في اتصال، مش هتضيع 🙏";scroll();return}w.classList.remove("typing");if(!j.reply&&!j.image_prompt&&!j.anim_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
+    window.__sending=false;if(!j){w.classList.remove("typing");w.textContent="📶 الاتصال اتقطع أو السيرفر مش رادي — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في اتصال، مش هتضيع 🙏";scroll();return}w.classList.remove("typing");if(!j.reply&&!j.image_prompt&&!j.anim_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
     await new Promise(z=>setTimeout(z,500+Math.random()*800));
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
@@ -622,7 +632,8 @@ async function send(v,fl,voice){
     {const tc=C0();const ui=tc.msgs.findIndex(x=>x.pk===pk);if(ui>=0){delete tc.msgs[ui].pend;delete tc.msgs[ui].pk;delete tc.msgs[ui].tries}
      if(!busy)tc.msgs.push(Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));
      tc.msgs=tc.msgs.slice(-40);tc.ts=Date.now();if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
-  }catch(err){w.classList.remove("typing");w.textContent="📶 الاتصال اتقطع — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في نت 🙏"}
+  }catch(err){window.__sending=false;w.classList.remove("typing");w.textContent="📶 الاتصال اتقطع — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في نت 🙏"}
+  window.__sending=false;
   scroll()}
 stat();
 const dr=document.getElementById("dr"),cl=document.getElementById("cl");
