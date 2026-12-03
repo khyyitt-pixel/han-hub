@@ -2145,8 +2145,10 @@ def _conn_state_user(state, provider):
         pass
     return rows[0]["user_id"]
 
-def _conn_upsert(user_id, provider, email, secret, scopes):
+def _conn_upsert(user_id, provider, email, secret, scopes, key_hash=""):
     enc = vault_enc(secret) if secret else None
+    if key_hash:
+        scopes = "k=" + key_hash + "|" + (scopes or "")
     row = {"user_id": user_id, "provider": provider, "email": email, "scopes": scopes, "status": "active"}
     if enc:
         row["enc_secret"] = enc
@@ -2185,8 +2187,15 @@ def connect_cb_google(code: str = "", state: str = "", error: str = ""):
         if not email:
             prof = http_json("https://www.googleapis.com/oauth2/v2/userinfo", {"Authorization": "Bearer " + tok["access_token"]})
             email = prof.get("email", "")
-        _conn_upsert(user_id, "google", email, tok.get("refresh_token") or tok.get("access_token"), GMAIL_SCOPES)
-        return RedirectResponse("/?connected=google&mail=" + urllib.parse.quote(email))
+        gkey = secrets.token_urlsafe(24)
+        _conn_upsert(user_id, "google", email, tok.get("refresh_token") or tok.get("access_token"), GMAIL_SCOPES, key_hash=_key_hash(gkey))
+        gid = ""
+        try:
+            rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&provider=eq.google&email=eq." + urllib.parse.quote(email) + "&select=id&limit=1") or []
+            gid = rows[0]["id"] if rows else ""
+        except Exception:
+            pass
+        return RedirectResponse("/?connected=google&mail=" + urllib.parse.quote(email) + "&aid=" + urllib.parse.quote(gid) + "#mk=" + gkey)
     except Exception as e:
         detail = str(e)
         try:
@@ -2246,14 +2255,44 @@ def connect_imap(b: dict = Body(...)):
     enc = vault_enc(pw)
     if not enc:
         return JSONResponse({"ok": False, "error": "vault_not_configured"}, status_code=500)
-    _conn_upsert(user_id, "imap", email, pw, "imap:" + host + ":" + str(port))
-    return {"ok": True, "email": email}
+    key = secrets.token_urlsafe(24)
+    _conn_upsert(user_id, "imap", email, pw, "imap:" + host + ":" + str(port), key_hash=_key_hash(key))
+    acc_id = ""
+    try:
+        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&provider=eq.imap&email=eq." + urllib.parse.quote(email) + "&select=id&limit=1") or []
+        acc_id = rows[0]["id"] if rows else ""
+    except Exception:
+        pass
+    return {"ok": True, "email": email, "account_id": acc_id, "mail_key": key}
 
 CONNECT_LAST_ERR = {"where": "", "msg": ""}
 
 def _conn_err(where, e):
     CONNECT_LAST_ERR["where"] = where
     CONNECT_LAST_ERR["msg"] = str(e)[:300]
+
+def _key_hash(k):
+    return hashlib.sha256((k or "").encode("utf-8")).hexdigest()
+
+def _acct_for_key(account_id, key):
+    """Server-side binding: an account row is only reachable with the key issued at connect time."""
+    account_id, key = (account_id or "").strip(), (key or "").strip()
+    if not (account_id and key):
+        return None
+    try:
+        rows = sb_req("GET", "conn_accounts?id=eq." + urllib.parse.quote(account_id) + "&select=id,provider,email,enc_secret,scopes,status&limit=1") or []
+    except Exception as e:
+        LASTERR.append("acct_key: " + str(e)[:120])
+        return None
+    if not rows:
+        return None
+    sc = rows[0].get("scopes") or ""
+    if not sc.startswith("k="):
+        return None
+    stored = sc[2:].split("|", 1)[0]
+    if not secrets.compare_digest(stored, _key_hash(key)):
+        return None
+    return rows[0]
 
 def _visit_count():
     try:
@@ -2280,21 +2319,28 @@ def visit(b: dict = Body(...)):
 def stats():
     return {"visitors": _visit_count(), "tavily": bool(TAVILY_KEY)}
 
+@app.post("/connect/accounts")
+def connect_accounts(b: dict = Body(...)):
+    out = []
+    for it in (b.get("items") or [])[:20]:
+        if not isinstance(it, dict):
+            continue
+        acc = _acct_for_key(it.get("account_id"), it.get("mail_key"))
+        if acc:
+            out.append({"id": acc["id"], "provider": acc["provider"], "email": acc["email"], "status": acc.get("status")})
+    return {"accounts": out}
+
 @app.get("/connect/list")
 def connect_list(user_id: str = ""):
-    try:
-        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&select=id,provider,email,status,created_at&order=created_at.desc&limit=20") or []
-    except Exception as e:
-        LASTERR.append("conn_list: " + str(e)[:150])
-        rows = []
-    return {"accounts": rows, "last_error": CONNECT_LAST_ERR if CONNECT_LAST_ERR.get("msg") else None}
+    # retired: mailbox accounts are only reachable with the key issued at connect time
+    return JSONResponse({"error": "use_account_keys"}, status_code=410)
 
 @app.post("/connect/disconnect")
 def connect_disconnect(b: dict = Body(...)):
-    user_id, acc = (b.get("user_id") or "").strip(), (b.get("account_id") or "").strip()
-    if not (user_id and acc):
-        return JSONResponse({"ok": False}, status_code=400)
-    db_exec(lambda: sb_req("DELETE", "conn_accounts?id=eq." + acc + "&user_id=eq." + urllib.parse.quote(user_id)), "conn_del")
+    acc = _acct_for_key(b.get("account_id"), b.get("mail_key"))
+    if not acc:
+        return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    db_exec(lambda: sb_req("DELETE", "conn_accounts?id=eq." + urllib.parse.quote(acc["id"])), "conn_del")
     return {"ok": True}
 
 def _google_access(acc):
@@ -2461,29 +2507,26 @@ def mail_list(acc, q="", maxn=8):
     return out
 
 @app.get("/mail/messages")
-def mail_messages(user_id: str = "", q: str = "", max: int = 8, account_id: str = ""):
-    accs = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&status=eq.active&select=id,provider,email,enc_secret&limit=10") or []
-    if account_id:
-        accs = [a for a in accs if str(a.get("id")) == account_id]
-    res = []
-    for acc in accs[:3]:
-        try:
-            msgs = mail_list(acc, q, max)
-            res.append({"account": acc["email"], "provider": acc["provider"], "messages": msgs})
-        except Exception as e:
-            LASTERR.append("mail_list: " + str(e)[:200])
-            res.append({"account": acc["email"], "provider": acc["provider"], "messages": [], "error": "fetch_failed"})
-    return {"accounts": res}
+def mail_messages(account_id: str = "", mail_key: str = "", q: str = "", max: int = 8):
+    acc = _acct_for_key(account_id, mail_key)
+    if not acc:
+        return JSONResponse({"error": "not_authorized"}, status_code=403)
+    try:
+        msgs = mail_list(acc, q, max)
+        return {"accounts": [{"account": acc["email"], "provider": acc["provider"], "messages": msgs}]}
+    except Exception as e:
+        LASTERR.append("mail_list: " + str(e)[:200])
+        return {"accounts": [{"account": acc["email"], "provider": acc["provider"], "messages": [], "error": "fetch_failed", "detail": str(e)[:200]}]}
 
 @app.post("/mail/draft")
 def mail_draft(b: dict = Body(...)):
-    user_id = (b.get("user_id") or "").strip()
-    acc_id, to, subject, body = b.get("account_id") or "", (b.get("to") or "").strip(), (b.get("subject") or "").strip(), (b.get("body") or "").strip()
-    if not (user_id and acc_id and to and body):
+    acc_id, to, subject, body = b.get("account_id") or "", b.get("to") or "", b.get("subject") or "", b.get("body") or ""
+    to, subject, body = to.strip(), subject.strip(), body.strip()
+    if not (acc_id and to and body):
         return JSONResponse({"ok": False, "error": "missing_fields"}, status_code=400)
-    acc = sb_req("GET", "conn_accounts?id=eq." + acc_id + "&user_id=eq." + urllib.parse.quote(user_id) + "&select=id,provider,email&limit=1") or []
+    acc = _acct_for_key(acc_id, b.get("mail_key"))
     if not acc:
-        return JSONResponse({"ok": False, "error": "no_account"}, status_code=404)
+        return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
     token = secrets.token_urlsafe(16)
     exp = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
     db_exec(lambda: sb_req("POST", "conn_approvals", {"token": token, "user_id": user_id, "account_id": acc_id, "action": "send", "payload": {"to": to, "subject": subject, "body": body}, "expires_at": exp}), "conn_appr")
@@ -2501,10 +2544,9 @@ def mail_send(b: dict = Body(...)):
             return JSONResponse({"ok": False, "error": "expired"}, status_code=403)
     except Exception:
         pass
-    acc = sb_req("GET", "conn_accounts?id=eq." + ap["account_id"] + "&select=id,provider,email,enc_secret&limit=1") or []
+    acc = _acct_for_key(ap["account_id"], b.get("mail_key"))
     if not acc:
-        return JSONResponse({"ok": False, "error": "no_account"}, status_code=404)
-    acc = acc[0]
+        return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
     p = ap["payload"]
     raw = ("From: " + acc["email"] + "\r\nTo: " + p["to"] + "\r\nSubject: " + (p.get("subject") or "") + "\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + p["body"]).encode()
     try:
