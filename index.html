@@ -667,6 +667,45 @@ const nb8=[...document.querySelectorAll("button")].find(b=>b.textContent.include
 if(nb8&&nb8.nextSibling){nb8.nextSibling.after(fb)}else if(nb8){nb8.after(fb)}
 fb.after(fp)})();
 
+// OCR: read text from images, fully on-device (Tesseract.js, no upload)
+(function(){function oel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
+const BTN6="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+const INP6="display:block;width:100%;box-sizing:border-box;margin:4px 0 8px;padding:8px;border-radius:8px;border:1px solid #3a3322;background:#101018;color:#e8dfc8;font-size:13px";
+const ob=oel("button",BTN6,"📷 اقرا نص من صورة");
+const op=oel("div","display:none;background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");
+op.appendChild(oel("div","font-size:14px;margin-bottom:8px;color:#f2d77c","📷 OCR: اختار صورة (مستند، سكرينشوت، لافتة) وهستخرج الكتابة اللي فيها — عربي وانجليزي — على جهازك من غير ما تترفع"));
+const fin=oel("input",INP6);fin.type="file";fin.accept="image/*";op.appendChild(fin);
+const st6=oel("div","font-size:12px;color:#b09a55;margin-top:6px","");op.appendChild(st6);
+const prev=oel("img","display:none;max-width:100%;border-radius:10px;margin-top:8px");op.appendChild(prev);
+const out6=oel("textarea",INP6+"display:none;min-height:140px;direction:auto");out6.readOnly=true;op.appendChild(out6);
+const row=oel("div","margin-top:6px;display:none");op.appendChild(row);
+const cp=oel("button",BTN6,"📋 انسخ النص");cp.style.margin="0 0 0 6px";row.appendChild(cp);
+const toChat=oel("button",BTN6,"💬 اسأل عن النص في الشات");toChat.style.margin="0";row.appendChild(toChat);
+let tessP=null;
+function loadTess(){if(window.Tesseract)return Promise.resolve();
+ if(!tessP){tessP=new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)})}
+ return tessP}
+fin.onchange=async()=>{const f=fin.files&&fin.files[0];if(!f)return;
+ st6.textContent="بحمّل محرك القراءة...";out6.style.display="none";row.style.display="none";
+ prev.src=URL.createObjectURL(f);prev.style.display="block";
+ try{await loadTess()}catch(e){st6.textContent="مقدرتش أحمّل محرك القراءة — اتأكد من النت وجرب تاني.";return}
+ st6.textContent="بقرا النص... (أول مرة بتاخد شوية عشان ملفات اللغة)";
+ try{
+  const r=await Tesseract.recognize(f,"ara+eng",{logger:m=>{if(m.status==="recognizing text")st6.textContent="بقرا النص... "+Math.round((m.progress||0)*100)+"%"}});
+  const txt=(r&&r.data&&r.data.text||"").trim();
+  if(!txt){st6.textContent="ملقتش كتابة واضحة في الصورة دي — جرب صورة أوضح أو بجودة أعلى.";return}
+  out6.value=txt;out6.style.display="block";row.style.display="block";
+  st6.textContent="خلصت ✅ راجع النص تحت، تقدر تنسخه أو تسأل عنه في الشات.";
+ }catch(e){st6.textContent="حصل خطأ أثناء القراءة — جرب صورة تانية."}};
+cp.onclick=async()=>{try{await navigator.clipboard.writeText(out6.value);st6.textContent="اتنسخ ✅"}catch(e){out6.select();document.execCommand("copy");st6.textContent="اتنسخ ✅"}};
+toChat.onclick=()=>{const inp=[...document.querySelectorAll("textarea,input")].find(e=>(e.placeholder||"").includes("رسالة"));
+ if(inp){inp.value="ده نص استخرجته من صورة، اشوفه وساعدني فيه: \n"+out6.value.slice(0,3000);inp.dispatchEvent(new Event("input",{bubbles:true}));inp.focus();st6.textContent="النص اتحط في الشات — راجعه وابعته لما تحب."}};
+ob.onclick=()=>{op.style.display=op.style.display==="none"?"block":"none"};
+const nb9=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("املأ فورم"));
+if(nb9&&nb9.nextSibling){nb9.nextSibling.after(ob)}else if(nb9){nb9.after(ob)}
+ob.after(op)})();
+
+
 // description-to-video: frames + TTS voiceover assembled client-side (no music)
 (function(){function vel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
 const BTN5="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
