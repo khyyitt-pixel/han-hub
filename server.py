@@ -795,7 +795,7 @@ def provider_status():
             "known": sorted(PROVIDERS)}
 
 
-def call_model_stream(turns, voice=False, extra="", mem=""):
+def call_model_stream(turns, voice=False, extra="", mem="", att=None):
     primary = primary_provider()
     if primary.name != "gemini":
         try:
@@ -806,6 +806,8 @@ def call_model_stream(turns, voice=False, extra="", mem=""):
         except Exception as e:
             LASTERR.append("stream-primary " + primary.name + ": " + str(e)[:150])
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
+    if att:
+        contents[-1].parts.extend(att)
     sysi = SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra
     ntxt = turns[-1]["text"]
     need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price", ntxt))
@@ -844,8 +846,28 @@ def pool_call(turns, voice=False, extra="", mem="", atts=None):
             last = str(e)[:150]
     raise RuntimeError(last)
 
+def _atts_have_audio(atts):
+    """True when the attachments include a voice note, so the turn must go to a model that can hear."""
+    for p in (atts or []):
+        try:
+            idata = getattr(p, "inline_data", None)
+            mt = getattr(idata, "mime_type", "") if idata is not None else ""
+            if str(mt).lower().startswith("audio/"):
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def gen_reply(turns, atts, voice, extra, mem):
     """Primary provider answers when MODEL_PROVIDER names one; Gemini races the pool otherwise."""
+    # a voice note goes straight to Gemini: the pool models are text-only, and sending them audio
+    # is what made a clear voice message come back as "I did not understand".
+    if _atts_have_audio(atts):
+        try:
+            return call_model(turns, atts, voice, extra, mem)
+        except Exception as e:
+            LASTERR.append("audio-gemini: " + str(e)[:150])
     for prov in provider_chain():
         if prov.name == "gemini":
             break
