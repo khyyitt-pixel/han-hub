@@ -5,3 +5,4 @@ pydantic
 pywebpush
 tzdata
 cryptography
+pypdf
