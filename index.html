@@ -715,7 +715,7 @@ const GO=/اعمل الكولاج|اعمل الفيديو|افحص الفورم|
 function sweep(){
  document.querySelectorAll("button").forEach(b=>{
   if(GO.test(b.textContent||"")){b.classList.add("htoolgo");
-   let e=b.parentElement;while(e&&e!==document.body){const cs=e.style;if(cs&&cs.borderRadius&&cs.borderRadius.indexOf("14px")>-1&&cs.background&&cs.background.indexOf("#14141c")>-1){e.classList.add("htoolpanel");break}e=e.parentElement}}});
+   let e=b.parentElement;while(e&&e!==document.body){const cs=e.style;if(cs&&cs.borderRadius&&cs.borderRadius.indexOf("14px")>-1){e.classList.add("htoolpanel");break}e=e.parentElement}}});
 }
 new MutationObserver(sweep).observe(document.body,{childList:true,subtree:true});sweep();
 
