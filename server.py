@@ -1,5 +1,6 @@
 import os, time, base64, io, re, wave, json, csv, contextvars, urllib.request, urllib.parse, html as htmllib, secrets, hashlib, socket, array, sys
 from pathlib import Path
+from html.parser import HTMLParser
 from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, Request, Body
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, RedirectResponse
@@ -28,6 +29,7 @@ TAGS = (" لو المستخدم قالك معلومة عن نفسه تستاهل
         "الصور: لو طلب انشاء او رسم او تعديل او دمج صور (او تغيير خلفية)، رد بس بالشكل [[IMAGE: وصف تفصيلي بالانجليزي للصورة المطلوبة او للتعديل المطلوب على الصور المرفقة]] "
         "مهم: انت مبتقدرش تعمل صور بنفسك هنا، والنظام بيحاول يرسمها بعدك، فمتقولش انك رسمتها ولا هتديها، بس اكتب جملة قصيرة زي (ثواني بجهزها). "
         "ولو التعديل على الصورة اللي اتعملت قبل كده ضيف [[LAST]]. وممكن تكتب جملة قصيرة قبلها. "
+        "الحركة: لو طلب حركة او انيميشن او مشهد متحرك او فيديو قصير، رد بس بالشكل [[ANIM: وصف تفصيلي بالانجليزي لمشهد سينمائي واحد من غير اي كلام او لوجو جوه الصورة]] ومعاه جملة قصيرة زي (ثواني بجهز الحركة). خليك صادق: اللي بتعمله لقطات متولدة بتتحرك، مش فيديو بصوت ومونتاج، ومتقولش انك بتعمل صوت او موسيقى. "
         "التذكير: انت تقدر تعمل تذكيرات بتوصله إشعار في معادها. لو طلب تفكره بحاجة: لو قال بعد مدة (كمان ١٠ دقايق، بعد ساعة) اكتب في اخر ردك [[REMIND:عدد الدقايق بالارقام|نص التذكير]]. لو حدد معاد مرة واحدة (الساعة ٨ مساء، بكرة ٩ الصبح، يوم الاتنين ٨) احسب أقرب معاد مستقبلي بتوقيت القاهرة من الوقت الحالي المكتوب في التعليمات واكتب [[REMIND_AT:YYYY-MM-DD HH:MM|نص التذكير]] (صيغة ٢٤ ساعة). لو طلب تذكير متكرر (كل يوم ٩، كل جمعة ٨) اكتب [[REMIND_EVERY:daily HH:MM|النص]] او [[REMIND_EVERY:mon HH:MM|النص]] (أيام الأسبوع: mon tue wed thu fri sat sun). أي صياغة تانية لطلب تذكير أو مهمة مجدولة افهمها ونفذها بنفس الطريقة. اكدله المعاد بالظبط بالعربي (مثال: تمام، هفكرك يوم الاتنين ٨ مساء بـ... / هفكرك بيها كل يوم ٩ الصبح). ممنوع تماما تقول انك ماتقدرش تعمل تذكيرات. ")
 VOICE_NOTE = " الرد ده هيتقال بصوت عالي: خليه قصير (جملتين لتلاتة) بكلام منطوق طبيعي من غير رموز ولا ايموجي ولا قوايم. لو المستخدم طلب في الصوت تغيير طريقة الرد (رد بكتابة / رد بريكورد / بلاش ريكورد) ابدأ ردك فورا بالتاج المناسب [[MODE:text]] او [[MODE:voice]] وبعدها اكد بجملة قصيرة."
 
@@ -93,44 +95,9 @@ LASTERR = []
 
 TAVILY_KEY = os.environ.get("TAVILY_API_KEY", "")
 
-TV_UID = contextvars.ContextVar("tv_uid", default="")
-TV_DAILY_CAP = 30  # Tavily calls per browser per UTC day; over the cap the Bing fallback answers instead
-TV_DIAG = {"calls": 0, "nouid": 0, "nosb": 0, "capped": 0, "allowed": 0, "errors": 0, "last_error": ""}
-
-def _tavily_allowed():
-    """Count one Tavily call for this browser today. False = over the cap (or no id): caller falls back to Bing."""
-    TV_DIAG["calls"] += 1
-    uid = TV_UID.get()
-    if not uid:
-        TV_DIAG["nouid"] += 1
-        return False
-    if not SB_URL:
-        TV_DIAG["nosb"] += 1
-        return False
-    key = "tv:" + time.strftime("%Y%m%d", time.gmtime()) + ":" + uid
-    try:
-        rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote(key) + "&select=id,body&limit=1") or []
-        if rows:
-            n = int(str(rows[0].get("body") or "0") or "0")
-            if n >= TV_DAILY_CAP:
-                TV_DIAG["capped"] += 1
-                return False
-            sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(rows[0]["id"])), {"body": str(n + 1)})
-        else:
-            sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": key, "body": "1", "items": [], "status": None})
-        TV_DIAG["allowed"] += 1
-        return True
-    except Exception as e:
-        TV_DIAG["errors"] += 1
-        TV_DIAG["last_error"] = (type(e).__name__ + ": " + str(e))[:160]
-        LASTERR.append("tvcap: " + TV_DIAG["last_error"])
-        return False
-
 def tavily_search(q, k=6):
     """Real web search via Tavily (free tier). Returns [(title, url, snippet)]."""
     if not TAVILY_KEY:
-        return []
-    if not _tavily_allowed():
         return []
     try:
         req = urllib.request.Request("https://api.tavily.com/search",
@@ -666,7 +633,175 @@ MAX_BYTES = 3_000_000
 
 OR_MODELS = ["openrouter/free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"]
 
+# ---------------------------------------------------------------------------
+# model providers: one interface, swappable by MODEL_PROVIDER
+# ---------------------------------------------------------------------------
+# MODEL_PROVIDER picks the provider that answers chats. Unset means Gemini, which
+# is exactly what the app did before this layer existed. Any other value is used
+# only when its key is present; otherwise we quietly stay on Gemini so a stranger
+# never meets an error or a key screen. Gemini stays the fallback in every case.
+
+def _sys_prompt(voice=False, extra="", mem="", full=False):
+    return SYSTEM + STYLE + (TONE if full else "") + GROUND + mem + (TAGS if full else "") + (VOICE_NOTE if voice else "") + extra
+
+def _openai_messages(turns, sysi, atts=None):
+    msgs = [{"role": "system", "content": sysi}]
+    for t in turns:
+        msgs.append({"role": ("assistant" if t["role"] == "model" else "user"), "content": t["text"]})
+    imgs = []
+    for part in (atts or []):
+        try:
+            if part.inline_data and str(part.inline_data.mime_type).startswith("image/"):
+                imgs.append({"type": "image_url", "image_url": {"url": "data:" + part.inline_data.mime_type + ";base64," + base64.b64encode(part.inline_data.data).decode()}})
+        except Exception:
+            pass
+    if imgs:
+        msgs[-1]["content"] = [{"type": "text", "text": msgs[-1]["content"]}] + imgs
+    return msgs
+
+
+class Provider:
+    """One shape for every model backend. Add a provider by subclassing this."""
+    name = "base"
+    models = ()
+
+    def available(self):
+        return True
+
+    def complete(self, turns, atts=None, voice=False, extra="", mem=""):
+        raise NotImplementedError
+
+    def stream(self, turns, voice=False, extra="", mem=""):
+        yield self.complete(turns, None, voice, extra, mem)
+
+
+class GeminiProvider(Provider):
+    name = "gemini"
+    models = tuple(MODELS)
+
+    def complete(self, turns, atts=None, voice=False, extra="", mem=""):
+        return call_model(turns, atts, voice, extra, mem)
+
+    def stream(self, turns, voice=False, extra="", mem=""):
+        return call_model_stream(turns, voice, extra, mem)
+
+
+class OpenAICompatProvider(Provider):
+    """Any OpenAI-compatible /chat/completions endpoint: OpenRouter, Cerebras, Mistral, Cloudflare, self-hosted."""
+
+    def __init__(self, name, base_url, key_env, models, headers=None, base_env=None, account_env=None, image_models=None):
+        self.image_models = tuple(image_models or ())
+        self.name = name
+        self.base_url = base_url
+        self.key_env = key_env
+        self.models = tuple(models)
+        self.headers = headers or {}
+        self.base_env = base_env
+        self.account_env = account_env
+
+    def _key(self):
+        return os.environ.get(self.key_env, "")
+
+    def available(self):
+        if not self._key():
+            return False
+        if self.account_env and not os.environ.get(self.account_env, ""):
+            return False
+        return True
+
+    def _url(self):
+        base = ((os.environ.get(self.base_env, "") if self.base_env else "") or self.base_url)
+        if self.account_env:
+            base = base.replace("{account}", os.environ.get(self.account_env, ""))
+        return base.rstrip("/") + "/chat/completions"
+
+    def complete(self, turns, atts=None, voice=False, extra="", mem=""):
+        msgs = _openai_messages(turns, _sys_prompt(voice, extra, mem), atts)
+        last = "no " + self.name + " key"
+        models = self.image_models if (atts and self.image_models) else self.models
+        for mdl in models:
+            try:
+                hdrs = {"Authorization": "Bearer " + self._key(), "Content-Type": "application/json"}
+                hdrs.update(self.headers)
+                req = urllib.request.Request(self._url(),
+                    data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(), headers=hdrs)
+                d = json.loads(urllib.request.urlopen(req, timeout=40).read())
+                txt = d["choices"][0]["message"]["content"]
+                if txt and txt.strip():
+                    return txt
+            except Exception as e:
+                last = "%s:%s:%s" % (self.name, mdl, str(e)[:120])
+        raise RuntimeError(last)
+
+
+PROVIDERS = {
+    "gemini": GeminiProvider(),
+    "groq": OpenAICompatProvider("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY",
+                                 ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+                                 base_env="GROQ_BASE_URL"),
+    "openrouter": OpenAICompatProvider("openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY",
+                                       OR_MODELS, headers={"HTTP-Referer": "https://han-hub-omega.vercel.app", "X-Title": "HanHub"},
+                                       base_env="OPENROUTER_BASE_URL",
+                                       image_models=["google/gemini-2.0-flash-exp:free", "openrouter/free"] + OR_MODELS),
+    "cerebras": OpenAICompatProvider("cerebras", "https://api.cerebras.ai/v1", "CEREBRAS_API_KEY",
+                                     ["llama-3.3-70b", "llama3.1-8b"], base_env="CEREBRAS_BASE_URL"),
+    "mistral": OpenAICompatProvider("mistral", "https://api.mistral.ai/v1", "MISTRAL_API_KEY",
+                                    ["mistral-small-latest", "mistral-large-latest"], base_env="MISTRAL_BASE_URL"),
+    "cloudflare": OpenAICompatProvider("cloudflare", "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1",
+                                       "CF_API_TOKEN", ["@cf/meta/llama-3.3-70b-instruct-fp8-fast"],
+                                       account_env="CF_ACCOUNT_ID", base_env="CF_BASE_URL"),
+}
+# Order asked for: Groq first, Gemini as the fallback, OpenRouter free last.
+CHAIN_ORDER = {
+    "gemini": ["gemini"],
+    "groq": ["groq", "gemini", "openrouter"],
+    "openrouter": ["openrouter", "gemini"],
+}
+FALLBACK_CHAIN = ["groq", "openrouter", "cerebras", "mistral", "cloudflare"]
+
+
+def requested_provider():
+    return (os.environ.get("MODEL_PROVIDER") or "gemini").strip().lower()
+
+
+def primary_provider():
+    """The provider that answers chats. Falls back to Gemini, never raises."""
+    want = requested_provider()
+    p = PROVIDERS.get(want)
+    if not p or not p.available():
+        return PROVIDERS["gemini"]
+    return p
+
+
+def provider_chain():
+    """Providers to try, in order, for the requested MODEL_PROVIDER."""
+    want = requested_provider()
+    names = CHAIN_ORDER.get(want) or [want, "gemini"]
+    chain = [PROVIDERS[n] for n in names if n in PROVIDERS]
+    usable = [p for p in chain if p.available()]
+    if not any(p.name == "gemini" for p in usable):
+        usable.append(PROVIDERS["gemini"])
+    return usable
+
+
+def provider_status():
+    want = requested_provider()
+    p = primary_provider()
+    return {"requested": want, "active": p.name, "fell_back": p.name != want,
+            "models": list(p.models), "chain": [x.name for x in provider_chain()],
+            "known": sorted(PROVIDERS)}
+
+
 def call_model_stream(turns, voice=False, extra="", mem=""):
+    primary = primary_provider()
+    if primary.name != "gemini":
+        try:
+            txt = primary.complete(turns, None, voice, extra, mem)
+            if txt:
+                yield txt
+                return
+        except Exception as e:
+            LASTERR.append("stream-primary " + primary.name + ": " + str(e)[:150])
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     sysi = SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra
     ntxt = turns[-1]["text"]
@@ -694,73 +829,27 @@ def call_model_stream(turns, voice=False, extra="", mem=""):
     raise last if last else Exception("no model")
 
 def pool_call(turns, voice=False, extra="", mem="", atts=None):
-    sysi = SYSTEM + STYLE + GROUND + mem + (VOICE_NOTE if voice else "") + extra
-    msgs = [{"role": "system", "content": sysi}] + [{"role": ("assistant" if t["role"] == "model" else "user"), "content": t["text"]} for t in turns]
-    imgs = []
-    for p in (atts or []):
-        try:
-            if p.inline_data and str(p.inline_data.mime_type).startswith("image/"):
-                imgs.append({"type": "image_url", "image_url": {"url": "data:" + p.inline_data.mime_type + ";base64," + base64.b64encode(p.inline_data.data).decode()}})
-        except Exception:
-            pass
-    if imgs:
-        msgs[-1]["content"] = [{"type": "text", "text": msgs[-1]["content"]}] + imgs
+    """Walk the open-model providers in order; first one that answers wins."""
     last = "no provider"
-    k = os.environ.get("OPENROUTER_API_KEY", "")
-    if k:
-        for mdl in (["google/gemini-2.0-flash-exp:free", "openrouter/free"] + OR_MODELS if imgs else OR_MODELS):
-            try:
-                req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
-                    data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(),
-                    headers={"Authorization": "Bearer " + k, "Content-Type": "application/json", "HTTP-Referer": "https://han-hub-omega.vercel.app", "X-Title": "HanHub"})
-                d = json.loads(urllib.request.urlopen(req, timeout=40).read())
-                t = d["choices"][0]["message"]["content"]
-                if t and t.strip():
-                    return t
-            except Exception as e:
-                last = "or:%s:%s" % (mdl, str(e)[:120])
-    cb_k = os.environ.get("CEREBRAS_API_KEY", "")
-    if cb_k:
-        for mdl in ["llama-3.3-70b", "llama3.1-8b"]:
-            try:
-                req = urllib.request.Request("https://api.cerebras.ai/v1/chat/completions",
-                    data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(),
-                    headers={"Authorization": "Bearer " + cb_k, "Content-Type": "application/json"})
-                d = json.loads(urllib.request.urlopen(req, timeout=40).read())
-                t = d["choices"][0]["message"]["content"]
-                if t and t.strip():
-                    return t
-            except Exception as e:
-                last = "cb:%s:%s" % (mdl, str(e)[:120])
-    mi_k = os.environ.get("MISTRAL_API_KEY", "")
-    if mi_k:
-        for mdl in ["mistral-small-latest", "mistral-large-latest"]:
-            try:
-                req = urllib.request.Request("https://api.mistral.ai/v1/chat/completions",
-                    data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(),
-                    headers={"Authorization": "Bearer " + mi_k, "Content-Type": "application/json"})
-                d = json.loads(urllib.request.urlopen(req, timeout=40).read())
-                t = d["choices"][0]["message"]["content"]
-                if t and t.strip():
-                    return t
-            except Exception as e:
-                last = "mi:%s:%s" % (mdl, str(e)[:120])
-    cf_t, cf_a = os.environ.get("CF_API_TOKEN", ""), os.environ.get("CF_ACCOUNT_ID", "")
-    if cf_t and cf_a:
+    for name in FALLBACK_CHAIN:
+        prov = PROVIDERS[name]
+        if not prov.available():
+            continue
         try:
-            req = urllib.request.Request("https://api.cloudflare.com/client/v4/accounts/%s/ai/v1/chat/completions" % cf_a,
-                data=json.dumps({"model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "messages": msgs, "max_tokens": 1500}).encode(),
-                headers={"Authorization": "Bearer " + cf_t, "Content-Type": "application/json"})
-            d = json.loads(urllib.request.urlopen(req, timeout=40).read())
-            t = d["choices"][0]["message"]["content"]
-            if t and t.strip():
-                return t
+            return prov.complete(turns, atts, voice, extra, mem)
         except Exception as e:
-            last = "cf:" + str(e)[:120]
+            last = str(e)[:150]
     raise RuntimeError(last)
 
 def gen_reply(turns, atts, voice, extra, mem):
-    """Race: Gemini starts immediately; OpenRouter pool hedges after 12s or on Gemini error. First success wins."""
+    """Primary provider answers when MODEL_PROVIDER names one; Gemini races the pool otherwise."""
+    for prov in provider_chain():
+        if prov.name == "gemini":
+            break
+        try:
+            return prov.complete(turns, atts, voice, extra, mem)
+        except Exception as e:
+            LASTERR.append("chain " + prov.name + ": " + str(e)[:150])
     import threading
     res = {}
     def run_gem():
@@ -1263,6 +1352,7 @@ def post_process(reply, settings, m):
     for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
         settings["voice" if k == "SET" else "mode"] = v
     img = re.search(r"\[\[IMAGE:(.*?)\]\]", reply, re.S)
+    anim = re.search(r"\[\[ANIM:(.*?)\]\]", reply, re.S)
     use_last = "[[LAST]]" in reply
     rem = [x.strip() for x in re.findall(r"\[\[REMEMBER:(.*?)\]\]", reply, re.S)][:3]
     clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
@@ -1331,6 +1421,8 @@ def post_process(reply, settings, m):
     if img:
         out["image_prompt"] = img.group(1).strip()
         out["use_last"] = use_last
+    if anim:
+        out["anim_prompt"] = anim.group(1).strip()[:900]
     return out
 
 STOPQ = ("ايه","هي","هو","قولي","قول","عايز","عاوز","ممكن","بتاع","ازاي","يعني","في","من","عن","علي","الي","ما","كم","كام","فين","امتي","مين","لو","سمحت","يا","ده","دي","اللي","حاجه","بقولك")
@@ -1813,7 +1905,6 @@ def chat(m: Msg, request: Request):
     uk = request.headers.get("x-gemini-key", "").strip()
     if 20 < len(uk) < 120 and re.fullmatch(r"[\w-]+", uk):
         USER_KEY.set(uk)
-    TV_UID.set((m.user_id or "").strip()[:64])
     text = m.text.strip()[:4000]
     atts = []
     csv_parts = []
@@ -2058,6 +2149,10 @@ def _pcm_to_wav(pcm, rate=24000, target=0.84, fade_ms=8):
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(out.tobytes())
     return buf.getvalue()
 
+@app.get("/provider")
+def provider_info():
+    return provider_status()
+
 @app.post("/tts")
 def tts(r: TTSReq):
     VOICE = VOICES.get(r.voice, VOICES["f"])
@@ -2090,6 +2185,24 @@ class ImgReq(BaseModel):
     prompt: str
     images: list[Att] = []
 
+def gemini_image(prompt, parts=None):
+    """Text (and optional reference images) to one still. Returns (img_dict, err)."""
+    ps = list(parts or [])
+    ps.append(types.Part(text=prompt[:1500]))
+    cfg = types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"])
+    last = ""
+    for model in IMG_MODELS:
+        try:
+            resp = tts_client().models.generate_content(model=model, contents=[types.Content(role="user", parts=ps)], config=cfg)
+            for p in resp.candidates[0].content.parts:
+                if p.inline_data and p.inline_data.data and p.inline_data.mime_type.startswith("image/"):
+                    return {"image": base64.b64encode(p.inline_data.data).decode(), "mime": p.inline_data.mime_type, "source": model}, ""
+            last = model + ": no image returned"
+        except Exception as e:
+            last = model + ": " + str(e)[:200]
+    return None, last
+
+
 @app.post("/image")
 def image(r: ImgReq):
     parts = []
@@ -2098,20 +2211,16 @@ def image(r: ImgReq):
             parts.append(types.Part.from_bytes(data=base64.b64decode(f.data), mime_type=f.mime))
         except Exception:
             pass
-    parts.append(types.Part(text=r.prompt[:1500]))
-    cfg = types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"])
-    last = ""
-    for model in IMG_MODELS:
-        try:
-            resp = tts_client().models.generate_content(model=model, contents=[types.Content(role="user", parts=parts)], config=cfg)
-            for p in resp.candidates[0].content.parts:
-                if p.inline_data and p.inline_data.data and p.inline_data.mime_type.startswith("image/"):
-                    return {"image": base64.b64encode(p.inline_data.data).decode(), "mime": p.inline_data.mime_type, "model": model}
-            last = "no image returned"
-        except Exception as e:
-            last = model + ": " + str(e)[:260] + " || " + last
-            continue
+    got, last = gemini_image(r.prompt, parts)
+    if got:
+        got["model"] = got["source"]
+        return got
     if not r.images:
+        got2, cerr = cf_image(r.prompt, 1234)
+        if got2:
+            got2["model"] = "cloudflare-flux"
+            return got2
+        last = cerr + " || " + last
         try:
             import urllib.request, urllib.parse
             u = "https://image.pollinations.ai/prompt/" + urllib.parse.quote(r.prompt[:600]) + "?width=1024&height=1024&nologo=true&model=flux"
@@ -2130,6 +2239,115 @@ def image(r: ImgReq):
     elif "NOT_FOUND" in last or "404" in last or "not supported" in last.lower():
         msg = "موديل الصور مش متاح على المفتاح المجاني ده."
     return JSONResponse({"message": msg, "error": last[:1200]}, status_code=502)
+
+# ================= short animation: stills generated here, played client-side =================
+# No video encoding on the server, no GPU: we only produce a few stills, the browser animates them.
+CF_IMAGE_MODEL = os.environ.get("CF_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
+CF_ACCOUNT_ID = os.environ.get("CF_ACCOUNT_ID", "")
+CF_API_TOKEN = os.environ.get("CF_API_TOKEN", "")
+CF_AI_BASE = os.environ.get("CF_AI_BASE", "https://api.cloudflare.com/client/v4").rstrip("/")
+POLL_IMG_BASE = os.environ.get("POLL_IMG_BASE", "https://image.pollinations.ai").rstrip("/")
+ANIM_SHOTS = ["wide establishing shot, the whole scene visible",
+              "medium shot, camera has moved closer, exactly the same scene and the same light",
+              "close-up detail of the same scene, same colours and same light"]
+ANIM_TAIL = ", cinematic still, consistent lighting and colour palette, no text, no letters, no logo, no watermark"
+
+
+def cf_image(prompt, seed):
+    """Cloudflare Workers AI text-to-image. Free daily neuron allowance, no card."""
+    if not (CF_ACCOUNT_ID and CF_API_TOKEN):
+        return None, "cloudflare: not configured"
+    try:
+        import urllib.request
+        url = CF_AI_BASE + "/accounts/" + CF_ACCOUNT_ID + "/ai/run/" + CF_IMAGE_MODEL
+        body = json.dumps({"prompt": prompt[:1800], "steps": 4, "seed": int(seed)}).encode()
+        req = urllib.request.Request(url, data=body, headers={
+            "Authorization": "Bearer " + CF_API_TOKEN,
+            "Content-Type": "application/json",
+            "User-Agent": "HanHub/1.0"})
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            ctype = (resp.headers.get("content-type") or "").lower()
+            raw = resp.read()
+        if ctype.startswith("image/"):
+            return {"image": base64.b64encode(raw).decode(), "mime": ctype.split(";")[0], "source": "cloudflare"}, ""
+        j = json.loads(raw.decode("utf-8", "replace"))
+        b64 = ((j.get("result") or {}).get("image")) if isinstance(j, dict) else None
+        if b64:
+            return {"image": b64, "mime": "image/jpeg", "source": "cloudflare"}, ""
+        return None, "cloudflare: " + json.dumps(j)[:200]
+    except Exception as e:
+        return None, "cloudflare: " + str(e)[:200]
+
+
+def poll_image(prompt, seed):
+    """Pollinations, keyless. Free tier is one image per 45s per IP, so last resort."""
+    try:
+        import urllib.request, urllib.parse
+        u = (POLL_IMG_BASE + "/prompt/" + urllib.parse.quote(prompt[:600])
+             + "?width=768&height=768&nologo=true&model=flux&seed=" + str(int(seed) % 100000))
+        req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 HanHub"})
+        data = urllib.request.urlopen(req, timeout=30).read()
+        if 2000 < len(data) < 3_200_000:
+            return {"image": base64.b64encode(data).decode(), "mime": "image/jpeg", "source": "pollinations"}, ""
+        return None, "pollinations: bad size " + str(len(data))
+    except Exception as e:
+        return None, "pollinations: " + str(e)[:160]
+
+
+def one_frame(prompt, seed):
+    errs = []
+    for fn in (cf_image, lambda pr, sd: gemini_image(pr), poll_image):
+        try:
+            got, err = fn(prompt, seed)
+        except Exception as e:
+            got, err = None, str(e)[:160]
+        if got:
+            return got, errs
+        if err:
+            errs.append(err)
+    return None, errs
+
+
+class AnimReq(BaseModel):
+    prompt: str
+    frames: int = 3
+
+
+@app.post("/animate")
+def animate(r: AnimReq):
+    t0 = time.time()
+    base = (r.prompt or "").strip()[:800]
+    if not base:
+        return JSONResponse({"message": "اكتبلي المشهد اللي عايزه الاول."}, status_code=400)
+    n = max(1, min(4, int(r.frames or 3)))
+    seed = 700000 + (abs(hash(base)) % 90000)
+    frames, used, errs = [], [], []
+    for i in range(n):
+        if time.time() - t0 > 40:
+            errs.append("stopped early: time budget")
+            break
+        p = base + ", " + ANIM_SHOTS[min(i, len(ANIM_SHOTS) - 1)] + ANIM_TAIL
+        got, e = one_frame(p, seed)
+        errs.extend(e)
+        if got:
+            frames.append({"image": got["image"], "mime": got.get("mime", "image/jpeg")})
+            used.append(got.get("source", ""))
+        elif not frames:
+            break
+    if not frames:
+        return JSONResponse({"message": "معرفتش اجهز الحركة دلوقتي، جرب تاني بعد شوية.",
+                             "error": " || ".join(errs)[:900]}, status_code=502)
+    return {"frames": frames, "sources": used, "n": len(frames),
+            "ms": int((time.time() - t0) * 1000), "errors": " || ".join(errs)[:600]}
+
+
+@app.get("/image-sources")
+def image_sources():
+    return {"order": ["cloudflare", "gemini", "pollinations"],
+            "cloudflare": {"model": CF_IMAGE_MODEL, "configured": bool(CF_ACCOUNT_ID and CF_API_TOKEN)},
+            "gemini": {"models": IMG_MODELS, "configured": bool(get_key())},
+            "pollinations": {"configured": True, "limit": "one image per 45s per IP"}}
+
 
 # ================= email connectors =================
 # self-service email connect: Google + Microsoft OAuth (no passwords), IMAP/app-password
@@ -2402,7 +2620,7 @@ def _acct_for_key(account_id, key):
 
 def _visit_count():
     try:
-        rows = sb_req("GET", "notes?title=like.visit:*&created_at=gte.2026-12-04T22:00:00Z&select=id&limit=1000") or []
+        rows = sb_req("GET", "notes?title=like.visit:*&select=id&limit=1000") or []
         return len(rows)
     except Exception:
         return None
@@ -2420,11 +2638,6 @@ def visit(b: dict = Body(...)):
     except Exception as e:
         LASTERR.append("visit: " + str(e)[:120])
     return {"ok": True, "count": _visit_count()}
-
-@app.get("/diag/tavily")
-def diag_tavily():
-    """Read-only: counts only, no secrets, no user data. Per server instance, resets on restart."""
-    return {"cap_per_browser_per_day": TV_DAILY_CAP, "key_set": bool(TAVILY_KEY), "db_set": bool(SB_URL), "diag": TV_DIAG}
 
 @app.get("/stats")
 def stats():
@@ -3027,6 +3240,500 @@ self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAl
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
 APP_VER = "2026-12-03-11:40"
+
+# ================= Moodle (university portal) connector =================
+# Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
+# Default off: with MOODLE_CONNECT_OPEN unset, every /moodle/* route refuses and nothing polls.
+MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")  # optional; the portal URL is an input now
+MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
+MOODLE_WS_ALLOW = (
+    "core_webservice_get_site_info",
+    "core_enrol_get_users_courses",
+    "core_course_get_contents",
+    "core_calendar_get_action_events_by_timesort",
+    "mod_assign_get_assignments",
+    "mod_assign_get_submission_status",
+    "gradereport_user_get_grade_items",
+)
+
+
+def _moodle_gate():
+    if not MOODLE_CONNECT_OPEN:
+        return JSONResponse({"ok": False, "error": "owner_only",
+                             "hint": "ربط بوابة الجامعة مقفول في النسخة العامة دلوقتي."}, status_code=403)
+    return None
+
+
+def _moodle_valid_base(raw):
+    """Validate a user-supplied portal URL. Returns (base, error_code).
+
+    This is the security boundary of the feature: the server fetches a URL the user
+    typed. http/https only, a public host only (no localhost, no private, loopback,
+    link-local, CGNAT or metadata addresses), no credentials in the URL, no query.
+    """
+    s = (raw or "").strip()
+    if not s:
+        return "", "missing_base"
+    if not re.match(r"^https?://", s, re.I):
+        s = "https://" + s
+    try:
+        u = urllib.parse.urlsplit(s)
+    except Exception:
+        return "", "bad_base"
+    if u.scheme not in ("http", "https"):
+        return "", "bad_base"
+    if u.username or u.password or u.query or u.fragment:
+        return "", "bad_base"
+    host = (u.hostname or "").strip().lower()
+    if not host or "." not in host or " " in host or host.endswith("."):
+        return "", "bad_base"
+    try:
+        import ipaddress
+        try:
+            ipaddress.ip_address(host)
+            return "", "private_host"
+        except ValueError:
+            pass
+        infos = socket.getaddrinfo(host, None)
+        addrs = sorted({i[4][0] for i in infos})
+        if not addrs:
+            return "", "unreachable"
+        for a in addrs:
+            ip = ipaddress.ip_address(a.split("%")[0])
+            if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                    or ip.is_multicast or ip.is_unspecified
+                    or ip in ipaddress.ip_network("100.64.0.0/10")):
+                return "", "private_host"
+    except socket.gaierror:
+        return "", "unreachable"
+    except Exception:
+        return "", "bad_base"
+    path = (u.path or "").rstrip("/")
+    if path.endswith("/login/index.php"):
+        path = path[: -len("/login/index.php")]
+    port = (":" + str(u.port)) if u.port else ""
+    return (u.scheme + "://" + host + port + path).rstrip("/"), ""
+
+
+def _moodle_probe(base):
+    """Look at a site's login page and say what it is. Never sends a credential."""
+    out = {"base": base, "moodle": False, "plain_login": False, "sso": False,
+           "token_service": False, "hint": ""}
+    try:
+        final, page = http_get(base + "/login/index.php", 200000, 8)
+    except Exception as e:
+        out["hint"] = "unreachable"
+        out["detail"] = str(e)[:60]
+        return out
+    low = (page or "").lower()
+    if "moodle" in low or "m.cfg" in low or "moodle_url" in low:
+        out["moodle"] = True
+    if 'name="logintoken"' in low or 'name="password"' in low or 'type="password"' in low:
+        out["plain_login"] = True
+    for mark in ("auth_saml2", "auth_oidc", "microsoftonline", "accounts.google.com",
+                 "openid-connect", "shibboleth", "auth_cas"):
+        if mark in low:
+            out["sso"] = True
+            break
+    try:
+        t, body = http_get(base + "/login/token.php?service=moodle_mobile_app", 4000, 8)
+        b = (body or "").strip()
+        if b.startswith("{") and ("error" in b or "token" in b):
+            out["token_service"] = True
+    except Exception:
+        pass
+    if not out["moodle"]:
+        out["hint"] = "not_moodle"
+    elif out["sso"] and not out["plain_login"] and not out["token_service"]:
+        out["hint"] = "sso_only"
+    elif not out["plain_login"] and not out["token_service"]:
+        out["hint"] = "no_login_form"
+    return out
+
+
+def _moodle_base(sc):
+    sc = sc or ""
+    if sc.startswith("k=") and "|" in sc:
+        sc = sc.split("|", 1)[1]
+    if sc.startswith("moodle:"):
+        b = sc.split(":", 1)[1].strip().rstrip("/")
+        if b.startswith("http"):
+            return b
+    return MOODLE_BASE_DEFAULT
+
+
+def _moodle_token(base, user, pw):
+    """Exchange a username/password for a web-service token. Returns (token, error)."""
+    try:
+        q = urllib.parse.urlencode({"username": user, "password": pw, "service": "moodle_mobile_app"})
+        j = http_json(base + "/login/token.php?" + q)
+    except Exception as e:
+        return "", "unreachable:" + str(e)[:80]
+    if isinstance(j, dict) and j.get("token"):
+        return j["token"], ""
+    return "", str((j or {}).get("errorcode") or "invalidlogin")
+
+
+def _moodle_ws(base, token, fn, params=None):
+    if fn not in MOODLE_WS_ALLOW:
+        raise RuntimeError("function not allowed")
+    q = {"wstoken": token, "wsfunction": fn, "moodlewsrestformat": "json"}
+    if params:
+        for k, v in params.items():
+            q[k] = v
+    return http_json(base + "/webservice/rest/server.php?" + urllib.parse.urlencode(q))
+
+
+class _MoodleSession:
+    """Session-cookie fallback: plain HTTP login, then read-only page GETs."""
+
+    def __init__(self, base, user, pw):
+        import http.cookiejar as _cj
+        self.base = base
+        self.jar = _cj.CookieJar()
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.op.addheaders = [("User-Agent", "HanHub/1.0 (+read-only)")]
+        html = self.get("/login/index.php")
+        m = re.search(r'name="logintoken"\s+value="([^"]+)"', html or "")
+        if not m:
+            raise RuntimeError("no logintoken")
+        data = urllib.parse.urlencode({"logintoken": m.group(1), "username": user, "password": pw}).encode()
+        try:
+            self.op.open(urllib.request.Request(base + "/login/index.php", data=data), timeout=25).read()
+        except Exception as e:
+            raise RuntimeError("login failed: " + str(e)[:80])
+        probe = self.get("/my/")
+        if "login/index.php" in probe[:4000] and "loginerrors" in probe:
+            raise RuntimeError("invalidlogin")
+        if 'id="page-my-index"' not in probe and "Log out" not in probe and "logout" not in probe:
+            raise RuntimeError("invalidlogin")
+
+    def get(self, path):
+        try:
+            r = self.op.open(self.base + path, timeout=25)
+            return r.read().decode("utf-8", "ignore")
+        except Exception:
+            return ""
+
+    def ajax(self, method, args):
+        m = re.search(r'"sesskey":"([^"]+)"', self.get("/my/") or "")
+        if not m:
+            raise RuntimeError("no sesskey")
+        body = json.dumps([{"index": 0, "methodname": method, "args": args}]).encode()
+        req = urllib.request.Request(self.base + "/lib/ajax/service.php?sesskey=" + urllib.parse.quote(m.group(1)),
+                                     data=body, headers={"Content-Type": "application/json"})
+        r = self.op.open(req, timeout=25).read().decode("utf-8", "ignore")
+        j = json.loads(r)
+        if isinstance(j, list) and j and j[0].get("error"):
+            raise RuntimeError("ajax error")
+        return (j[0].get("data") if isinstance(j, list) and j else {})
+
+
+class _TableRows(HTMLParser):
+    """Collect the text of every table row, cell by cell."""
+
+    def __init__(self):
+        HTMLParser.__init__(self)
+        self.rows, self._row, self._cell, self._in = [], None, "", False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self._row = []
+        elif tag in ("td", "th") and self._row is not None:
+            self._cell, self._in = "", True
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th") and self._row is not None:
+            self._row.append(re.sub(r"\s+", " ", self._cell).strip())
+            self._in = False
+        elif tag == "tr" and self._row is not None:
+            if any(x for x in self._row):
+                self.rows.append(self._row)
+            self._row = None
+
+    def handle_data(self, data):
+        if self._in:
+            self._cell += data
+
+
+def _moodle_events_cookie(sess):
+    """Upcoming deadlines through the site's own calendar AJAX (read-only)."""
+    from datetime import datetime, timezone
+    now = int(datetime.now(timezone.utc).timestamp())
+    data = sess.ajax("core_calendar_get_action_events_by_timesort",
+                     {"limitnum": 20, "timesortfrom": now - 7 * 86400})
+    out = []
+    for ev in (data.get("events") or []):
+        out.append({
+            "name": (ev.get("name") or "")[:120],
+            "course": ((ev.get("course") or {}).get("fullname") or "")[:80],
+            "due": ev.get("timesort") or ev.get("timestart"),
+            "url": (ev.get("url") or ""),
+            "type": (ev.get("modulename") or ev.get("eventtype") or ""),
+        })
+    return out
+
+
+def _moodle_events_ws(base, token, courses):
+    out = []
+    for c in courses:
+        try:
+            j = _moodle_ws(base, token, "mod_assign_get_assignments", {"courseids[0]": c["id"]})
+            for a in ((j or {}).get("courses") or []):
+                for asg in (a.get("assignments") or []):
+                    out.append({"name": (asg.get("name") or "")[:120],
+                                "course": (a.get("fullname") or "")[:80],
+                                "due": asg.get("duedate") or 0,
+                                "url": "",
+                                "type": "assign"})
+        except Exception:
+            continue
+    try:
+        j = _moodle_ws(base, token, "core_calendar_get_action_events_by_timesort", {"limitnum": 20})
+        for ev in ((j or {}).get("events") or []):
+            out.append({"name": (ev.get("name") or "")[:120],
+                        "course": ((ev.get("course") or {}).get("fullname") or "")[:80],
+                        "due": ev.get("timesort") or ev.get("timestart"),
+                        "url": (ev.get("url") or ""),
+                        "type": (ev.get("modulename") or "event")})
+    except Exception:
+        pass
+    seen, uniq = set(), []
+    for e in sorted(out, key=lambda x: x.get("due") or 0):
+        k = (e["name"], e.get("due"))
+        if k in seen:
+            continue
+        seen.add(k)
+        uniq.append(e)
+    return uniq
+
+
+def _moodle_grades_ws(base, token, courses):
+    out = []
+    for c in courses:
+        try:
+            j = _moodle_ws(base, token, "gradereport_user_get_grade_items", {"courseid": c["id"], "userid": 0})
+            tbl = ((j or {}).get("usergrades") or [{}])[0]
+            items = []
+            for it in (tbl.get("gradeitems") or []):
+                if it.get("itemtype") == "course":
+                    continue
+                items.append({"name": (it.get("itemname") or "")[:80],
+                              "grade": it.get("gradeformatted") or it.get("displayedgrade") or "",
+                              "pct": it.get("percentageformatted") or ""})
+            out.append({"course": (tbl.get("coursename") or c.get("fullname") or "")[:80], "items": items[:20]})
+        except Exception:
+            continue
+    return out
+
+
+def _moodle_grades_cookie(sess, courses):
+    out = []
+    for c in courses:
+        html = sess.get("/grade/report/user/index.php?id=" + str(c["id"]))
+        if not html:
+            continue
+        tp = _TableRows()
+        try:
+            tp.feed(html)
+        except Exception:
+            continue
+        items = []
+        for row in tp.rows:
+            if len(row) < 3 or not row[0]:
+                continue
+            if row[0].lower() in ("course total", "aggregation", "grade item", "item", "عنصر الدرجة"):
+                continue
+            if row[1].lower() in ("grade", "الدرجة"):
+                continue
+            items.append({"name": row[0][:80], "grade": row[1][:40], "pct": row[2][:40]})
+        if items:
+            out.append({"course": c.get("fullname", "")[:80], "items": items[:20]})
+    return out
+
+
+def _moodle_courses_cookie(sess):
+    html = sess.get("/my/courses.php")
+    ids, out = set(), []
+    for m in re.finditer(r'/course/view\.php\?id=(\d+)[^>]*>([^<]{2,80})<', html or ""):
+        cid, name = m.group(1), re.sub(r"\s+", " ", m.group(2)).strip()
+        if cid in ids:
+            continue
+        ids.add(cid)
+        out.append({"id": int(cid), "fullname": name})
+    return out
+
+
+def _moodle_courses(acc, base):
+    """Courses the account is enrolled in (token path, else the dashboard page)."""
+    token = vault_dec(acc.get("enc_secret")) if (acc.get("scopes") or "").endswith("|token") else ""
+    if token:
+        try:
+            j = _moodle_ws(base, token, "core_enrol_get_users_courses", {"userid": 0})
+            if isinstance(j, list):
+                return [{"id": c.get("id"), "fullname": c.get("fullname") or c.get("shortname") or ""} for c in j]
+        except Exception:
+            pass
+    return []
+
+
+@app.post("/moodle/probe")
+def moodle_probe(b: dict = Body(...)):
+    """Is this URL a Moodle portal, and how does it let people in? No credentials sent."""
+    gate = _moodle_gate()
+    if gate:
+        return gate
+    base, err = _moodle_valid_base(b.get("base") or "")
+    if err:
+        return JSONResponse({"ok": False, "error": err,
+                             "hint": "الرابط مش صح. حط رابط بوابة الجامعة زي https://elearning.uni.edu"}, status_code=400)
+    p = _moodle_probe(base)
+    return dict(ok=True, **p)
+
+
+@app.post("/moodle/connect")
+def moodle_connect(b: dict = Body(...)):
+    gate = _moodle_gate()
+    if gate:
+        return gate
+    base, berr = _moodle_valid_base(b.get("base") or MOODLE_BASE_DEFAULT)
+    if berr:
+        hints = {"missing_base": "اكتب رابط بوابة الجامعة الأول.",
+                 "private_host": "الرابط ده مش موقع عام.",
+                 "unreachable": "مش قادر أوصل للرابط ده.",
+                 "bad_base": "الرابط مش صح. حط رابط بوابة الجامعة زي https://elearning.uni.edu"}
+        return JSONResponse({"ok": False, "error": berr, "hint": hints.get(berr, "الرابط مش صح.")},
+                            status_code=400)
+    user = (b.get("username") or "").strip()
+    pw = b.get("password") or ""
+    if not (user and pw):
+        return JSONResponse({"ok": False, "error": "missing_fields"}, status_code=400)
+    probe = _moodle_probe(base)
+    if probe.get("hint") == "not_moodle":
+        return JSONResponse({"ok": False, "error": "not_moodle",
+                             "hint": "الرابط ده مش بوابة Moodle. اتأكد من رابط بوابة الجامعة."}, status_code=400)
+    if probe.get("hint") == "unreachable":
+        return JSONResponse({"ok": False, "error": "unreachable",
+                             "hint": "مش قادر أوصل للرابط ده دلوقتي."}, status_code=400)
+    if probe.get("hint") == "sso_only":
+        return JSONResponse({"ok": False, "error": "sso_only",
+                             "hint": "البوابة دي بتسجل دخول بحساب الجامعة (Microsoft/Google)، والربط ده مش بيشتغل معاها دلوقتي."},
+                            status_code=400)
+    token, err = _moodle_token(base, user, pw)
+    if token:
+        enc = vault_enc(token)
+        if not enc:
+            return JSONResponse({"ok": False, "error": "vault_not_configured"}, status_code=500)
+        key = secrets.token_urlsafe(24)
+        row = {"user_id": (b.get("user_id") or "").strip() or "anon", "provider": "moodle",
+               "email": user, "scopes": "k=" + _key_hash(key) + "|moodle:" + base + "|token",
+               "status": "active", "enc_secret": enc}
+        sb_req("POST", "conn_accounts", row)
+        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(row["user_id"]) +
+                      "&provider=eq.moodle&email=eq." + urllib.parse.quote(user) + "&select=id&limit=1") or []
+        return {"ok": True, "mode": "token", "account_id": (rows[0]["id"] if rows else ""), "moodle_key": key,
+                "hint": "اتربط بالتوكن بس — الباسورد ماتخزنش."}
+    # fallback: session cookies (needs the password stored, encrypted)
+    try:
+        sess = _MoodleSession(base, user, pw)
+        _ = sess.get("/my/")
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "login_failed", "detail": str(e)[:120],
+                             "hint": "البوابة رفضت الدخول. اتأكد من اليوزر والباسورد."}, status_code=400)
+    enc = vault_enc(pw)
+    if not enc:
+        return JSONResponse({"ok": False, "error": "vault_not_configured"}, status_code=500)
+    key = secrets.token_urlsafe(24)
+    row = {"user_id": (b.get("user_id") or "").strip() or "anon", "provider": "moodle",
+           "email": user, "scopes": "k=" + _key_hash(key) + "|moodle:" + base + "|cookie",
+           "status": "active", "enc_secret": enc}
+    sb_req("POST", "conn_accounts", row)
+    rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(row["user_id"]) +
+                  "&provider=eq.moodle&email=eq." + urllib.parse.quote(user) + "&select=id&limit=1") or []
+    return {"ok": True, "mode": "cookie", "account_id": (rows[0]["id"] if rows else ""), "moodle_key": key}
+
+
+def _moodle_account(account_id, key):
+    acc = _acct_for_key(account_id, key)
+    if not acc or acc.get("provider") != "moodle":
+        return None
+    return acc
+
+
+def _moodle_client(acc, base):
+    """Return (mode, caller) for an account: token first, cookie fallback."""
+    sc = acc.get("scopes") or ""
+    secret = vault_dec(acc.get("enc_secret"))
+    if not secret:
+        return "", None
+    if sc.endswith("|token"):
+        return "token", lambda fn, params=None: _moodle_ws(base, secret, fn, params)
+    return "cookie", _MoodleSession(base, acc.get("email") or "", secret)
+
+
+@app.post("/moodle/assignments")
+def moodle_assignments(b: dict = Body(...)):
+    gate = _moodle_gate()
+    if gate:
+        return gate
+    acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
+    if not acc:
+        return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    base = _moodle_base(acc.get("scopes"))
+    if not base:
+        return JSONResponse({"ok": False, "error": "no_base",
+                             "hint": "الربط ناقص رابط البوابة. افك الربط واربط تاني بالرابط."}, status_code=400)
+    try:
+        if (acc.get("scopes") or "").endswith("|token"):
+            token = vault_dec(acc.get("enc_secret"))
+            courses = _moodle_courses(acc, base)
+            return {"ok": True, "mode": "token", "events": _moodle_events_ws(base, token, courses)}
+        sess = _MoodleSession(base, acc.get("email") or "", vault_dec(acc.get("enc_secret")))
+        return {"ok": True, "mode": "cookie", "events": _moodle_events_cookie(sess)}
+    except Exception as e:
+        LASTERR.append("moodle_assign: " + str(e)[:150])
+        return JSONResponse({"ok": False, "error": "fetch_failed"}, status_code=502)
+
+
+@app.post("/moodle/grades")
+def moodle_grades(b: dict = Body(...)):
+    gate = _moodle_gate()
+    if gate:
+        return gate
+    acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
+    if not acc:
+        return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    base = _moodle_base(acc.get("scopes"))
+    if not base:
+        return JSONResponse({"ok": False, "error": "no_base",
+                             "hint": "الربط ناقص رابط البوابة. افك الربط واربط تاني بالرابط."}, status_code=400)
+    try:
+        if (acc.get("scopes") or "").endswith("|token"):
+            token = vault_dec(acc.get("enc_secret"))
+            courses = _moodle_courses(acc, base)
+            return {"ok": True, "mode": "token", "courses": _moodle_grades_ws(base, token, courses)}
+        sess = _MoodleSession(base, acc.get("email") or "", vault_dec(acc.get("enc_secret")))
+        return {"ok": True, "mode": "cookie", "courses": _moodle_grades_cookie(sess, _moodle_courses_cookie(sess))}
+    except Exception as e:
+        LASTERR.append("moodle_grades: " + str(e)[:150])
+        return JSONResponse({"ok": False, "error": "fetch_failed"}, status_code=502)
+
+
+@app.post("/moodle/disconnect")
+def moodle_disconnect(b: dict = Body(...)):
+    acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
+    if not acc:
+        return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    db_exec(lambda: sb_req("DELETE", "conn_accounts?id=eq." + urllib.parse.quote(acc["id"])), "moodle_del")
+    return {"ok": True, "note": "التوكن ماتلغاش عند الجامعة — لو عايز تلغيه، غيّر الباسورد أو اطلب من الدعم."}
+
+
+@app.get("/moodle/status")
+def moodle_status():
+    return {"open": bool(MOODLE_CONNECT_OPEN), "base": MOODLE_BASE_DEFAULT,
+            "needs_base": not bool(MOODLE_BASE_DEFAULT),
+            "mode": "token-first, cookie fallback"}
+
 
 @app.get("/version")
 def version():
