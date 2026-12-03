@@ -1373,6 +1373,38 @@ def cairo_now():
     except Exception:
         return time.strftime("%Y-%m-%d %H:%M", time.gmtime(time.time() + 7200))
 
+
+URL_FETCH_RX = re.compile(r"https?://[^\s<>\"')\]]+")
+SKIP_FETCH = ("youtube.com", "youtu.be", "facebook.com", "instagram.com", "tiktok.com", "twitter.com", "x.com", "wa.me", "t.me", "web.whatsapp.com")
+
+def fetch_url_context(text, k=2, cap=2600):
+    """Fetch pasted URLs (SSRF-guarded) and return (context, [source strings])."""
+    urls = []
+    for u in URL_FETCH_RX.findall(text or ""):
+        u = u.rstrip(".,;:!?)")
+        if any(skip in u for skip in SKIP_FETCH) or u in urls:
+            continue
+        urls.append(u)
+    out, srcs = "", []
+    for u in urls[:k]:
+        try:
+            if not _ssrf_ok(u):
+                continue
+            fu, h = http_get(u, 500000, 6)
+            t = strip_html(h)[:cap].strip()
+            if len(t) < 60:
+                continue
+            title = ""
+            m = re.search(r"(?is)<title[^>]*>(.*?)</title>", h)
+            if m:
+                title = htmllib.unescape(re.sub(r"\s+", " ", m.group(1))).strip()[:80]
+            out += "\n[صفحة: " + (title or fu) + "]\n" + t + "\nالمصدر: " + fu + "\n"
+            srcs.append((title[:40] or "صفحة") + " - " + fu)
+        except Exception as e:
+            LASTERR.append("urlfetch: " + str(e)[:120])
+            continue
+    return out, srcs
+
 def build_grounding_extra(text, persona, skip_know=False):
     extra = " الوقت الحالي بتوقيت القاهرة: " + cairo_now() + ". "
     nt = norm(text)
@@ -1381,6 +1413,10 @@ def build_grounding_extra(text, persona, skip_know=False):
     def collect(g):
         for m in re.finditer(r"\[([^\]\n]{3,70})\][^\[]*?المصدر: (https?://[^\s)\]]+)", g or ""):
             sources.append(m.group(1).split(":")[0].strip()[:40] + " - " + m.group(2))
+    urlctx, urlsrcs = fetch_url_context(text)
+    if urlctx:
+        extra += " محتوى الصفحة اللي بعتها (لخصها أو جاوب أي سؤال عنها، والتزم بالمحتوى المرفق فقط واذكر مصدره):" + urlctx
+        sources.extend(urlsrcs)
     if persona.startswith("lang:"):
         lg = re.sub(r"[^\w \u0600-\u06FF()-]", "", persona[5:])[:30]
         extra += (" [وضع معلم لغات: " + lg + "] انت معلم " + lg + " صبور. اشرح بالعربي المصري وعلّم من مستوى A1 وطلع تدريجيا. ابدأ بسؤاله عن مستواه لو لسه معرفتش. "
