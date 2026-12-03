@@ -1720,6 +1720,7 @@ def chat(m: Msg, request: Request):
     turns.append({"role": "user", "text": text})
     settings = rules(text)
     nq = norm(text)
+    pdf_intent = bool(PDF_INTENT_RX.search(nq or ""))
     if len(nq) < 60 and re.search(r"مين (اللي )?(عملك|طورك|صنعك|برمجك|مطورك|صانعك)|مين المطور|مين مطورك|عرفني بنفسك|اتكلم عن نفسك|انت مين|مين انت|عرف نفسك", nq):
         _out = {"reply": "أنا أداة ذكاء اصطناعي، مساعد شخصي بسيط، والمطور بتاعي المهندس أنور زكريا. بقدر أساعدك في كل حاجة عموما، وخصوصا في البرمجة والذكاء الاصطناعي.", "settings": {}, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
@@ -1772,7 +1773,6 @@ def chat(m: Msg, request: Request):
             db_exec(lambda: sb_req("POST", "jobs", {"user_id": m.user_id[:80], "payload": {"text": text, "persona": m.persona, "voice": m.voice, "memory": merged_mem, "history": turns[:-1][-MAX_TURNS * 2:]}, "status": "pending", "attempts": 0, "created": int(time.time())}), "job")
             jr = db_exec(lambda: sb_req("GET", "jobs?user_id=eq." + urllib.parse.quote(m.user_id) + "&status=eq.pending&order=id.desc&limit=1&select=id"), "jobid") or []
             job_id = jr[0]["id"] if jr else None
-        pdf_intent = bool(PDF_INTENT_RX.search(nq or ""))
         if (m.stream or request.query_params.get("stream")) and not atts and not pdf_intent:
             def gen():
                 full = ""
@@ -1788,6 +1788,11 @@ def chat(m: Msg, request: Request):
                         LASTERR.append("pool: " + str(e2)[:200])
                         full = ""
                 fout = add_sources(post_process(full, settings, m), sources)
+                if pdf_intent:
+                    _pc = ("\n\n".join(extracted_docs)) if extracted_docs and len(fout.get("reply", "")) < 300 else fout.get("reply", "")
+                    _pb = make_pdf(_pc[:12000], title="HanHub")
+                    if _pb:
+                        fout["pdf"] = {"name": "hanhub-document.pdf", "data": base64.b64encode(_pb).decode()}
                 if job_id:
                     db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
                 yield json.dumps({"final": fout}, ensure_ascii=False) + "\n"
@@ -1807,6 +1812,11 @@ def chat(m: Msg, request: Request):
                 reply = pool_call(turns, m.voice, extra, mem)
                 clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
                 _o = add_sources({"reply": clean, "settings": settings, "remember": []}, sources)
+                if pdf_intent:
+                    _pc = ("\n\n".join(extracted_docs)) if extracted_docs and len(clean) < 300 else clean
+                    _pb = make_pdf(_pc[:12000], title="HanHub")
+                    if _pb:
+                        _o["pdf"] = {"name": "hanhub-document.pdf", "data": base64.b64encode(_pb).decode()}
                 if m.user_id:
                     db_save_msg(m.user_id, "model", _o["reply"])
                 if job_id:
