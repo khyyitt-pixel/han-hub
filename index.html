@@ -212,7 +212,7 @@ async function showChat(){const my=++sc;log.innerHTML="";add("أهلاً! أنا
       if(e.img){const bl=await idbGet(e.img);if(my!==sc)return;if(bl){addImage(c,URL.createObjectURL(bl),e.t);_tagQ(e,hi2);continue}}
       if(e.type==="voice"&&e.aid){const bl=await idbGet(e.aid);if(my!==sc)return;if(bl){addVoice(c,URL.createObjectURL(bl),e.peaks||[],e.dur||0,e.t,c==="b"?e.text:null);_tagQ(e,hi2);continue}}
     }catch(x){}
-    add(e.text,c,e.t);_tagQ(e,hi2)}}
+    add(e.text,c,(e.pend&&c==="u")?((e.t||"")+" ⏳"):e.t);_tagQ(e,hi2)}}
 showChat();
 let pends=[],lastImg=null,mode=localStorage.getItem("mode")||"text";
 function stat(){}
@@ -270,11 +270,6 @@ tr.onclick=()=>{if(mr){cancelled=true;mr.stop()}};
 act.onclick=()=>{if(mr){mr.stop();return}if(uploading)return;if(t.value.trim()||pends.length){doSend();return}startRec()};
 act.addEventListener("pointerdown",e=>{if(t.value.trim()||pends.length)e.preventDefault()});
 function doSend(){if(uploading)return;const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);
-if(!navigator.onLine){if(fl.length){alert("المرفقات محتاجة نت، ابعت نص بس وهو هيتنفذ لما النت يرجع");return}
- obAdd({v:v,rp:window.__rp||""});window.__rp="";window.__rpbar&&window.__rpbar();
- const w=add(v,"u");const mt=w.closest(".m").querySelector(".meta")||w.parentElement;
- const b=add("⏳ في الانتظار: هيتبعت ويتنفذ أول ما النت يرجع، والرد هيوصلك بإشعار.","a");b.style.opacity=".75";
- return}
 if(!fl.length&&/^\s*(شوف|اعرض|اقرا|اقرأ)?\s*(ال)?(إيميلات|ايميلات|إيميل|ايميل|ميلات|بريد)/.test(v)){mailCmd();return}
 if(!fl.length&&/لخص\s*(ال)?(إيميلات|ايميلات|ميلات)/.test(v)&&window.__mails){window.__rp="دي أحدث إيميلات المستخدم من Gmail (قراءة فقط): "+window.__mails.map((x,i)=>(i+1)+") من "+x.from+" | عنوان: "+x.subj+" | مقتطف: "+x.snip).join(" || ");send("لخص الإيميلات دول باختصار وقولي لو في حاجة مهمة محتاجة رد سريع 📬",[],null);return}
 if(!fl.length&&/(الواجبات|كلاسروم|الكلاس|الكورسات)/.test(v)){classCmd();return}
@@ -356,6 +351,7 @@ async function speak(w,text){
     if(tj.audio){const x=await wavPeaksFromB64(tj.audio);const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));const row=w.closest(".row");const bl=new Blob([bytes],{type:"audio/wav"});const aid="a"+Date.now()+"b";await idbPut(aid,bl);addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);row.remove();return {type:"voice",aid:aid,dur:x.dur,peaks:x.peaks}}
     else{w.classList.remove("typing");w.textContent=text}}catch(e){w.classList.remove("typing");w.textContent=text}return null}
 async function send(v,fl,voice){
+  const c0=curId;const C0=()=>chats.find(c=>c.id===c0)||cur();
   const time=hm(new Date());let uExtra={},bExtra={};
   if(voice){addVoice("u",voice.src,voice.peaks,voice.dur,time);try{const ub=await (await fetch(voice.src)).blob();const ua="a"+Date.now()+"u";await idbPut(ua,ub);uExtra={type:"voice",aid:ua,dur:voice.dur,peaks:voice.peaks}}catch(e){}}
   else{const srcs=fl.filter(f=>f.mime.startsWith("image/")).map(f=>"data:"+f.mime+";base64,"+f.data);const docs=fl.filter(f=>!f.mime.startsWith("image/"));const cap=[v,docs.length?"📎 "+docs.map(f=>f.name).join("، "):""].filter(Boolean).join("\n");
@@ -385,6 +381,11 @@ async function send(v,fl,voice){
     if(window.__rpimgP){const ri=await window.__rpimgP;window.__rpimgP=null;if(ri)fl=(fl||[]).concat([ri])}
     if(window.__rpimg){fl=(fl||[]).concat([window.__rpimg]);window.__rpimg=null}
     const body=JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice,has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||"",reply_to:window.__rp||"",user_id:localStorage.getItem("uid")||"",stream:true});window.__rp="";window.__rpbar&&window.__rpbar();
+    const pk="pd"+Date.now()+Math.random().toString(36).slice(2,6);
+    try{await idbPut(pk,JSON.stringify({v:v,fl:fl,voice:(voice&&uExtra.aid)?{aid:uExtra.aid,dur:uExtra.dur,peaks:uExtra.peaks}:null}))}catch(e){}
+    const uE=Object.assign({role:"user",text:label,t:time,pend:1,pk:pk},uExtra);if(window.__rt){uE.tries=window.__rt;window.__rt=0}
+    {const tc=C0();tc.msgs.push(uE);tc.msgs=tc.msgs.slice(-40);tc.ts=Date.now();if(tc.title==="محادثة جديدة"){tc.title=(label||"").replace(/^[🎤📎]\s*/u,"");tc.title=cp(tc.title,32)||"محادثة"}if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
+    if(!navigator.onLine){w.classList.remove("typing");w.textContent="📶 مفيش نت دلوقتي — رسالتك محفوظة وهتتبعت لوحدها أول ما النت يرجع 🙏";scroll();return}
     let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
       if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true;
         for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
@@ -394,7 +395,7 @@ async function send(v,fl,voice){
         clearTimeout(to);if(fj&&(fj.reply||fj.image_prompt)&&!(fj.reply||"").startsWith("السيرفر مشغول"))j=fj;else if(at===3&&fj&&fj.reply)j=fj}
       else{clearTimeout(to);const jj=await r.json();if(r.ok&&jj&&(jj.reply||jj.image_prompt)&&!(jj.reply||"").startsWith("السيرفر مشغول")){j=jj}else if(at===3&&jj&&jj.reply){j=jj}}}catch(e){}
       if(!j&&at<3){w.textContent="لحظة، بحاول تاني...";await new Promise(z=>setTimeout(z,1500+at*1500))}}
-    if(!j){j={reply:"⏳ طلبك اتسجل وهيتنفذ في الخلفية حتى لو قفلت التطبيق، وأول ما الرد يجهز هتلاقيه هنا وهيوصلك إشعار 🔔"};setTimeout(syncMsgs,20000);setTimeout(syncMsgs,60000);setTimeout(syncMsgs,150000)}w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
+    if(!j){w.classList.remove("typing");w.textContent="📶 الاتصال اتقطع أو السيرفر مش رادي — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في اتصال، مش هتضيع 🙏";scroll();return}w.classList.remove("typing");if(!j.reply&&!j.image_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
     await new Promise(z=>setTimeout(z,500+Math.random()*800));
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
@@ -410,8 +411,10 @@ async function send(v,fl,voice){
       w.textContent=j.reply;poemActions(w,j.reply);
       if(j.pdf&&j.pdf.data){try{const pb=atob(j.pdf.data);const ba=new Uint8Array(pb.length);for(let i=0;i<pb.length;i++)ba[i]=pb.charCodeAt(i);const bl=new Blob([ba],{type:"application/pdf"});const a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download=j.pdf.name||"hanhub-document.pdf";a.className="pdfcard";a.textContent="📄 "+(j.pdf.name||"hanhub-document.pdf")+" — اضغط للتحميل";w.appendChild(document.createElement("br"));w.appendChild(a)}catch(pe){}}
       if(mode==="voice"&&!busy&&j.reply){const sp=await speak(w,j.reply);if(sp)bExtra=sp}}
-    if(!busy){hist.push(Object.assign({role:"user",text:label,t:time},uExtra),Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));hist=hist.slice(-40);if(cur().title==="محادثة جديدة"){cur().title=(label||"").replace(/^[🎤📎]\s*/u,"");cur().title=cp(cur().title,32)||"محادثة"}saveChats();renderList()}
-  }catch(err){w.classList.remove("typing");w.textContent="السيرفر أتأخر في الرد، جرب تاني كمان شوية 🙏"}
+    {const tc=C0();const ui=tc.msgs.findIndex(x=>x.pk===pk);if(ui>=0){delete tc.msgs[ui].pend;delete tc.msgs[ui].pk;delete tc.msgs[ui].tries}
+     if(!busy)tc.msgs.push(Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));
+     tc.msgs=tc.msgs.slice(-40);tc.ts=Date.now();if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
+  }catch(err){w.classList.remove("typing");w.textContent="📶 الاتصال اتقطع — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في نت 🙏"}
   scroll()}
 stat();
 const dr=document.getElementById("dr"),cl=document.getElementById("cl");
@@ -985,7 +988,32 @@ async function obAll(){const d=await idb;if(!d)return[];return new Promise(r=>{c
 async function obPut(a){const d=await idb;if(!d)return;return new Promise(r=>{const x=d.transaction("m","readwrite").objectStore("m").put(a,"outbox");x.onsuccess=x.onerror=()=>r()})}
 async function obAdd(o){const a=await obAll();a.push(o);await obPut(a);if("serviceWorker" in navigator){try{const rg=await navigator.serviceWorker.ready;if("sync" in rg)await rg.sync.register("outbox")}catch(e){}}}
 async function obFlush(){if(!navigator.onLine)return;const a=await obAll();if(!a.length)return;await obPut([]);for(const o of a){try{window.__rp=o.rp||"";send(o.v,[],null)}catch(e){const r=await obAll();r.push(o);await obPut(r)}}}
-window.addEventListener("online",()=>{obFlush();setTimeout(syncMsgs,1500)});
+window.addEventListener("online",()=>{obFlush();setTimeout(syncMsgs,1500);setTimeout(resumePending,2000)});
+let __resuming=false;window.__rt=0;
+async function serverAnswered(v){const uid=localStorage.getItem("uid")||"";if(!uid||!v)return false;
+ try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+(+(localStorage.getItem("syncId")||0))+"&limit=200");const j=await r.json();const ms=j.messages||[];const probe=(v||"").slice(0,60);if(!probe)return false;
+  for(let i=ms.length-1;i>=0;i--){if(ms[i].role==="user"&&(ms[i].txt||"").includes(probe))return ms.slice(i+1).some(x=>x.role==="model"&&(x.txt||"").trim())}}catch(e){}return false}
+async function resumePending(){
+ if(__resuming||!navigator.onLine)return;
+ let found=null;for(const c of chats){const p=(c.msgs||[]).find(m=>m.pend&&m.pk);if(p){found={c:c,p:p};break}}
+ if(!found)return;__resuming=true;
+ try{const c=found.c,p=found.p;const tries=(p.tries||0)+1;
+  if(tries>6){delete p.pend;delete p.pk;delete p.tries;localStorage.setItem("chats2",JSON.stringify(chats));if(c.id===curId)showChat();renderList();return}
+  if(await serverAnswered(p.text||"")){delete p.pend;delete p.pk;delete p.tries;localStorage.setItem("chats2",JSON.stringify(chats));pushSoon();syncMsgs();if(c.id===curId)showChat();renderList();return}
+  const raw=await idbGet(p.pk);if(!raw){delete p.pend;delete p.pk;delete p.tries;localStorage.setItem("chats2",JSON.stringify(chats));return}
+  const pay=JSON.parse(raw);
+  c.msgs=c.msgs.filter(m=>m!==p);c.ts=Date.now();
+  if(curId!==c.id){saveChats();curId=c.id;hist=c.msgs;localStorage.setItem("curChat",curId)}else{hist=c.msgs;localStorage.setItem("chats2",JSON.stringify(chats))}
+  showChat();renderList();
+  let voice=null;
+  if(pay.voice&&pay.voice.aid){try{const bl=await idbGet(pay.voice.aid);if(bl)voice={src:URL.createObjectURL(bl),peaks:pay.voice.peaks||[],dur:pay.voice.dur||0}}catch(e){}}
+  window.__rt=tries;
+  await send(pay.v,pay.fl||[],voice)
+ }catch(e){}
+ __resuming=false;
+ setTimeout(resumePending,4000)}
+setTimeout(resumePending,7000);
+setInterval(()=>{if(navigator.onLine)resumePending()},90000);
 let lastSyncId=+(localStorage.getItem("syncId")||0);
 async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!navigator.onLine)return;
  try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+lastSyncId);const j=await r.json();
@@ -997,7 +1025,7 @@ async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!na
   localStorage.setItem("syncId",lastSyncId);
   if(added){hist=hist.slice(-40);saveChats();scroll()}}catch(e){}}
 setTimeout(syncMsgs,4000);setTimeout(syncMsgs,15000);
-if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type==="flush")obFlush()});
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type==="flush"){obFlush();resumePending()}});
 setTimeout(()=>{if(navigator.onLine)obFlush()},3000);
 </script>
 <script>
