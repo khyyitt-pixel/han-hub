@@ -535,6 +535,18 @@ cb.onclick=()=>{if(panel){panel.remove();panel=null;return}
   r.appendChild(a);r.appendChild(b);panel.appendChild(r)});
  cb.after(panel)};
 document.getElementById("cl").after(cb)})();
+// bookings handoff (flights / trains / matches / buses): opens the official site; paying and confirming happen there with his own account
+(function(){const cb=document.createElement("button");cb.textContent="\u{1F3AB} الحجوزات";cb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+let panel=null;
+const SITES=[["\u2708\uFE0F طيران \u2014 مصر للطيران","https://www.egyptair.com/"],["\u2708\uFE0F طيران \u2014 قارن الأسعار (Google Flights)","https://www.google.com/travel/flights"],["\u{1F686} قطارات مصر \u2014 هيئة السكك الحديدية","https://enr.gov.eg/"],["\u{1F39F}\uFE0F مباريات وتذاكر \u2014 تذكرتي","https://tazkarti.com/"],["\u{1F68C} أتوبيسات سفر \u2014 GoBus","https://go-bus.com/"]];
+cb.onclick=()=>{if(panel){panel.remove();panel=null;return}
+ panel=document.createElement("div");panel.style.cssText="background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;flex:none";
+ const hd=document.createElement("div");hd.style.cssText="font-size:12.5px;line-height:1.8;color:#cbbf9e;margin-bottom:8px;white-space:pre-line";
+ hd.textContent="بفتحلك الموقع الرسمي للحاجة اللي عايزها، بدل ما تدور عليه.\n\nالحجز والدفع والتأكيد بيتم هناك على الموقع الرسمي بحسابك انت وفلوسك انت. أنا مش بحجز ومش بدفع عنك.\n\nمحتاج تمشي معاك خطوة بخطوة؟ قولي في الشات.";
+ panel.appendChild(hd);
+ SITES.forEach(function(s){const a=document.createElement("a");a.href=s[1];a.target="_blank";a.rel="noopener";a.textContent=s[0];a.style.cssText="display:block;padding:9px;margin:6px 0;border-radius:9px;border:1px solid #6b5a22;color:#f2d77c;text-decoration:none;font-size:12.5px;text-align:right";panel.appendChild(a)});
+ cb.after(panel)};
+document.getElementById("cl").after(cb)})();
 // night mode: pure-black AMOLED theme, saved across sessions
 (function(){const rt=document.documentElement;
 function apply(on){if(on){rt.style.setProperty("--bg","#000000");rt.style.setProperty("--panel","#0a0a0c")}else{rt.style.removeProperty("--bg");rt.style.removeProperty("--panel")}localStorage.setItem("night",on?"1":"");nb2.textContent=on?"☀️ وضع النهار":"🌙 وضع الليل"}
