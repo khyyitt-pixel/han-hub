@@ -795,6 +795,14 @@ def extract_file_text(mime, raw, name):
     return ""
 
 AR_FONT = Path(__file__).parent / "fonts" / "Amiri-Regular.ttf"
+if not AR_FONT.exists():
+    _b64f = Path(__file__).parent / "fonts" / "amiri.b64"
+    if _b64f.exists():
+        try:
+            AR_FONT = Path("/tmp/Amiri-Regular.ttf")
+            AR_FONT.write_bytes(base64.b64decode(_b64f.read_text(encoding="ascii")))
+        except Exception as _fe:
+            LASTERR.append("fontdecode: " + str(_fe)[:120])
 def make_pdf(text, title="HanHub"):
     """Build a real PDF with proper Arabic (RTL + shaping) from plain text. Returns bytes or None."""
     try:
