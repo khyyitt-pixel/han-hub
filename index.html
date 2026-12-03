@@ -530,8 +530,8 @@ cb.onclick=()=>{if(panel){panel.remove();panel=null;return}
  SITES.forEach(function(s){const n=s[0],u=s[1];const r=document.createElement("div");r.style.cssText="display:flex;gap:8px;align-items:center;margin:6px 0";
   const a=document.createElement("a");a.href=u;a.target="_blank";a.rel="noopener";a.textContent="افتح "+n;a.style.cssText="flex:1;padding:8px;border-radius:9px;border:1px solid #6b5a22;color:#f2d77c;text-decoration:none;font-size:12.5px;text-align:center";
   const b=document.createElement("button");const key="signup:"+n;const done=function(){return localStorage.getItem(key)==="1"};
-  b.textContent=done()?"✅ عملته":"خلصت؟";b.style.cssText="padding:6px 9px;border-radius:9px;border:1px solid #3a3322;background:transparent;color:#cbbf9e;font-size:11.5px;cursor:pointer";
-  b.onclick=function(){localStorage.setItem(key,done()?"":"1");b.textContent=done()?"✅ عملته":"خلصت؟"};
+  b.textContent=done()?"قايل إنك خلصت":"خلصت؟";b.style.cssText="padding:6px 9px;border-radius:9px;border:1px solid #3a3322;background:transparent;color:#cbbf9e;font-size:11.5px;cursor:pointer";
+  b.onclick=function(){localStorage.setItem(key,done()?"":"1");b.textContent=done()?"قايل إنك خلصت":"خلصت؟"};
   r.appendChild(a);r.appendChild(b);panel.appendChild(r)});
  cb.after(panel)};
 document.getElementById("cl").after(cb)})();
