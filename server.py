@@ -2374,14 +2374,40 @@ def imap_list(acc, q="", maxn=8):
                     hdr = chunk[1]
                 elif not body:
                     body = chunk[1]
+            if not body:
+                for chunk in (md or []):
+                    if isinstance(chunk, bytes) and b"{" not in chunk and chunk.strip() not in (b"", b")"):
+                        body = chunk
+                        break
             if not hdr:
                 continue
             m = _email.message_from_bytes(hdr)
-            def _h(k):
+            def _fix(v):
                 try:
-                    return str(make_header(decode_header(m.get(k, "") or "")))
+                    return v.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
                 except Exception:
-                    return (m.get(k, "") or "")[:120]
+                    return v
+
+            def _h(k):
+                raw = m.get(k, "") or ""
+                try:
+                    parts = decode_header(raw)
+                except Exception:
+                    parts = [(raw, None)]
+                out = ""
+                for txt, enc in parts:
+                    if isinstance(txt, bytes):
+                        for cand in ([enc] if enc else []) + ["utf-8", "cp1256", "latin-1"]:
+                            try:
+                                out += txt.decode(cand)
+                                break
+                            except Exception:
+                                continue
+                        else:
+                            out += txt.decode("utf-8", "replace")
+                    else:
+                        out += _fix(txt)
+                return out
             subj, frm = _h("Subject")[:140], _h("From")[:80]
             snip = body.decode("utf-8", "ignore") if body else ""
             snip = re.sub(r"\s+", " ", snip).strip()[:200]
@@ -2825,7 +2851,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-03-11:25"
+APP_VER = "2026-12-03-11:15"
 
 @app.get("/version")
 def version():
