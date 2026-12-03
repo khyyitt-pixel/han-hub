@@ -1089,6 +1089,42 @@ def tick(secret: str = ""):
                 sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"done": True})
     except Exception as e:
         LASTERR.append("tick: " + str(e)[:150])
+    # ---- standing email watch: one shared scheduler for every connected mailbox ----
+    mailed = 0
+    try:
+        waccs = sb_req("GET", "conn_accounts?status=eq.active&select=id,user_id,provider,email,enc_secret&limit=20") or []
+        for wacc in waccs:
+            try:
+                wmsgs = mail_list(wacc, "", 6)
+                if not wmsgs:
+                    continue
+                wkey = "watch:" + str(wacc["id"])
+                wrows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(wacc["user_id"]) + "&title=eq." + urllib.parse.quote(wkey) + "&select=id,body&limit=1") or []
+                wseen, wnote = [], None
+                if wrows:
+                    wnote = wrows[0]["id"]
+                    try:
+                        wseen = json.loads(wrows[0].get("body") or "[]")
+                    except Exception:
+                        wseen = []
+                wids = [m.get("id") for m in wmsgs if m.get("id")]
+                wfresh = [m for m in wmsgs if m.get("id") and m.get("id") not in wseen]
+                if wseen and wfresh:
+                    m0 = wfresh[0]
+                    wsubs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(wacc["user_id"]) + "&select=sub&limit=1") or []
+                    if wsubs:
+                        wtxt = ((m0.get("from") or "")[:38] + ": " + (m0.get("subject") or "")[:70]).strip(": ")
+                        if send_push(wsubs[0]["sub"], "📬 إيميل جديد على " + str(wacc.get("email") or ""), wtxt):
+                            mailed += 1
+                wnew = (wids + [i for i in wseen if i not in wids])[:40]
+                if wnote:
+                    db_exec(lambda: sb_req("PATCH", "notes?id=eq." + wnote, {"body": json.dumps(wnew)}), "watch_up")
+                else:
+                    db_exec(lambda: sb_req("POST", "notes", {"user_id": wacc["user_id"], "kind": "note", "title": wkey, "body": json.dumps(wnew), "items": []}), "watch_ins")
+            except Exception as e:
+                LASTERR.append("watch: " + str(e)[:150])
+    except Exception as e:
+        LASTERR.append("watch_all: " + str(e)[:150])
     jobs_done = 0
     rows = db_exec(lambda: sb_req("GET", "jobs?status=eq.pending&created=lt." + str(int(time.time()) - 90) + "&attempts=lt.3&order=id.asc&limit=2&select=id,user_id,payload,attempts"), "tickjobs") or []
     for j in rows:
@@ -1121,7 +1157,7 @@ def tick(secret: str = ""):
                         sb_req("DELETE", "memories?id=in.(" + ids + ")")
     except Exception as e:
         LASTERR.append("memsum: " + str(e)[:150])
-    return {"ok": True, "sent": sent, "jobs": jobs_done}
+    return {"ok": True, "sent": sent, "mailed": mailed, "jobs": jobs_done}
 
 def push_reply(user_id, preview):
     if not user_id:
@@ -2636,7 +2672,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-03-09:40"
+APP_VER = "2026-12-03-09:50"
 
 @app.get("/version")
 def version():
