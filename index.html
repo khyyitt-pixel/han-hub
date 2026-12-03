@@ -508,16 +508,34 @@ function el(t,s,txt){const d=document.createElement(t);d.style.cssText=s;if(txt!
 async function api(p,m,b){const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});return r.json()}
 async function render(c){
  c.innerHTML="";
- c.appendChild(el("div","font-size:14px;margin-bottom:8px;color:#f2d77c","عايزني أقرا إيميلاتك وألخصها؟ اختار طريق واحد بس 👇")); c.appendChild(el("div","font-size:12.5px;line-height:1.9;color:#cbbf9e;margin-bottom:10px;white-space:pre-line","الطريق الأساسي: ايميلك وباسوردك 👇\n1. اكتب ايميلك والباسورد تحت واضغط «اربط الايميل»\n2. لو مزودك بيطلب باسورد تطبيق (App Password) هاته وحطه مكان الباسورد\n3. خلاص، هقرا رسايلك وأقولك الجديد\n\nطريق تاني: جيميل بضغطة (زرار «ربط Gmail» تحت).\n\nايميل الجامعة مايكروسوفت (زي MTI): مايكروسوفت قافلة تسجيل الدخول بالباسورد خلاص، فالحل إنك تعمل تحويل من outlook.office.com (الإعدادات ← البريد ← إعادة التوجيه) على جيميلك وبعدين تربط الجيميل.\n\nأنا بقرا وبقولك الجديد بس: مش ببعت، مش برد، ومش بحل واجبات."));
+ c.appendChild(el("div","font-size:14px;margin-bottom:6px;color:#f2d77c;font-weight:700","عايزني أقرا إيميلك وأقولك الجديد؟"));c.appendChild(el("div","font-size:12.5px;line-height:1.8;color:#cbbf9e;margin-bottom:10px","اكتب إيميلك تحت وأنا أظبط الباقي. بقرا وبقولك الجديد بس — مش ببعت ومش برد."));
  const list=el("div","margin-bottom:10px");c.appendChild(list);
- try{const _ma=(()=>{try{return JSON.parse(localStorage.getItem("mailaccts")||"[]")}catch(e){return []}})();const d={accounts:_ma.map(x=>({id:x.id,provider:x.provider,email:x.email}))};(d.accounts||[]).forEach(a=>{const r=el("div","display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px;color:#cbbf9e");r.appendChild(el("span","flex:1;overflow:hidden;text-overflow:ellipsis",(a.provider==="google"?"🟢 Gmail: ":a.provider==="microsoft"?"🔵 Microsoft: ":"🟡 IMAP: ")+a.email));const _sel=localStorage.getItem("mailacc")===a.id;const pk=el("button","padding:3px 8px;border-radius:8px;border:1px solid "+(_sel?"#c9a227":"#3a3322")+";background:"+(_sel?"#c9a227":"transparent")+";color:"+(_sel?"#201806":"#f2d77c")+";font-size:11.5px;cursor:pointer",_sel?"✅ بيقرا من هنا":"اقرا من هنا");pk.onclick=()=>{if(localStorage.getItem("mailacc")===a.id)localStorage.removeItem("mailacc");else localStorage.setItem("mailacc",a.id);render(c)};r.appendChild(pk);const x=el("button","padding:3px 8px;border-radius:8px;border:1px solid #5a2a2a;background:transparent;color:#e08a8a;font-size:11.5px;cursor:pointer","فك الربط");x.onclick=async()=>{x.disabled=true;const _m=(()=>{try{return JSON.parse(localStorage.getItem("mailaccts")||"[]")}catch(e){return []}})();const _e=_m.find(z=>z.id===a.id)||{};await api("/connect/disconnect","POST",{account_id:a.id,mail_key:_e.key||""});localStorage.setItem("mailaccts",JSON.stringify(_m.filter(z=>z.id!==a.id)));render(c)};r.appendChild(x);list.appendChild(r)});if(!(d.accounts||[]).length)list.appendChild(el("div","font-size:12.5px;color:#9a8f6f","لسه مفيش ايميل مربوط."))}catch(e){list.appendChild(el("div","font-size:12.5px;color:#9a8f6f","مش قادر اجيب القايمة دلوقتي."))}
- // credentials first: email + password (or app password), read-only
- const cf=el("div","display:flex;flex-direction:column;gap:6px;margin-bottom:10px");
- const iem=el("input","padding:8px;border-radius:9px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:12.5px");iem.type="email";iem.placeholder="ايميلك";
- const ipw=el("input","padding:8px;border-radius:9px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:12.5px");ipw.type="password";ipw.placeholder="الباسورد أو App Password";
- const ih=el("input","padding:8px;border-radius:9px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:12.5px");ih.placeholder="سيرفر الايميل (اختياري — بيتظبط لوحده)";
- const cbtn=el("button","padding:9px;border-radius:10px;border:1px solid #c9a227;background:#1a1a24;color:#f2d77c;font-size:13px;cursor:pointer","اربط الايميل");
- function hostFor(mail){const d=((mail.split("@")[1])||"").toLowerCase();
+ try{const _ma=(()=>{try{return JSON.parse(localStorage.getItem("mailaccts")||"[]")}catch(e){return []}})();const d={accounts:_ma.map(x=>({id:x.id,provider:x.provider,email:x.email}))};(d.accounts||[]).forEach(a=>{const r=el("div","display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px;color:#cbbf9e");r.appendChild(el("span","flex:1;overflow:hidden;text-overflow:ellipsis",a.email));const _sel=localStorage.getItem("mailacc")===a.id;const pk=el("button","padding:3px 8px;border-radius:8px;border:1px solid "+(_sel?"#c9a227":"#3a3322")+";background:"+(_sel?"#c9a227":"transparent")+";color:"+(_sel?"#201806":"#f2d77c")+";font-size:11.5px;cursor:pointer",_sel?"✅ بيقرا من هنا":"اقرا من هنا");pk.onclick=()=>{if(localStorage.getItem("mailacc")===a.id)localStorage.removeItem("mailacc");else localStorage.setItem("mailacc",a.id);render(c)};r.appendChild(pk);const x=el("button","padding:3px 8px;border-radius:8px;border:1px solid #5a2a2a;background:transparent;color:#e08a8a;font-size:11.5px;cursor:pointer","فك الربط");x.onclick=async()=>{x.disabled=true;const _m=(()=>{try{return JSON.parse(localStorage.getItem("mailaccts")||"[]")}catch(e){return []}})();const _e=_m.find(z=>z.id===a.id)||{};await api("/connect/disconnect","POST",{account_id:a.id,mail_key:_e.key||""});localStorage.setItem("mailaccts",JSON.stringify(_m.filter(z=>z.id!==a.id)));render(c)};r.appendChild(x);list.appendChild(r)});if(!(d.accounts||[]).length)list.appendChild(el("div","font-size:12.5px;color:#9a8f6f","لسه مفيش ايميل مربوط."))}catch(e){list.appendChild(el("div","font-size:12.5px;color:#9a8f6f","مش قادر اجيب القايمة دلوقتي."))}
+ // credentials first: email + password (or app password), read-only, stranger-friendly
+ const cf=el("div","display:flex;flex-direction:column;gap:7px;margin-bottom:10px");
+ const iem=el("input","padding:10px;border-radius:10px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:13px");iem.type="email";iem.dir="ltr";iem.placeholder="اكتب إيميلك (زي name@gmail.com)";
+ const hint=el("div","font-size:12px;line-height:1.9;color:#cbbf9e;display:none");
+ const ipw=el("input","padding:10px;border-radius:10px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:13px");ipw.type="password";ipw.dir="ltr";ipw.placeholder="الباسورد أو باسورد التطبيق";
+ const cbtn=el("button","padding:11px;border-radius:11px;border:1px solid #c9a227;background:#1a1a24;color:#f2d77c;font-size:13.5px;font-weight:700;cursor:pointer","اربط إيميلك");
+ function domOf(mail){return ((mail.split("@")[1])||"").toLowerCase()}
+ function isMs(d){return /outlook\.|hotmail\.|live\.|msn\./.test(d)||d.endsWith("onmicrosoft.com")||d.endsWith("office365.com")}
+ function setMode(){
+  const d=domOf((iem.value||"").trim());
+  hint.style.display="none";hint.innerHTML="";ipw.style.display="";cbtn.style.display="";cbtn.textContent="اربط إيميلك";
+  if(!d)return;
+  if(d==="gmail.com"||d==="googlemail.com"){
+   hint.style.display="block";
+   hint.innerHTML="<b>جوجل</b> مش بتقبل باسوردك العادي هنا. محتاج «باسورد تطبيق» من 16 حرف:<br>1. اضغط الرابط تحت وسجّل دخول<br>2. اكتب اسم زي <b>HanHub</b> ودوس إنشاء<br>3. انسخ الـ16 حرف وحطهم في خانة الباسورد";
+   const a=el("a","display:inline-block;margin-top:6px;padding:7px 10px;border-radius:9px;border:1px solid #6b5a22;color:#f2d77c;font-size:12.5px;text-decoration:none","افتح صفحة باسورد التطبيق");a.href="https://myaccount.google.com/apppasswords";a.target="_blank";a.rel="noopener";hint.appendChild(a);
+  } else if(isMs(d)){
+   ipw.style.display="none";cbtn.style.display="none";hint.style.display="block";
+   hint.textContent="مايكروسوفت مش بتقبل باسورد عادي، فالإيميل ده مش هينفع من هنا — جرّب إيميل جيميل.";
+  } else {
+   hint.style.display="block";hint.textContent="اكتب باسورد إيميلك العادي. لو مش عارفه، هاته من إعدادات مزود الإيميل.";
+  }
+ }
+ iem.addEventListener("input",setMode);
+ function hostFor(mail){const d=domOf(mail);
   if(!d)return "";
   if(d==="gmail.com"||d==="googlemail.com")return "imap.gmail.com";
   if(/outlook\.|hotmail\.|live\.|msn\./.test(d)||d.endsWith("onmicrosoft.com"))return "outlook.office365.com";
@@ -526,19 +544,17 @@ async function render(c){
   if(d.endsWith("zoho.com"))return "imap.zoho.com";
   if(d.endsWith("gmx.com")||d.endsWith("gmx.net"))return "imap.gmx.com";
   return "imap."+d}
- cbtn.onclick=async()=>{const mail=(iem.value||"").trim(),pw=ipw.value||"";if(!mail||!pw){toast("اكتب الايميل والباسورد الأول");return}
-  const host=(ih.value||"").trim()||hostFor(mail);cbtn.disabled=true;
+ cbtn.onclick=async()=>{const mail=(iem.value||"").trim(),pw=ipw.value||"";if(!mail){toast("اكتب إيميلك الأول");return}if(!pw){toast("اكتب الباسورد (أو باسورد التطبيق) جنب الإيميل");return}
+  const host=hostFor(mail);cbtn.disabled=true;cbtn.textContent="بجرّب أربط…";
   try{const d=await api("/connect/imap","POST",{user_id:uid(),host:host,port:993,email:mail,password:pw});
    if(d.ok){try{const _m=JSON.parse(localStorage.getItem("mailaccts")||"[]");localStorage.setItem("mailaccts",JSON.stringify(_m.filter(z=>z.id!==d.account_id).concat([{id:d.account_id,key:d.mail_key,email:d.email,provider:"imap"}])));localStorage.setItem("mailkey:"+d.account_id,d.mail_key||"")}catch(e){}toast("تم ربط "+mail+" — هقرا رسايلك وأقولك الجديد");ipw.value="";render(c)}
-   else toast(d.hint||"مقدرتش اربط. اتاكد من الايميل والباسورد.");}
-  catch(e){toast("حصلت مشكلة في الربط، جرب تاني")}
-  cbtn.disabled=false};
- cf.appendChild(iem);cf.appendChild(ipw);cf.appendChild(ih);cf.appendChild(cbtn);c.appendChild(cf);
- const row=el("div","display:flex;gap:8px;flex-wrap:wrap");
- const g=el("button","flex:1;min-width:130px;padding:9px;border-radius:10px;border:1px solid #3a3322;background:#1a1a24;color:#f2d77c;font-size:13px;cursor:pointer","ربط Gmail / Google");
- g.onclick=async()=>{g.disabled=true;try{const d=await api("/connect/begin","POST",{user_id:uid(),provider:"google"});if(d.ok&&d.url)location.href=d.url;else toast(d.error==="google_not_configured"?"ربط جوجل لسه بيتجهز من الناحية التقنية، جرب مايكروسوفت او IMAP دلوقتي":"حصلت مشكلة في بدء الربط، جرب تاني")}catch(e){toast("حصلت مشكلة في بدء الربط، جرب تاني")}g.disabled=false};
- row.appendChild(g);c.appendChild(row);
- c.appendChild(el("div","margin-top:10px;padding:9px;border-radius:10px;border:1px dashed #6b5a22;background:transparent;color:#cbbf9e;font-size:12.5px;line-height:1.8","📚 بوابة الجامعة (E-learning): هتكتب إيميلك وباسورد البوابة في مكان واحد وأنا أقرا درجاتك وواجباتك — قريبًا ⏳"));
+   else{const dd=domOf(mail),g=(dd==="gmail.com"||dd==="googlemail.com");
+    if(d.error==="auth_failed")toast(g?"جوجل رفضت الباسورد. لازم باسورد التطبيق (16 حرف) مش باسوردك العادي — اعمله من الرابط اللي فوق.":"الإيميل أو الباسورد مش صح. جرّب تكتبهم تاني بالهدوء.");
+    else if(d.error==="unreachable")toast("مش قادر أوصل لإيميلك. اتأكد إن الإيميل مكتوب صح (زي name@gmail.com).");
+    else toast("حصلت مشكلة مؤقتة، جرّب تاني بعد شوية.");}}
+  catch(e){toast("النت قطع في النص. جرّب تاني.")}
+  cbtn.disabled=false;cbtn.textContent="اربط إيميلك"};
+ cf.appendChild(iem);cf.appendChild(hint);cf.appendChild(ipw);cf.appendChild(cbtn);c.appendChild(cf);
 }
 cb.onclick=()=>{if(panel){panel.remove();panel=null;return}panel=el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain");cb.after(panel);render(panel)};
 document.getElementById("cl").after(cb);
