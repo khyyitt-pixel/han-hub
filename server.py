@@ -2338,7 +2338,7 @@ def _acct_for_key(account_id, key):
 
 def _visit_count():
     try:
-        rows = sb_req("GET", "notes?title=like.visit:*&select=id&limit=1000") or []
+        rows = sb_req("GET", "notes?title=like.visit:*&created_at=gte.2026-12-04T22:00:00Z&select=id&limit=1000") or []
         return len(rows)
     except Exception:
         return None
