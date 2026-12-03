@@ -147,6 +147,7 @@ async function syncDown(){try{const r=await sb.from("chats").select("*");const r
   chats=chats.filter((c,i)=>c.msgs.length||c.id===curId||remote.find(x=>x.id===c.id));
   if(!chats.find(c=>c.id===curId))curId=latest();localStorage.setItem("curChat",curId);hist=cur().msgs;localStorage.setItem("chats2",JSON.stringify(chats));await pushAll();showChat();renderList()}catch(e){}}
 let vsel=localStorage.getItem("voice")||"f";
+if(!localStorage.getItem("uid"))localStorage.setItem("uid","u"+Math.random().toString(36).slice(2)+Date.now().toString(36));
 const tr=document.getElementById("tr"),clip=document.getElementById("clip");const log=document.getElementById("log"),t=document.getElementById("t"),act=document.getElementById("act"),rt=document.getElementById("rt"),chip=document.getElementById("chip"),fi=document.getElementById("fi");
 const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
