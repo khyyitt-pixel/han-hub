@@ -21,3 +21,4 @@ A free, general-purpose Egyptian-Arabic AI assistant (FastAPI + a multi-provider
 
 ## Deploy
 Set the provider keys as environment variables on the host (see `connectors.sql` for the Supabase schema). Never commit keys.
+- Mailbox security: connecting an account returns a one-time key; the server stores only its SHA-256 hash and every mailbox call (read, list, disconnect) must present that key. There is no user_id-based access to a mailbox.
