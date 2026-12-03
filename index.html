@@ -277,6 +277,7 @@ if(!fl.length&&/لخص\s*(ال)?(إيميلات|ايميلات|ميلات)/.test
 if(!fl.length&&/(الواجبات|كلاسروم|الكلاس|الكورسات)/.test(v)){classCmd();return}
 send(v,fl,null)}
 function escH(x){return (x||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function openMailPanel(){try{const b=[...document.querySelectorAll("button")].filter(x=>x.textContent.indexOf("الايميلات")>-1&&x.textContent.indexOf("أهم قسم")>-1)[0];if(!b)return;const p=b.nextElementSibling;if(!p||p.tagName!=="DIV")b.click()}catch(e){}}
 async function mailCmd(){
  const _acc=localStorage.getItem("mailacc")||"";
  if(_acc){
@@ -289,9 +290,9 @@ async function mailCmd(){
    scroll();return
   }catch(e){w0.classList.remove("typing");w0.textContent="مقدرتش أجيب إيميلات الحساب ده دلوقتي، جرب تاني 🙏";return}
  }
- if(!sb||!user){add("عشان أشوف إيميلاتك (قراءة بس، مش هقدر أبعت أو أمسح أي حاجة) سجل دخول بحساب جوجل الأول 🔒","b");gLogin();return}
+ if(!sb||!user){add("عشان أقرا إيميلك، اربطه الأول من قسم «الإيميلات» — بتكتب إيميلك وباسوردك وبس، قراءة فقط: مش ببعت ولا بمسح حاجة.","b");openMailPanel();return}
  const tok=sessionStorage.getItem("gtok");
- if(!tok){add("محتاج إذن قراءة الإيميلات من جوجل. سجل دخول تاني بنفس الحساب وهو هيطلب منك الإذن الجديد، وافق عليه وهتلاقيني جاهز 🔒","b");gLogin();return}
+ if(!tok){add("عشان أقرا إيميلك من غير إذن جوجل، اربطه من قسم «الإيميلات» — إيميلك وباسوردك وبس.","b");openMailPanel();return}
  const w=add("...بجيب أحدث الإيميلات 📬","b");w.classList.add("typing");
  try{
   const h={Authorization:"Bearer "+tok};
@@ -449,14 +450,14 @@ function renderAcc(){acc.innerHTML="";
   if(user){const e=document.createElement("div");e.className="em";e.textContent=user.email;acc.appendChild(e);
     const b=document.createElement("button");b.textContent="تبديل الحساب / تسجيل خروج";b.onclick=async()=>{await pushAll();await sb.auth.signOut()};acc.appendChild(b);return}
   const t0=document.createElement("div");t0.textContent="سجّل دخول عشان محادثاتك تتحفظ وتظهر على أي جهاز";acc.appendChild(t0);
-  const i=document.createElement("input");i.type="email";i.placeholder="your@email.com";acc.appendChild(i);
+  const i=document.createElement("input");i.type="email";i.placeholder="اكتب إيميلك";acc.appendChild(i);
   const b=document.createElement("button");b.className="pr";b.textContent="ابعتلي لينك الدخول";
   b.onclick=async()=>{const v=i.value.trim();if(!v.includes("@"))return;b.disabled=true;b.textContent="...";const r=await sb.auth.signInWithOtp({email:v,options:{emailRedirectTo:location.origin+"/"}});
     b.disabled=false;b.textContent="ابعتلي لينك الدخول";msg.textContent=r.error?("مقدرتش أبعت: "+r.error.message):"اتبعت لينك على إيميلك، افتحه وهتدخل تلقائي ✅"};
   acc.appendChild(b);
   const g=document.createElement("button");g.textContent="الدخول بحساب Google";g.onclick=async()=>{const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/",scopes:"https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly https://www.googleapis.com/auth/classroom.announcements.readonly",queryParams:{access_type:"offline",prompt:"consent"}}});if(r.error)msg.textContent="Google مش متفعل لسه"};acc.appendChild(g);g.style.display=GOOGLE_ON?"":"none";
   const msg=document.createElement("div");acc.appendChild(msg)}
-const GOOGLE_ON=true;
+const GOOGLE_ON=false;
 if(sb){sb.auth.onAuthStateChange((ev,s)=>{if(s&&s.provider_token)sessionStorage.setItem("gtok",s.provider_token);const was=user;user=s?s.user:null;renderAcc();
   if(ev==="SIGNED_OUT"){localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("mem");localStorage.removeItem("hist2");location.reload();return}
   if(user&&(!was||was.id!==user.id))syncDown()});sb.auth.getSession().then(r=>{if(r.data&&r.data.session){user=r.data.session.user;renderAcc();syncDown()}})}
@@ -515,7 +516,7 @@ async function render(c){
  try{const _ma=(()=>{try{return JSON.parse(localStorage.getItem("mailaccts")||"[]")}catch(e){return []}})();const d={accounts:_ma.map(x=>({id:x.id,provider:x.provider,email:x.email}))};(d.accounts||[]).forEach(a=>{const r=el("div","display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px;color:#cbbf9e");r.appendChild(el("span","flex:1;overflow:hidden;text-overflow:ellipsis",a.email));const _sel=localStorage.getItem("mailacc")===a.id;const pk=el("button","padding:3px 8px;border-radius:8px;border:1px solid "+(_sel?"#c9a227":"#3a3322")+";background:"+(_sel?"#c9a227":"transparent")+";color:"+(_sel?"#201806":"#f2d77c")+";font-size:11.5px;cursor:pointer",_sel?"✅ بيقرا من هنا":"اقرا من هنا");pk.onclick=()=>{if(localStorage.getItem("mailacc")===a.id)localStorage.removeItem("mailacc");else localStorage.setItem("mailacc",a.id);render(c)};r.appendChild(pk);const x=el("button","padding:3px 8px;border-radius:8px;border:1px solid #5a2a2a;background:transparent;color:#e08a8a;font-size:11.5px;cursor:pointer","فك الربط");x.onclick=async()=>{x.disabled=true;const _m=(()=>{try{return JSON.parse(localStorage.getItem("mailaccts")||"[]")}catch(e){return []}})();const _e=_m.find(z=>z.id===a.id)||{};await api("/connect/disconnect","POST",{account_id:a.id,mail_key:_e.key||""});localStorage.setItem("mailaccts",JSON.stringify(_m.filter(z=>z.id!==a.id)));render(c)};r.appendChild(x);list.appendChild(r)});if(!(d.accounts||[]).length)list.appendChild(el("div","font-size:12.5px;color:#9a8f6f","لسه مفيش ايميل مربوط."))}catch(e){list.appendChild(el("div","font-size:12.5px;color:#9a8f6f","مش قادر اجيب القايمة دلوقتي."))}
  // credentials first: email + password (or app password), read-only, stranger-friendly
  const cf=el("div","display:flex;flex-direction:column;gap:7px;margin-bottom:10px");
- const iem=el("input","padding:10px;border-radius:10px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:13px");iem.type="email";iem.dir="ltr";iem.placeholder="اكتب إيميلك (زي name@gmail.com)";
+ const iem=el("input","padding:10px;border-radius:10px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:13px");iem.type="email";iem.dir="ltr";iem.placeholder="اكتب إيميلك";
  const hint=el("div","font-size:12px;line-height:1.9;color:#cbbf9e;display:none");
  const ipw=el("input","padding:10px;border-radius:10px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:13px");ipw.type="password";ipw.dir="ltr";ipw.placeholder="الباسورد أو باسورد التطبيق";
  const cbtn=el("button","padding:11px;border-radius:11px;border:1px solid #c9a227;background:#1a1a24;color:#f2d77c;font-size:13.5px;font-weight:700;cursor:pointer","اربط إيميلك");
@@ -1075,7 +1076,7 @@ w.appendChild(d)}
 const gate=document.createElement("div");gate.className="gate";gate.style.display="none";document.body.appendChild(gate);
 function gset(html){gate.innerHTML='<div class="gc">'+html+'</div>';gate.style.display="flex"}
 function gclose(){gate.style.display="none"}
-function gLogin(){gset('<h2>HanHub</h2><p>مساعدك الشخصي: بيحفظ محادثاتك ويرد عليك في أي وقت.</p><button class="pr" id="gk">ابدأ من غير حساب</button><div class="sm">لو عايز محادثاتك تتزامن على أجهزتك، اكتب إيميلك:</div><input id="ge" type="email" placeholder="your@email.com"><button class="sm2" id="gs">ابعتلي لينك الدخول على الإيميل</button><div id="gm" class="sm"></div>');
+function gLogin(){gset('<h2>HanHub</h2><p>مساعدك الشخصي: بيحفظ محادثاتك ويرد عليك في أي وقت.</p><button class="pr" id="gk">ابدأ من غير حساب</button><div class="sm">لو عايز محادثاتك تتزامن على أجهزتك، اكتب إيميلك:</div><input id="ge" type="email" placeholder="اكتب إيميلك"><button class="sm2" id="gs">ابعتلي لينك الدخول على الإيميل</button><div id="gm" class="sm"></div>');
  gate.querySelector("#gs").onclick=async()=>{const v=gate.querySelector("#ge").value.trim();if(!v.includes("@"))return;const m=gate.querySelector("#gm");m.textContent="...";const r=await sb.auth.signInWithOtp({email:v,options:{emailRedirectTo:location.origin+"/"}});m.textContent=r.error?("مقدرتش أبعت: "+r.error.message):"اتبعت لينك على إيميلك، افتحه وهتدخل تلقائي ✅"};
  gate.querySelector("#gk").onclick=()=>{localStorage.setItem("gate","1");localStorage.setItem("keyd","1");gclose()}}
 function gKey(){if(localStorage.getItem("keyd")){gclose();return}
