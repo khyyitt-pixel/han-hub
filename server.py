@@ -63,6 +63,9 @@ def bot_get(url, n=400000, t=8):
         return r.geturl(), r.read(n).decode("utf-8", "ignore")
 
 def ddg(q, k=6):
+    tv = tavily_search(q, k)
+    if tv:
+        return [(t, u) for (t, u, _c) in tv]
     try:
         _, h = http_get("https://www.bing.com/search?setlang=ar&q=" + urllib.parse.quote(q), 400000, 8)
         out = []
@@ -87,6 +90,29 @@ def ddg(q, k=6):
         return []
 
 LASTERR = []
+
+TAVILY_KEY = os.environ.get("TAVILY_API_KEY", "")
+
+def tavily_search(q, k=6):
+    """Real web search via Tavily (free tier). Returns [(title, url, snippet)]."""
+    if not TAVILY_KEY:
+        return []
+    try:
+        req = urllib.request.Request("https://api.tavily.com/search",
+            data=json.dumps({"api_key": TAVILY_KEY, "query": q[:400], "max_results": k,
+                             "search_depth": "basic", "include_answer": False}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            d = json.loads(r.read().decode("utf-8", "ignore"))
+        out = []
+        for x in (d.get("results") or []):
+            u = x.get("url") or ""
+            if u.startswith("http"):
+                out.append((x.get("title") or u, u, (x.get("content") or "")[:500]))
+        return out
+    except Exception as e:
+        LASTERR.append("tavily: " + str(e)[:150])
+        return []
 def grounded_urls(prompt):
     """Ask Gemini with Google Search; return (text, list of real resolved urls)."""
     cfg = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())])
@@ -491,6 +517,9 @@ def ground_links(text):
             yt = yt_search(re.sub(r"(ابعتلي|هاتلي|عايز|لينك|رابط|يوتيوب|youtube|فيديو|video|على|علي|ل)\s*", " ", text)[:120].strip() or text[:100])
             for ti, u in yt:
                 out += "\n- " + ti + " : " + u
+        tv = tavily_search(text[:200], 5)
+        for t_, u_, c_ in tv[:4]:
+            out += "\n- " + t_ + " : " + u_ + "\n  " + re.sub(r"\s+", " ", c_)[:300]
         res = ddg(text[:150])
         if not res:
             t, urls = grounded_urls("ابحث وارجع مصادر حقيقية للطلب ده: " + text[:300])
@@ -2225,6 +2254,31 @@ CONNECT_LAST_ERR = {"where": "", "msg": ""}
 def _conn_err(where, e):
     CONNECT_LAST_ERR["where"] = where
     CONNECT_LAST_ERR["msg"] = str(e)[:300]
+
+def _visit_count():
+    try:
+        rows = sb_req("GET", "notes?title=like.visit:*&select=id&limit=1000") or []
+        return len(rows)
+    except Exception:
+        return None
+
+@app.post("/visit")
+def visit(b: dict = Body(...)):
+    uid = (b.get("user_id") or "").strip()[:64]
+    if not uid:
+        return {"ok": False}
+    key = "visit:" + uid
+    try:
+        rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote(key) + "&select=id&limit=1") or []
+        if not rows:
+            db_exec(lambda: sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": key, "body": "", "items": [], "status": None}), "visit_ins")
+    except Exception as e:
+        LASTERR.append("visit: " + str(e)[:120])
+    return {"ok": True, "count": _visit_count()}
+
+@app.get("/stats")
+def stats():
+    return {"visitors": _visit_count(), "tavily": bool(TAVILY_KEY)}
 
 @app.get("/connect/list")
 def connect_list(user_id: str = ""):
