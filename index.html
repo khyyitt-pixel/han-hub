@@ -624,6 +624,19 @@ cb.onclick=function(){if(panel){panel.remove();panel=null;return}
  SITES.forEach(function(s){const a=document.createElement("a");a.href=s[1];a.target="_blank";a.rel="noopener";a.textContent=s[0];a.style.cssText="display:block;padding:9px;margin:6px 0;border-radius:9px;border:1px solid #6b5a22;color:#f2d77c;text-decoration:none;font-size:12.5px;text-align:right";panel.appendChild(a)});
  cb.after(panel)};
 document.getElementById("cl").after(cb)})();
+// real visitor counter (one row per browser, nothing personal) + what makes this different from a chatbot
+(function(){
+ const box=document.createElement("div");box.style.cssText="margin-top:8px;padding:8px 10px;border-radius:10px;border:1px dashed #3a3322;color:#9a8f75;font-size:11.5px;line-height:1.8";box.textContent="\u{1F465} مستخدمين: ...";
+ const fr=document.createElement("div");fr.style.cssText="margin-top:8px;padding:9px 10px;border-radius:10px;border:1px solid #3a3322;background:#101017;color:#cbbf9e;font-size:11.5px;line-height:1.8;white-space:pre-line";
+ fr.textContent="HanHub مش بس بيجاوب زيه زي أي شات: بيقرا إيميلك ويقولك الجديد، ويفتحلك الموقع الرسمي ويسجلك فيه، ويجهزلك حجزك — كله بحسابك انت.";
+ const em=[...document.querySelectorAll("button")].find(function(b){return b.textContent.indexOf("أهم قسم")>=0});
+ if(em){em.after(fr);fr.after(box)}else{const cl=document.getElementById("cl");cl.after(fr);fr.after(box)}
+ (async function(){try{
+   const r=await fetch("/visit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:localStorage.getItem("uid")||""})});
+   const d=await r.json();
+   box.textContent="\u{1F465} مستخدمين: "+(d.count==null?"—":d.count)+" — كل متصفح بيتحسب مرة واحدة";
+  }catch(e){box.textContent="\u{1F465} مستخدمين: —"}})();
+})();
 // night mode: pure-black AMOLED theme, saved across sessions
 (function(){const rt=document.documentElement;
 function apply(on){if(on){rt.style.setProperty("--bg","#000000");rt.style.setProperty("--panel","#0a0a0c")}else{rt.style.removeProperty("--bg");rt.style.removeProperty("--panel")}localStorage.setItem("night",on?"1":"");nb2.textContent=on?"☀️ وضع النهار":"🌙 وضع الليل"}
