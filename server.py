@@ -10,7 +10,8 @@ from google.genai import types
 BASE = Path(__file__).parent
 MAX_TURNS = 20
 MODELS = ["gemini-3-flash-preview", "gemini-flash-latest"]
-SYSTEM = ("انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
+SYSTEM = ("انت بتقدر تفتح اللينكات: أي لينك بيبعته المستخدم بيتحمل محتواه تلقائي في السيرفر وبيظهرلك، فممنوع منعا باتا تقول \"مش قادر أفتح روابط\" أو تديله خطوات يعملها بنفسه ببرامج خارجية. لو محتوى لينك معين ماتحمّلش هيتقالك في الرسالة، ساعتها وضح ده في سطر واحد بس. "
+    "انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
           "لو المستخدم كتب بلغة تانية رد بلغته. انت خبير برمجة (بايثون وجافاسكريبت وويب وسيرفرات) وبتشرح بوضوح وتدي كود شغال لما يتطلب. "
           "فكر خطوة بخطوة في المسائل الصعبة وارجع تتأكد من حاجات الحسابات والمعلومات قبل ما ترد. لو الطلب مش واضح اسأل سؤال توضيحي واحد قصير بدل ما تخمن. "
           "لو محتاج معلومة حديثة (اخبار، اسعار، مواعيد) استخدم البحث في جوجل وقول انك بحثت. متخترعش معلومات؛ لو مش متأكد قول كده. "
@@ -793,6 +794,76 @@ def extract_file_text(mime, raw, name):
         LASTERR.append("extract: " + str(e)[:150])
     return ""
 
+AR_FONT = Path(__file__).parent / "fonts" / "Amiri-Regular.ttf"
+def make_pdf(text, title="HanHub"):
+    """Build a real PDF with proper Arabic (RTL + shaping) from plain text. Returns bytes or None."""
+    try:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.pdfgen import canvas as _cv
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+    except Exception as e:
+        LASTERR.append("pdfimp: " + str(e)[:150])
+        return None
+    try:
+        pdfmetrics.registerFont(TTFont("amiri", str(AR_FONT)))
+    except Exception as e:
+        LASTERR.append("pdffont: " + str(e)[:150])
+        return None
+    def shape(x):
+        try:
+            return get_display(arabic_reshaper.reshape(x))
+        except Exception:
+            return x
+    buf = io.BytesIO()
+    c = _cv.Canvas(buf, pagesize=A4)
+    W, H = A4
+    ML, MR, MT, MB = 56, 56, 64, 56
+    maxw = W - ML - MR
+    y = H - MT
+    def newpage():
+        nonlocal y
+        c.showPage()
+        c.setFont("amiri", 12)
+        y = H - MT
+    c.setTitle(shape(title)[:120])
+    c.setFont("amiri", 16)
+    c.drawRightString(W - MR, y, shape(title)[:90])
+    y -= 14
+    c.setLineWidth(0.6)
+    c.line(ML, y, W - MR, y)
+    y -= 20
+    c.setFont("amiri", 12)
+    for para in (text or "").split("\n"):
+        words = para.split()
+        if not words:
+            y -= 14
+            if y < MB:
+                newpage()
+            continue
+        line = ""
+        for w in words:
+            cand = (line + " " + w).strip()
+            if pdfmetrics.stringWidth(shape(cand), "amiri", 12) <= maxw:
+                line = cand
+            else:
+                if y < MB:
+                    newpage()
+                c.drawRightString(W - MR, y, shape(line))
+                y -= 18
+                line = w
+        if line:
+            if y < MB:
+                newpage()
+            c.drawRightString(W - MR, y, shape(line))
+            y -= 18
+    c.save()
+    return buf.getvalue()
+
+PDF_INTENT_RX = re.compile(r"(حول|حوّل|اعمل|جهز|اطبع|احفظ|نزّل|نزل|صدّر|صدر|ابعت|اديني|عايز|محتاج)?[^\n]{0,40}?(pdf|بي دي اف|بى دى اف)|^(pdf|بي دي اف)$", re.I)
+
 def csv_summary(raw):
     try:
         txt = raw.decode("utf-8", "ignore")
@@ -1485,6 +1556,10 @@ def build_grounding_extra(text, persona, skip_know=False):
     if urlctx:
         extra += " محتوى الصفحة اللي بعتها (لخصها أو جاوب أي سؤال عنها، والتزم بالمحتوى المرفق فقط واذكر مصدره):" + urlctx
         sources.extend(urlsrcs)
+        if not re.sub(URL_FETCH_RX, "", text or "").strip():
+            extra += " المستخدم بعت اللينك لوحده من غير طلب واضح: لخص المحتوى في نقاط قصيرة بالمصري واسأله لو عايز حاجة معينة منه."
+    elif URL_FETCH_RX.search(text or ""):
+        extra += " [المستخدم بعت لينك بس تحميل محتواه فشل (الموقع بيحتاج JavaScript او تسجيل دخول او رفض الطلب). قوله في سطر واحد ان محتوى اللينك ده بالذات ماتحمّلش، واطلب منه يلصق النص او يقول عايز ايه منه. ممنوع تقول انك مش بتفتح روابط عموما - انت بتحمل محتوى اللينكات النصية تلقائي وبتنجح عادة، وممنوع تديله خطوات يعملها هو بنفسه زي برامج او ادوات خارجية.]"
     if persona.startswith("lang:"):
         lg = re.sub(r"[^\w \u0600-\u06FF()-]", "", persona[5:])[:30]
         extra += (" [وضع معلم لغات: " + lg + "] انت معلم " + lg + " صبور. اشرح بالعربي المصري وعلّم من مستوى A1 وطلع تدريجيا. ابدأ بسؤاله عن مستواه لو لسه معرفتش. "
@@ -1587,6 +1662,7 @@ def chat(m: Msg, request: Request):
     text = m.text.strip()[:4000]
     atts = []
     csv_parts = []
+    extracted_docs = []
     for f in ([m.file] if m.file else []) + list(m.files):
         if not f.mime.startswith(OK_MIME):
             return JSONResponse({"reply": "نوع الملف ده مش مدعوم. جرب صورة أو PDF أو نص أو صوت."})
@@ -1604,6 +1680,7 @@ def chat(m: Msg, request: Request):
         if not f.mime.startswith(("image/", "audio/")):
             ftxt = extract_file_text(f.mime, raw, f.name)
             if ftxt and ftxt.strip():
+                extracted_docs.append(ftxt.strip()[:6000])
                 text = (text + "\n\n[محتوى الملف «" + (f.name or "ملف") + "»]:\n" + ftxt.strip()[:6000]).strip()
                 continue
         atts.append(types.Part.from_bytes(data=raw, mime_type=f.mime))
@@ -1685,7 +1762,8 @@ def chat(m: Msg, request: Request):
             db_exec(lambda: sb_req("POST", "jobs", {"user_id": m.user_id[:80], "payload": {"text": text, "persona": m.persona, "voice": m.voice, "memory": merged_mem, "history": turns[:-1][-MAX_TURNS * 2:]}, "status": "pending", "attempts": 0, "created": int(time.time())}), "job")
             jr = db_exec(lambda: sb_req("GET", "jobs?user_id=eq." + urllib.parse.quote(m.user_id) + "&status=eq.pending&order=id.desc&limit=1&select=id"), "jobid") or []
             job_id = jr[0]["id"] if jr else None
-        if (m.stream or request.query_params.get("stream")) and not atts:
+        pdf_intent = bool(PDF_INTENT_RX.search(nq or ""))
+        if (m.stream or request.query_params.get("stream")) and not atts and not pdf_intent:
             def gen():
                 full = ""
                 try:
@@ -1728,6 +1806,15 @@ def chat(m: Msg, request: Request):
             LASTERR.append("pool: " + str(e2)[:200])
         return JSONResponse({"reply": last_resort()})
     out = add_sources(post_process(reply, settings, m), sources)
+    if pdf_intent:
+        content = out.get("reply", "")
+        if extracted_docs and len(content) < 300:
+            content = "\n\n".join(extracted_docs)
+        pdf_bytes = make_pdf(content[:12000], title="HanHub")
+        if pdf_bytes:
+            out["pdf"] = {"name": "hanhub-document.pdf", "data": base64.b64encode(pdf_bytes).decode()}
+        else:
+            out["reply"] = (out.get("reply") or "") + "\n\n(مقدرتش أولّد ملف الـPDF المرة دي - جرب تاني بعد شوية 🙏)"
     if job_id:
         db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
     return out
