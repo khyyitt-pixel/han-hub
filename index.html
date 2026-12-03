@@ -462,6 +462,8 @@ if(sb){sb.auth.onAuthStateChange((ev,s)=>{if(s&&s.provider_token)sessionStorage.
   if(user&&(!was||was.id!==user.id))syncDown()});sb.auth.getSession().then(r=>{if(r.data&&r.data.session){user=r.data.session.user;renderAcc();syncDown()}})}
 renderAcc();
 (function(){const k=document.createElement("button");k.className="kb";const upd=()=>{k.textContent=localStorage.getItem("ukey")?"مفتاح Gemini الخاص بيا: مفعّل (اضغط للتغيير)":"استخدم مفتاح Gemini الخاص بيا"};upd();
+const owner=()=>!!localStorage.getItem("ukey")||/[?&]owner=1/.test(location.search);
+k.style.display=owner()?"":"none";
 k.onclick=()=>{const v=prompt("الصق مفتاح Gemini الخاص بيك (بيتخزن في متصفحك بس، سيبه فاضي لو عايز تلغيه):","");if(v===null)return;const t=v.trim();if(t)localStorage.setItem("ukey",t);else localStorage.removeItem("ukey");upd()};
 document.getElementById("cl").after(k)})();
 document.querySelector(".brand").onclick=()=>{const c=cur();const n=prompt("اسم المحادثة:",c.title);if(n&&n.trim()){c.title=cp(n.trim(),60);saveChats();renderList()}};
@@ -645,7 +647,7 @@ document.getElementById("cl").after(cb)})();
 (function(){
  const box=document.createElement("div");box.style.cssText="margin-top:8px;padding:8px 10px;border-radius:10px;border:1px dashed #3a3322;color:#9a8f75;font-size:11.5px;line-height:1.8";box.textContent="\u{1F465} مستخدمين: ...";
  const fr=document.createElement("div");fr.style.cssText="margin-top:8px;padding:9px 10px;border-radius:10px;border:1px solid #3a3322;background:#101017;color:#cbbf9e;font-size:11.5px;line-height:1.8;white-space:pre-line";
- fr.textContent="HanHub مش بس بيجاوب زيه زي أي شات: بيقرا إيميلك ويقولك الجديد، ويفتحلك الموقع الرسمي ويسجلك فيه، ويجهزلك حجزك — كله بحسابك انت.";
+ fr.textContent="HanHub مش بس بيجاوب زيه زي أي شات: بيفتحلك الموقع الرسمي ويسجلك فيه، ويجهزلك حجزك — كله بحسابك انت. وقسم الإيميل لسه بنكمله: هيقرا صندوقك من غير ما تعمل حساب مايكروسوفت أو جوجل.";
  const em=[...document.querySelectorAll("button")].find(function(b){return b.textContent.indexOf("أهم قسم")>=0});
  if(em){em.after(fr);fr.after(box)}else{const cl=document.getElementById("cl");cl.after(fr);fr.after(box)}
  (async function(){try{
@@ -1073,10 +1075,9 @@ w.appendChild(d)}
 const gate=document.createElement("div");gate.className="gate";gate.style.display="none";document.body.appendChild(gate);
 function gset(html){gate.innerHTML='<div class="gc">'+html+'</div>';gate.style.display="flex"}
 function gclose(){gate.style.display="none"}
-function gLogin(){gset('<h2>HanHub</h2><p>سجّل دخول عشان محادثاتك تتحفظ وتظهر على أي جهاز.</p><button class="pr gg" id="gg"><svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> تسجيل الدخول بحساب Google</button><div id="gm" class="sm"></div><div class="sm">أو بالإيميل:</div><input id="ge" type="email" placeholder="your@email.com"><button class="sm2" id="gs">ابعتلي لينك الدخول على الإيميل</button><button id="gk" class="sm">تخطي والدخول من غير حساب</button>');
- gate.querySelector("#gg").onclick=async()=>{const m=gate.querySelector("#gm");m.textContent="...";const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/",scopes:"https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly https://www.googleapis.com/auth/classroom.announcements.readonly",queryParams:{access_type:"offline",prompt:"consent"}}});if(r.error)m.textContent="دخول Google لسه مش متفعل. استخدم الإيميل او تخطى دلوقتي."};
+function gLogin(){gset('<h2>HanHub</h2><p>مساعدك الشخصي: بيحفظ محادثاتك ويرد عليك في أي وقت.</p><button class="pr" id="gk">ابدأ من غير حساب</button><div class="sm">لو عايز محادثاتك تتزامن على أجهزتك، اكتب إيميلك:</div><input id="ge" type="email" placeholder="your@email.com"><button class="sm2" id="gs">ابعتلي لينك الدخول على الإيميل</button><div id="gm" class="sm"></div>');
  gate.querySelector("#gs").onclick=async()=>{const v=gate.querySelector("#ge").value.trim();if(!v.includes("@"))return;const m=gate.querySelector("#gm");m.textContent="...";const r=await sb.auth.signInWithOtp({email:v,options:{emailRedirectTo:location.origin+"/"}});m.textContent=r.error?("مقدرتش أبعت: "+r.error.message):"اتبعت لينك على إيميلك، افتحه وهتدخل تلقائي ✅"};
- gate.querySelector("#gk").onclick=()=>{localStorage.setItem("gate","1");gKey()}}
+ gate.querySelector("#gk").onclick=()=>{localStorage.setItem("gate","1");localStorage.setItem("keyd","1");gclose()}}
 function gKey(){if(localStorage.getItem("keyd")){gclose();return}
  gset('<h2>اعمل مفتاح الذكاء الاصطناعي</h2><p>المفتاح ده مجاني وبيخليك تستخدم HanHub من غير حدود مشتركة مع حد. هيتخزن في متصفحك بس.</p><ol><li>افتح Google AI Studio من الزر تحت.</li><li>سجّل بحساب جوجل واضغط <b>Create API key</b>.</li><li>انسخ المفتاح (بيبدأ بـ AIza).</li><li>ارجع هنا والصقه في الخانة واضغط حفظ.</li></ol><a class="b" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">افتح Google AI Studio</a><input id="gkey" placeholder="AIza..." autocomplete="off"><button class="pr" id="gsv">إنشاء/حفظ المفتاح</button><div id="gm" class="sm"></div><button id="go">افتح التطبيق</button><button id="gsk" class="sm">استخدم مفتاح التطبيق</button>');
  gate.querySelector("#gsv").onclick=()=>{const v=gate.querySelector("#gkey").value.trim();const m=gate.querySelector("#gm");if(!/^[\w-]{30,}$/.test(v)){m.textContent="المفتاح مش شكله صح، انسخه كامل من AI Studio";return}localStorage.setItem("ukey",v);localStorage.setItem("keyd","1");m.textContent="اتحفظ ✅";const kb=document.querySelector(".kb");if(kb)kb.textContent="مفتاح Gemini الخاص بيا: مفعّل (اضغط للتغيير)"};
