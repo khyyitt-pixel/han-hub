@@ -1,4 +1,4 @@
-import os, time, base64, io, re, wave, json, csv, contextvars, urllib.request, urllib.parse, html as htmllib, secrets, hashlib, socket
+import os, time, base64, io, re, wave, json, csv, contextvars, urllib.request, urllib.parse, html as htmllib, secrets, hashlib, socket, array, sys
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, Request, Body
@@ -1957,6 +1957,50 @@ class TTSReq(BaseModel):
     text: str
     voice: str = "f"
 
+def _pcm_to_wav(pcm, rate=24000, target=0.84, fade_ms=8):
+    """16-bit PCM -> WAV with real headroom and clean edges.
+
+    The model's raw PCM arrives close to 0 dBFS; writing it straight into a WAV
+    leaves no headroom, so playback clips and crackles. Attenuate (never boost)
+    to a -1.5 dBFS target, then fade the first/last few ms so the clip cannot
+    pop at its boundaries.
+    """
+    if isinstance(pcm, str):
+        pcm = base64.b64decode(pcm)
+    pcm = bytes(pcm[: (len(pcm) // 2) * 2])
+    a = array.array("h")
+    a.frombytes(pcm)
+    if sys.byteorder == "big":
+        a.byteswap()
+    n = len(a)
+    peak = 0
+    for x in a:
+        if x > peak:
+            peak = x
+        elif -x > peak:
+            peak = -x
+    ceiling = int(target * 32767)
+    gain = (ceiling / peak) if peak > ceiling else 1.0
+    fade = min(int(rate * fade_ms / 1000), n // 2) or 1
+    out = array.array("h", bytes(2 * n))
+    for i in range(n):
+        y = a[i] * gain
+        if i < fade:
+            y *= i / fade
+        elif i >= n - fade:
+            y *= (n - i) / fade
+        if y > 32767:
+            y = 32767
+        elif y < -32768:
+            y = -32768
+        out[i] = int(y)
+    if sys.byteorder == "big":
+        out.byteswap()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(out.tobytes())
+    return buf.getvalue()
+
 @app.post("/tts")
 def tts(r: TTSReq):
     VOICE = VOICES.get(r.voice, VOICES["f"])
@@ -1974,10 +2018,8 @@ def tts(r: TTSReq):
             try:
                 resp = tts_client().models.generate_content(model=model, contents=prompt, config=cfg)
                 pcm = resp.candidates[0].content.parts[0].inline_data.data
-                buf = io.BytesIO()
-                with wave.open(buf, "wb") as w:
-                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(pcm)
-                return {"audio": base64.b64encode(buf.getvalue()).decode(), "mime": "audio/wav", "voice": VOICE, "model": model}
+                wav = _pcm_to_wav(pcm)
+                return {"audio": base64.b64encode(wav).decode(), "mime": "audio/wav", "voice": VOICE, "model": model}
             except Exception as e:
                 last = str(e)
                 if any(x in last for x in ("503", "UNAVAILABLE", "429")):
