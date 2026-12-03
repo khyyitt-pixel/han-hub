@@ -1105,6 +1105,25 @@ def push_sub(p: PushSub):
         LASTERR.append("push-sub: " + str(e)[:150])
         return {"ok": False}
 
+@app.post("/mail/watch-subscribe")
+def mail_watch_subscribe(b: dict = Body(...)):
+    """Bind a push subscription to one mailbox. Only the holder of that mailbox's key can bind it,
+    so a new-mail push can never reach a device that did not connect that mailbox."""
+    acc = _acct_for_key(b.get("account_id"), b.get("mail_key"))
+    if not acc:
+        return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    sub = b.get("sub") or {}
+    if not isinstance(sub, dict) or not sub.get("endpoint"):
+        return JSONResponse({"ok": False, "error": "bad_sub"}, status_code=400)
+    owner = "acct:" + str(acc["id"])
+    try:
+        db_exec(lambda: sb_req("DELETE", "push_subs?user_id=eq." + urllib.parse.quote(owner)), "watch_sub_del")
+        db_exec(lambda: sb_req("POST", "push_subs", {"user_id": owner, "sub": sub}), "watch_sub")
+        return {"ok": True}
+    except Exception as e:
+        LASTERR.append("watch-sub: " + str(e)[:150])
+        return {"ok": False}
+
 class Rem(BaseModel):
     user_id: str = ""
     minutes: int = 5
@@ -1156,14 +1175,16 @@ def tick(secret: str = ""):
     # ---- standing email watch: one shared scheduler for every connected mailbox ----
     mailed = 0
     try:
-        waccs = sb_req("GET", "conn_accounts?status=eq.active&select=id,user_id,provider,email,enc_secret&limit=20") or []
+        # the mailbox watch only runs while real credential entry is open
+        waccs = (sb_req("GET", "conn_accounts?status=eq.active&select=id,user_id,provider,email,enc_secret&limit=20") if MAIL_CONNECT_OPEN else []) or []
         for wacc in waccs:
             try:
                 wmsgs = mail_list(wacc, "", 6)
                 if not wmsgs:
                     continue
+                wowner = "acct:" + str(wacc["id"])
                 wkey = "watch:" + str(wacc["id"])
-                wrows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(wacc["user_id"]) + "&title=eq." + urllib.parse.quote(wkey) + "&select=id,body&limit=1") or []
+                wrows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(wowner) + "&title=eq." + urllib.parse.quote(wkey) + "&select=id,body&limit=1") or []
                 wseen, wnote = [], None
                 if wrows:
                     wnote = wrows[0]["id"]
@@ -1175,7 +1196,7 @@ def tick(secret: str = ""):
                 wfresh = [m for m in wmsgs if m.get("id") and m.get("id") not in wseen]
                 if wseen and wfresh:
                     m0 = wfresh[0]
-                    wsubs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(wacc["user_id"]) + "&select=sub&limit=1") or []
+                    wsubs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(wowner) + "&select=sub&limit=1") or []
                     if wsubs:
                         wtxt = ((m0.get("from") or "")[:38] + ": " + (m0.get("subject") or "")[:70]).strip(": ")
                         if send_push(wsubs[0]["sub"], "📬 إيميل جديد على " + str(wacc.get("email") or ""), wtxt):
@@ -1184,7 +1205,7 @@ def tick(secret: str = ""):
                 if wnote:
                     db_exec(lambda: sb_req("PATCH", "notes?id=eq." + wnote, {"body": json.dumps(wnew)}), "watch_up")
                 else:
-                    db_exec(lambda: sb_req("POST", "notes", {"user_id": wacc["user_id"], "kind": "note", "title": wkey, "body": json.dumps(wnew), "items": []}), "watch_ins")
+                    db_exec(lambda: sb_req("POST", "notes", {"user_id": wowner, "kind": "note", "title": wkey, "body": json.dumps(wnew), "items": []}), "watch_ins")
             except Exception as e:
                 LASTERR.append("watch: " + str(e)[:150])
     except Exception as e:
@@ -2119,6 +2140,8 @@ GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
 MS_OAUTH_CLIENT_ID = os.environ.get("MS_OAUTH_CLIENT_ID", "")
 MS_OAUTH_CLIENT_SECRET = os.environ.get("MS_OAUTH_CLIENT_SECRET", "")
 CONNECT_REDIRECT_BASE = os.environ.get("CONNECT_REDIRECT_BASE", "https://han-hub-omega.vercel.app")
+# real mailbox credentials stay closed to the public build until the owner gate is verified
+MAIL_CONNECT_OPEN = os.environ.get("MAIL_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
 GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly"
 MS_SCOPES = "offline_access Mail.Read"
 
@@ -2163,6 +2186,8 @@ def b64url_json(seg):
 
 @app.get("/connect/probe")
 def connect_probe(user_id: str = ""):
+    if not MAIL_CONNECT_OPEN:
+        return JSONResponse({"ok": False, "error": "owner_only"}, status_code=403)
     if not user_id:
         return {"ok": False, "error": "no_user"}
     try:
@@ -2316,6 +2341,9 @@ def connect_cb_ms(code: str = "", state: str = "", error: str = ""):
 
 @app.post("/connect/imap")
 def connect_imap(b: dict = Body(...)):
+    if not MAIL_CONNECT_OPEN:
+        return JSONResponse({"ok": False, "error": "owner_only",
+                             "hint": "ربط الإيميل بالباسورد مقفول في النسخة العامة دلوقتي. جرّب الدخول بحساب Google."}, status_code=403)
     user_id = (b.get("user_id") or "").strip()
     host, port, email, pw = (b.get("host") or "").strip(), int(b.get("port") or 993), (b.get("email") or "").strip(), b.get("password") or ""
     if not (user_id and host and email and pw):
@@ -2597,12 +2625,24 @@ def mail_list(acc, q="", maxn=8):
     return out
 
 @app.get("/mail/messages")
-def mail_messages(account_id: str = "", mail_key: str = "", q: str = "", max: int = 8):
-    acc = _acct_for_key(account_id, mail_key)
+def mail_messages(request: Request, account_id: str = "", mail_key: str = "", q: str = "", max: int = 8):
+    acc = _acct_for_key(account_id, request.headers.get("x-mail-key") or mail_key)
     if not acc:
         return JSONResponse({"error": "not_authorized"}, status_code=403)
     try:
         msgs = mail_list(acc, q, max)
+        return {"accounts": [{"account": acc["email"], "provider": acc["provider"], "messages": msgs}]}
+    except Exception as e:
+        LASTERR.append("mail_list: " + str(e)[:200])
+        return {"accounts": [{"account": acc["email"], "provider": acc["provider"], "messages": [], "error": "fetch_failed", "detail": str(e)[:200]}]}
+
+@app.post("/mail/inbox")
+def mail_inbox(b: dict = Body(...)):
+    acc = _acct_for_key(b.get("account_id"), b.get("mail_key"))
+    if not acc:
+        return JSONResponse({"error": "not_authorized"}, status_code=403)
+    try:
+        msgs = mail_list(acc, (b.get("q") or "").strip(), int(b.get("max") or 8))
         return {"accounts": [{"account": acc["email"], "provider": acc["provider"], "messages": msgs}]}
     except Exception as e:
         LASTERR.append("mail_list: " + str(e)[:200])
@@ -2617,10 +2657,13 @@ def mail_draft(b: dict = Body(...)):
     acc = _acct_for_key(acc_id, b.get("mail_key"))
     if not acc:
         return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    user_id = (b.get("user_id") or "").strip()
+    if not user_id:
+        return JSONResponse({"ok": False, "error": "missing_fields"}, status_code=400)
     token = secrets.token_urlsafe(16)
     exp = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
     db_exec(lambda: sb_req("POST", "conn_approvals", {"token": token, "user_id": user_id, "account_id": acc_id, "action": "send", "payload": {"to": to, "subject": subject, "body": body}, "expires_at": exp}), "conn_appr")
-    return {"ok": True, "approve_token": token, "preview": {"from": acc[0]["email"], "to": to, "subject": subject, "body": body[:500]}}
+    return {"ok": True, "approve_token": token, "preview": {"from": acc.get("email"), "to": to, "subject": subject, "body": body[:500]}}
 
 @app.post("/mail/send")
 def mail_send(b: dict = Body(...)):
