@@ -1752,6 +1752,14 @@ def chat(m: Msg, request: Request):
             _prevs = [t["text"] for t in turns[:-1] if t["role"] == "model" and t["text"].strip()]
             if _prevs:
                 pdf_pick = _prevs[-1]
+                _stop = set("حول حولي حوّل اللي فوق ده دي دة بتاع بتاعه الملخص الرد الرسالة الكلام قلته كتبته البحث النص اعمل اعملي طلع جاهز من على في عن انا لو سمحت يا بي اف ال بdf pdf بي دي اف".split())
+                _kw = [w for w in re.split(r"\s+", nq) if len(w) > 2 and w not in _stop]
+                if _kw:
+                    for _p in reversed(_prevs[-8:]):
+                        _np = norm(_p)
+                        if any(w in _np for w in _kw):
+                            pdf_pick = _p
+                            break
     if len(nq) < 60 and re.search(r"مين (اللي )?(عملك|طورك|صنعك|برمجك|مطورك|صانعك)|مين المطور|مين مطورك|عرفني بنفسك|اتكلم عن نفسك|انت مين|مين انت|عرف نفسك", nq):
         _out = {"reply": "أنا أداة ذكاء اصطناعي، مساعد شخصي بسيط، والمطور بتاعي المهندس أنور زكريا. بقدر أساعدك في كل حاجة عموما، وخصوصا في البرمجة والذكاء الاصطناعي.", "settings": {}, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
@@ -2596,7 +2604,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-03-05:55"
+APP_VER = "2026-12-03-06:50"
 
 @app.get("/version")
 def version():
