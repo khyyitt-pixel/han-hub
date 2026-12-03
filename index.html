@@ -1086,9 +1086,9 @@ function gKey(){if(localStorage.getItem("keyd")){gclose();return}
  gate.querySelector("#gsv").onclick=()=>{const v=gate.querySelector("#gkey").value.trim();const m=gate.querySelector("#gm");if(!/^[\w-]{30,}$/.test(v)){m.textContent="المفتاح مش شكله صح، انسخه كامل من AI Studio";return}localStorage.setItem("ukey",v);localStorage.setItem("keyd","1");m.textContent="اتحفظ ✅";const kb=document.querySelector(".kb");if(kb)kb.textContent="مفتاح Gemini الخاص بيا: مفعّل (اضغط للتغيير)"};
  gate.querySelector("#go").onclick=()=>{if(!localStorage.getItem("ukey")&&!localStorage.getItem("keyd")){localStorage.setItem("keyd","1")}gclose()};
  gate.querySelector("#gsk").onclick=()=>{localStorage.setItem("keyd","1");gclose()}}
-function gCheck(){if(!sb){return}if(user){if(!localStorage.getItem("keyd"))gKey()}else if(!localStorage.getItem("gate"))gLogin()}
+function gCheck(){if(!sb){return}if(user){if(!localStorage.getItem("keyd")){localStorage.setItem("keyd","1");gclose()}}else if(!localStorage.getItem("gate"))gLogin()}
 setTimeout(gCheck,900);
-if(sb)sb.auth.onAuthStateChange((ev)=>{if(ev==="SIGNED_IN"){localStorage.setItem("gate","1");if(!localStorage.getItem("keyd"))gKey();else gclose()}});
+if(sb)sb.auth.onAuthStateChange((ev)=>{if(ev==="SIGNED_IN"){localStorage.setItem("gate","1");if(!localStorage.getItem("keyd")){localStorage.setItem("keyd","1");gclose()}else gclose()}});
 renderList();
 upd();
 
