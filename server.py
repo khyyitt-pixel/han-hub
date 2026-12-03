@@ -51,7 +51,7 @@ def client():
         _client = genai.Client(api_key=get_key(), http_options=types.HttpOptions(api_version="v1beta"))
     return _client
 
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept-Language": "ar,en;q=0.8"}
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36", "Accept-Language": "ar,en;q=0.8"}
 def http_get(url, n=400000, t=7):
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=t) as r:
@@ -1515,7 +1515,15 @@ def fetch_url_context(text, k=2, cap=2600):
         try:
             if not _ssrf_ok(u):
                 continue
-            fu, h = http_get(u, 500000, 6)
+            try:
+                fu, h = http_get(u, 500000, 6)
+            except Exception as e1:
+                LASTERR.append("urlfetch1: " + str(e1)[:100])
+                try:
+                    fu, h = http_get(u, 500000, 9)
+                except Exception as e2:
+                    LASTERR.append("urlfetch2: " + str(e2)[:100])
+                    fu, h = u, http_get("https://r.jina.ai/" + u, 300000, 12)[1]
             t = strip_html(h)[:cap].strip()
             if len(t) < 60:
                 continue
@@ -2583,7 +2591,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-03-04:36"
+APP_VER = "2026-12-03-04:44"
 
 @app.get("/version")
 def version():
