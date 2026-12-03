@@ -2368,6 +2368,8 @@ def _ms_access(acc):
 
 def _imap_parts(acc):
     sc = (acc.get("scopes") or "")
+    if sc.startswith("k=") and "|" in sc:
+        sc = sc.split("|", 1)[1]
     host, port = "", 993
     if sc.startswith("imap:"):
         bits = sc.split(":")
@@ -2456,6 +2458,11 @@ def imap_list(acc, q="", maxn=8):
                 return out
             subj, frm = _h("Subject")[:140], _h("From")[:80]
             snip = body.decode("utf-8", "ignore") if body else ""
+            if snip and len(snip) > 40 and re.fullmatch(r"[A-Za-z0-9+/=\s]+", snip):
+                try:
+                    snip = base64.b64decode(re.sub(r"\s+", "", snip)).decode("utf-8", "ignore")
+                except Exception:
+                    pass
             snip = re.sub(r"\s+", " ", snip).strip()[:200]
             if q:
                 hay = (subj + " " + frm + " " + snip).lower()
@@ -2893,7 +2900,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-03-11:15"
+APP_VER = "2026-12-03-11:40"
 
 @app.get("/version")
 def version():
