@@ -1,4 +1,4 @@
-import os, time, base64, io, re, wave, json, csv, contextvars, urllib.request, urllib.parse, html as htmllib, secrets, hashlib
+import os, time, base64, io, re, wave, json, csv, contextvars, urllib.request, urllib.parse, html as htmllib, secrets, hashlib, socket
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, Request, Body
@@ -2175,6 +2175,138 @@ def reminders_delete(b: dict = Body(...)):
         return JSONResponse({"ok": False}, status_code=400)
     db_exec(lambda: sb_req("DELETE", "rems?id=eq." + rid + "&user_id=eq." + urllib.parse.quote(user_id)), "rems_del")
     return {"ok": True}
+
+# ================= form filling assistant (user-confirmed, sensitive values never in chat) =================
+def _ssrf_ok(url):
+    try:
+        u = urllib.parse.urlparse(url)
+        if u.scheme not in ("http", "https"):
+            return False
+        host = (u.hostname or "").lower()
+        if not host or host == "localhost" or host.endswith(".local"):
+            return False
+        ip = socket.gethostbyname(host)
+        p = [int(x) for x in ip.split(".")]
+        if p[0] in (0, 10, 127) or (p[0] == 169 and p[1] == 254) or (p[0] == 172 and 16 <= p[1] <= 31) or (p[0] == 192 and p[1] == 168):
+            return False
+        return True
+    except Exception:
+        return False
+
+def _fetch_page(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        raw = r.read(2_000_000)
+        ct = r.headers.get("Content-Type", "")
+    enc = "utf-8"
+    m = re.search(r"charset=([\w-]+)", ct)
+    if m:
+        enc = m.group(1)
+    return raw.decode(enc, "ignore")
+
+def _tag_attrs(s):
+    out = {}
+    for m in re.finditer(r"([\w-]+)\s*=\s*(?:\u0022([^\u0022]*)\u0022|'([^']*)'|([^\s>]+))", s):
+        out[m.group(1).lower()] = m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else m.group(4))
+    return out
+
+def _parse_forms(page, base):
+    labels = {}
+    for m in re.finditer(r"<label[^>]*for=[\u0022']([^\u0022']+)[\u0022'][^>]*>(.*?)</label>", page, re.S | re.I):
+        labels[m.group(1)] = re.sub(r"<[^>]+>", "", m.group(2)).strip()
+    forms = []
+    for fm in re.finditer(r"<form([^>]*)>(.*?)</form>", page, re.S | re.I):
+        attrs, body = _tag_attrs(fm.group(1)), fm.group(2)
+        action = urllib.parse.urljoin(base, attrs.get("action", "")) if attrs.get("action") else base
+        method = attrs.get("method", "GET").upper()
+        fields, hidden = [], {}
+        for t in re.finditer(r"<(input|textarea|select)([^>]*)>(.*?)</\1>|<(input)([^>]*)/?>", body, re.S | re.I):
+            if t.group(4):
+                tag, ats, inner = "input", _tag_attrs(t.group(5)), ""
+            else:
+                tag, ats, inner = t.group(1).lower(), _tag_attrs(t.group(2)), t.group(3) or ""
+            name = ats.get("name", "")
+            if not name:
+                continue
+            ftype = ats.get("type", "text").lower() if tag == "input" else tag
+            if ftype in ("submit", "button", "image", "reset", "file"):
+                continue
+            if ftype == "hidden":
+                hidden[name] = ats.get("value", "")
+                continue
+            fid = ats.get("id", "")
+            label = labels.get(fid) or ats.get("placeholder") or ats.get("aria-label") or name
+            f = {"name": name[:80], "label": label[:120], "type": ftype,
+                 "required": ("required" in ats) or ats.get("aria-required") == "true"}
+            if tag == "select":
+                opts = []
+                for om in re.finditer(r"<option([^>]*)>(.*?)</option>", inner, re.S | re.I):
+                    oa = _tag_attrs(om.group(1))
+                    txt = re.sub(r"<[^>]+>", "", om.group(2)).strip()
+                    opts.append({"value": (oa.get("value", txt))[:80], "label": txt[:80]})
+                f["options"] = opts[:60]
+            if ftype in ("radio", "checkbox"):
+                f["value"] = ats.get("value", "")[:80]
+            fields.append(f)
+            if len(fields) >= 60:
+                break
+        if fields:
+            forms.append({"action": action, "method": method, "fields": fields, "hidden": hidden})
+    return forms
+
+@app.get("/form/inspect")
+def form_inspect(url: str = ""):
+    url = (url or "").strip()
+    if not url or not _ssrf_ok(url):
+        return JSONResponse({"ok": False, "error": "bad_url"}, status_code=400)
+    try:
+        page = _fetch_page(url)
+        forms = _parse_forms(page, url)
+        if not forms:
+            return JSONResponse({"ok": False, "error": "no_form"}, status_code=404)
+        return {"ok": True, "forms": forms}
+    except Exception as e:
+        LASTERR.append("form_inspect: " + str(e)[:150])
+        return JSONResponse({"ok": False, "error": "fetch_failed"}, status_code=502)
+
+@app.post("/form/fill")
+def form_fill(b: dict = Body(...)):
+    url = (b.get("url") or "").strip()
+    idx = int(b.get("form_index") or 0)
+    values = b.get("values") or {}
+    if not url or not _ssrf_ok(url) or not isinstance(values, dict) or len(values) > 80:
+        return JSONResponse({"ok": False, "error": "bad_request"}, status_code=400)
+    try:
+        page = _fetch_page(url)
+        forms = _parse_forms(page, url)
+        if idx >= len(forms):
+            return JSONResponse({"ok": False, "error": "no_form"}, status_code=404)
+        form = forms[idx]
+        payload = list(form["hidden"].items())
+        allowed = {f["name"] for f in form["fields"]}
+        for k, v in values.items():
+            if k not in allowed:
+                continue
+            if isinstance(v, list):
+                payload += [(k, str(x)[:2000]) for x in v[:20]]
+            else:
+                payload.append((k, str(v)[:2000]))
+        data = urllib.parse.urlencode(payload).encode()
+        if form["method"] == "GET":
+            sep = "&" if "?" in form["action"] else "?"
+            req = urllib.request.Request(form["action"] + sep + data.decode(), headers={"User-Agent": "Mozilla/5.0"})
+        else:
+            req = urllib.request.Request(form["action"], data=data, method="POST",
+                                         headers={"User-Agent": "Mozilla/5.0", "Content-Type": "application/x-www-form-urlencoded"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            status = r.status
+            final_url = r.url
+        return {"ok": 200 <= status < 400, "status": status, "final_url": final_url[:300]}
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "status": e.code, "final_url": url[:300]}
+    except Exception as e:
+        LASTERR.append("form_fill: " + str(e)[:150])
+        return JSONResponse({"ok": False, "error": "submit_failed"}, status_code=502)
 
 @app.get("/health")
 def health():
