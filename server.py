@@ -815,7 +815,16 @@ def make_pdf(text, title="HanHub"):
     except Exception as e:
         LASTERR.append("pdfimp: " + str(e)[:150])
         return None
-    text = "\n".join(l for l in (text or "").splitlines() if not re.search(r"اتفضل ملف|جاهز للتحميل|اضغط للتحميل", l)).strip()
+    _ls = [l for l in (text or "").splitlines() if not re.search(r"اتفضل|جاهز للتحميل|اضغط للتحميل|للتحميل تحت|مقدرتش أولّد", l)]
+    while _ls and not _ls[-1].strip():
+        _ls.pop()
+    while _ls and _ls[-1].strip().endswith("؟"):
+        _ls.pop()
+        while _ls and not _ls[-1].strip():
+            _ls.pop()
+    while _ls and (not _ls[0].strip() or (len(_ls[0].strip()) < 70 and re.match(r"^(اتفضل|تحت امرك|من عيني|دي نسخة|ده الملخص|ده التقرير)", _ls[0].strip()))):
+        _ls.pop(0)
+    text = "\n".join(_ls).strip()
     try:
         pdfmetrics.registerFont(TTFont("amiri", str(AR_FONT)))
     except Exception as e:
