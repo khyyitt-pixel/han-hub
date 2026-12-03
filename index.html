@@ -423,6 +423,8 @@ k.onclick=()=>{const v=prompt("الصق مفتاح Gemini الخاص بيك (ب�
 document.getElementById("cl").after(k)})();
 document.querySelector(".brand").onclick=()=>{const c=cur();const n=prompt("اسم المحادثة:",c.title);if(n&&n.trim()){c.title=cp(n.trim(),60);saveChats();renderList()}};
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+let __ver=null;async function verCheck(){try{const r=await fetch("/version?t="+Date.now(),{cache:"no-store"});const j=await r.json();if(!__ver)__ver=j.v;else if(j.v!==__ver){try{add("نسخة جديدة من التطبيق جهزت — ثانية وبيحدّث نفسه 🔄","b")}catch(e){}setTimeout(()=>location.reload(),1800)}}catch(e){}}
+setInterval(verCheck,60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)verCheck()});setTimeout(verCheck,4000);
 (function(){const sa=matchMedia("(display-mode: standalone)").matches||navigator.standalone;if(sa)return;let dp=null;
 const b=document.createElement("button");b.className="kb";b.textContent="📲 ثبّت التطبيق على موبايلك";
 b.onclick=async()=>{if(dp){dp.prompt();dp=null;return}
