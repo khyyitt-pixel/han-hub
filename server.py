@@ -2094,7 +2094,7 @@ def connect_cb_google(code: str = "", state: str = "", error: str = ""):
         return RedirectResponse("/?connected=google&mail=" + urllib.parse.quote(email))
     except Exception as e:
         LASTERR.append("cb-google: " + str(e)[:200])
-        return RedirectResponse("/?conn_error=exchange")
+        return RedirectResponse("/?conn_error=exchange&d=" + urllib.parse.quote(str(e)[:80]))
 
 @app.get("/connect/callback/microsoft")
 def connect_cb_ms(code: str = "", state: str = "", error: str = ""):
