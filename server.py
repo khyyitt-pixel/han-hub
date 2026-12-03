@@ -2018,6 +2018,20 @@ def b64url_json(seg):
     seg += "=" * (-len(seg) % 4)
     return json.loads(base64.urlsafe_b64decode(seg.encode()))
 
+@app.get("/connect/probe")
+def connect_probe(user_id: str = ""):
+    if not user_id:
+        return {"ok": False, "error": "no_user"}
+    try:
+        _conn_upsert(user_id, "imap", "probe-hanhub@example.com", "x", "probe")
+    except Exception as e:
+        return {"ok": False, "stage": "upsert", "error": str(e)[:300]}
+    rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&email=eq.probe-hanhub%40example.com&select=id,provider,email,status&limit=1") or []
+    if rows:
+        db_exec(lambda: sb_req("DELETE", "conn_accounts?id=eq." + rows[0]["id"]), "probe_del")
+        return {"ok": True, "stored": True, "row": rows[0]}
+    return {"ok": False, "stage": "readback", "error": "row not found after upsert"}
+
 @app.get("/connect/health")
 def connect_health():
     return {"client_id_set": bool(GOOGLE_OAUTH_CLIENT_ID), "client_id_tail": GOOGLE_OAUTH_CLIENT_ID[-14:] if GOOGLE_OAUTH_CLIENT_ID else "",
@@ -2622,7 +2636,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-03-09:35"
+APP_VER = "2026-12-03-09:40"
 
 @app.get("/version")
 def version():
