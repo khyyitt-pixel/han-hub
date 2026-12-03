@@ -358,6 +358,7 @@ async function send(v,fl,voice){
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   if(imgs.length){const ks=[];for(const f of imgs){const k="a"+Date.now()+"i"+ks.length;await idbPut(k,b64blob(f.data,f.mime));ks.push(k)}uExtra={imgs:ks}}
   try{
+    if(window.__rpimgP){const ri=await window.__rpimgP;window.__rpimgP=null;if(ri)fl=(fl||[]).concat([ri])}
     if(window.__rpimg){fl=(fl||[]).concat([window.__rpimg]);window.__rpimg=null}
     const body=JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice,has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||"",reply_to:window.__rp||"",user_id:localStorage.getItem("uid")||"",stream:true});window.__rp="";window.__rpbar&&window.__rpbar();
     let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
@@ -492,7 +493,7 @@ async function render(c){
  sv.onclick=async()=>{sv.disabled=true;st.textContent="بجرب ادخل على السيرفر...";try{const d=await api("/connect/imap","POST",{user_id:uid(),host:F.host.value.trim(),port:F.port.value.trim()||"993",email:F.email.value.trim(),password:F.password.value});if(d.ok){st.textContent="تم الربط ✅";F.password.value="";render(c)}else st.textContent=d.hint||("اتعذر الربط: "+(d.error||"خطأ"))}catch(e){st.textContent="حصلت مشكلة، جرب تاني"}sv.disabled=false};
  form.appendChild(sv);form.appendChild(st);
 }
-cb.onclick=()=>{if(panel){panel.remove();panel=null;return}panel=el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");cb.after(panel);render(panel)};
+cb.onclick=()=>{if(panel){panel.remove();panel=null;return}panel=el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain");cb.after(panel);render(panel)};
 document.getElementById("cl").after(cb);})();
 // night mode: pure-black AMOLED theme, saved across sessions
 (function(){const rt=document.documentElement;
@@ -736,7 +737,7 @@ ob.after(op)})();
 // UX fix pack: sticky primary actions, collapsible tools grid, chat-intent tool openers
 (function(){
 const st=document.createElement("style");
-st.textContent=".htoolpanel{max-height:62vh!important;overflow-y:auto!important;overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch!important}.acc{flex:none!important;max-height:72vh;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior:contain}#cl{flex:1 1 auto!important;min-height:70px}.dp{overscroll-behavior:contain}.pdfcard{display:inline-block;margin-top:8px;padding:10px 14px;border-radius:12px;background:#1d2b36;color:#e8dfc8 !important;text-decoration:none;border:1px solid #c9a227;font-weight:700}"
+st.textContent=".htoolpanel{max-height:62vh!important;overflow-y:auto!important;overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch!important}.acc{flex:none!important;max-height:72vh;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior:contain}#cl{flex:1 1 auto!important;min-height:70px}.dp{overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior:contain}.pdfcard{display:inline-block;margin-top:8px;padding:10px 14px;border-radius:12px;background:#1d2b36;color:#e8dfc8 !important;text-decoration:none;border:1px solid #c9a227;font-weight:700}"
 +".htoolgo{display:block!important;width:100%!important;box-sizing:border-box!important;padding:13px!important;font-size:15.5px!important;font-weight:bold!important;background:#f2d77c!important;color:#141414!important;border:none!important;border-radius:12px!important;margin-top:10px!important;position:sticky!important;bottom:0!important;box-shadow:0 -4px 12px rgba(0,0,0,.45)!important;z-index:5!important}";
 document.head.appendChild(st);
 const GO=/اعمل الكولاج|اعمل الفيديو|افحص الفورم|تأكيد وتعبئة/;
@@ -926,9 +927,11 @@ lg.addEventListener("pointerdown",e=>{sx=e.clientX;sy=e.clientY;row=e.target.clo
 lg.addEventListener("pointerup",e=>{const dx=e.clientX-sx,dy=e.clientY-sy;if(!row||Math.abs(dx)<60||Math.abs(dy)>Math.abs(dx)/2){row=null;return}
  const tx=row.querySelector(".tx");let s=tx?tx.textContent.trim():"";if(!s)s=row.querySelector("img")?"صورة":"رسالة صوتية";
  window.__rp=s.slice(0,600);
- const qim=row.querySelector("img.pic");if(qim&&qim.src&&qim.src.indexOf("data:")===0){window.__rpimg={mime:qim.src.slice(5,qim.src.indexOf(";")),data:qim.src.split(",")[1],name:"replied-image.jpg"};if(!tx||!tx.textContent.trim())window.__rp="صورة من المحادثة (مرفقة تاني مع الرسالة)"}else window.__rpimg=null;
+ const qim=row.querySelector("img.pic");window.__rpimgP=null;
+ if(qim&&qim.src){window.__rpimgP=(async()=>{try{if(qim.src.indexOf("data:")===0)return {mime:qim.src.slice(5,qim.src.indexOf(";")),data:qim.src.split(",")[1],name:"replied-image.jpg"};const bl=await (await fetch(qim.src)).blob();return await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res({mime:bl.type||"image/jpeg",data:String(fr.result).split(",")[1],name:"replied-image.jpg"});fr.onerror=()=>res(null);fr.readAsDataURL(bl)})}catch(e){return null}})();
+ if(!tx||!tx.textContent.trim())window.__rp="صورة من المحادثة (مرفقة تاني مع الرسالة)"}
  window.__rpbar();row.animate([{transform:"translateX("+(dx>0?20:-20)+"px)"},{transform:"none"}],180);try{navigator.vibrate&&navigator.vibrate(20)}catch(x){}document.getElementById("t").focus();row=null});
-window.__reply=function(r){const tx=r.querySelector(".tx");window.__rp=(tx?tx.textContent:"رسالة").trim().slice(0,600);const qim=r.querySelector("img.pic");if(qim&&qim.src&&qim.src.indexOf("data:")===0){window.__rpimg={mime:qim.src.slice(5,qim.src.indexOf(";")),data:qim.src.split(",")[1],name:"replied-image.jpg"}}else window.__rpimg=null;window.__rpbar()};
+window.__reply=function(r){const tx=r.querySelector(".tx");window.__rp=(tx?tx.textContent:"رسالة").trim().slice(0,600);const qim=r.querySelector("img.pic");window.__rpimgP=null;if(qim&&qim.src){window.__rpimgP=(async()=>{try{if(qim.src.indexOf("data:")===0)return {mime:qim.src.slice(5,qim.src.indexOf(";")),data:qim.src.split(",")[1],name:"replied-image.jpg"};const bl=await (await fetch(qim.src)).blob();return await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res({mime:bl.type||"image/jpeg",data:String(fr.result).split(",")[1],name:"replied-image.jpg"});fr.onerror=()=>res(null);fr.readAsDataURL(bl)})}catch(e){return null}})()}window.__rpbar()};
 })();
 
 (async function(){try{
