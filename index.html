@@ -809,21 +809,22 @@ if(frm)frm.addEventListener("submit",()=>{try{const inp=[...frm.querySelectorAll
 const BTN5="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
 const vb=vel("button",BTN5,"🎬 فيديو من وصف");
 const vpan=vel("div","display:none;background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");
-vpan.appendChild(vel("div","font-size:14px;margin-bottom:8px;color:#f2d77c","🎬 اكتب وصف وانا اعملك فيديو قصير: 4 مشاهد متولدة + تعليق صوتي بصوتي، من غير موسيقى"));
+vpan.appendChild(vel("div","font-size:14px;margin-bottom:8px;color:#f2d77c","🎬 اكتب وصف وانا اعملك فيديو قصير: 4 مشاهد متولدة + تعليق صوتي لو متاح، من غير موسيقى"));
 const ta5=vel("textarea","display:block;width:100%;box-sizing:border-box;margin:4px 0 8px;padding:8px;border-radius:8px;border:1px solid #3a3322;background:#101018;color:#e8dfc8;font-size:13px","");
 ta5.rows=3;ta5.placeholder="مثال: غروب على كورنيش النيل، مراكب شراعية عدية، سماء برتقالية...";vpan.appendChild(ta5);
 const go5=vel("button",BTN5,"🎬 اعمل الفيديو");go5.style.margin="0";vpan.appendChild(go5);
 const st5=vel("div","font-size:12px;color:#b09a55;margin-top:6px","");vpan.appendChild(st5);
 const out5=vel("div","margin-top:10px");vpan.appendChild(out5);
-async function mkFrame(prompt){try{const r=await fetch("/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
+async function mkFrame(prompt){for(let a=0;a<2;a++){try{const r=await fetch("/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
  const d=await r.json();if(d.image){const im=new Image();im.src="data:"+(d.mime||"image/png")+";base64,"+d.image;
- await new Promise((res,rej)=>{im.onload=res;im.onerror=rej});return im}}catch(e){}return null}
+ await new Promise((res,rej)=>{im.onload=res;im.onerror=rej});return im}}catch(e){}if(!a)await new Promise(r=>setTimeout(r,5000))}return null}
 go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textContent="اكتب وصف اوضح شوية.";return}
  if(typeof MediaRecorder==="undefined"||!document.createElement("canvas").captureStream){st5.textContent="المتصفح ده مش بيدعم تجميع الفيديو — جرب كروم على الموبايل او الكمبيوتر.";return}
  go5.disabled=true;out5.innerHTML="";
  try{
   const N=4,frames=[];
   for(let i=0;i<N;i++){st5.textContent="برسم مشهد "+(i+1)+" من "+N+"...";
+   if(i)await new Promise(r=>setTimeout(r,3000));
    const im=await mkFrame(desc+" — cinematic still, scene "+(i+1)+" of "+N+", different camera angle, no text");
    frames.push(im)}
   st5.textContent="بسجل التعليق الصوتي...";
@@ -860,7 +861,7 @@ go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textCont
   const blob=new Blob(chunks,{type:"video/webm"}),url=URL.createObjectURL(blob);
   const v=vel("video","width:100%;border-radius:10px;border:1px solid #6b5a22");v.src=url;v.controls=true;v.playsInline=true;out5.appendChild(v);
   const dl5=vel("a",BTN5,"⬇️ حمل الفيديو");dl5.style.margin="8px 0 0";dl5.style.display="inline-block";dl5.style.textDecoration="none";dl5.href=url;dl5.download="hanhub-video.webm";out5.appendChild(dl5);
-  st5.textContent="جاهز ✅ "+(audioBuf?("مدته "+Math.round(audioDur)+" ثانية بصوتي"):("بدون صوت — التعليق الصوتي مش متاح دلوقتي"));
+  st5.textContent="جاهز ✅ ("+frames.filter(Boolean).length+" من "+N+" مشاهد متولدة) "+(audioBuf?("مدته "+Math.round(audioDur)+" ثانية بصوتي"):("بدون صوت — التعليق الصوتي مش متاح دلوقتي"));
  }catch(e){st5.textContent="حصلت مشكلة في التجميع، جرب تاني."}
  go5.disabled=false};
 vb.onclick=()=>{vpan.style.display=vpan.style.display==="none"?"block":"none"};
