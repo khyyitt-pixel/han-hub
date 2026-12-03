@@ -236,7 +236,7 @@ fi.onchange=async()=>{if(uploading)return;const fs=[...fi.files].slice(0,3);fi.v
       if(f.size>2900000){add("الملف "+f.name+" كبير، الحد 3 ميجا.","b");failed=true;continue}
       out.push({mime:f.type||"text/plain",data:b64(await f.arrayBuffer()),name:f.name});ok=true
     }catch(e){}
-    if(!ok&&!failed){add("مقدرتش أجهز الملف "+f.name+" — جرب تاني أو ملف مختلف.","b");failed=true}
+    if(!ok&&!failed&&!out.some(o=>o.name===f.name)){add("مقدرتش أجهز الملف "+f.name+" — جرب تاني أو ملف مختلف.","b");failed=true}
   }
   uploading=false;setPend(out.slice(0,3));
   if(failed&&!out.length){chip.style.display="block";chip.textContent="⚠️ الملف ماتجهزش — الرسالة مش هتتبعت من غيره. اضغط هنا للإلغاء وجرب تاني."}
