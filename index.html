@@ -217,10 +217,11 @@ t.oninput=upd;
 const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)};
 document.getElementById("clip").onclick=()=>fi.click();
 let uploading=false;
-fi.onchange=async()=>{const fs=[...fi.files].slice(0,3);fi.value="";if(!fs.length)return;
+fi.onchange=async()=>{if(uploading)return;const fs=[...fi.files].slice(0,3);fi.value="";if(!fs.length)return;
   uploading=true;chip.style.display="block";chip.textContent="⏳ بيجهز "+fs.map(f=>f.name).join("، ")+"... (ثانية والإرسال يفتح)";upd();
   const out=pends.slice();let failed=false;
   for(const f of fs){
+    if(out.some(o=>o.name===f.name))continue;
     let ok=false;
     try{
       if(f.type.startsWith("image/")){
