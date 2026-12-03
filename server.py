@@ -628,13 +628,22 @@ def call_model_stream(turns, voice=False, extra="", mem=""):
             LASTERR.append("stream " + model + ": " + str(e)[:150])
     raise last if last else Exception("no model")
 
-def pool_call(turns, voice=False, extra="", mem=""):
+def pool_call(turns, voice=False, extra="", mem="", atts=None):
     sysi = SYSTEM + STYLE + GROUND + mem + (VOICE_NOTE if voice else "") + extra
     msgs = [{"role": "system", "content": sysi}] + [{"role": ("assistant" if t["role"] == "model" else "user"), "content": t["text"]} for t in turns]
+    imgs = []
+    for p in (atts or []):
+        try:
+            if p.inline_data and str(p.inline_data.mime_type).startswith("image/"):
+                imgs.append({"type": "image_url", "image_url": {"url": "data:" + p.inline_data.mime_type + ";base64," + base64.b64encode(p.inline_data.data).decode()}})
+        except Exception:
+            pass
+    if imgs:
+        msgs[-1]["content"] = [{"type": "text", "text": msgs[-1]["content"]}] + imgs
     last = "no provider"
     k = os.environ.get("OPENROUTER_API_KEY", "")
     if k:
-        for mdl in OR_MODELS:
+        for mdl in (["google/gemini-2.0-flash-exp:free", "openrouter/free"] + OR_MODELS if imgs else OR_MODELS):
             try:
                 req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
                     data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(),
@@ -696,7 +705,7 @@ def gen_reply(turns, atts, voice, extra, mem):
             res["e1"] = e
     def run_pool():
         try:
-            res["r2"] = pool_call(turns, voice, extra, mem)
+            res["r2"] = pool_call(turns, voice, extra, mem, atts)
         except Exception as e:
             res["e2"] = e
     tg = threading.Thread(target=run_gem, daemon=True)
@@ -758,6 +767,31 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
 def norm(x):
     x = re.sub(r"[\u064B-\u065F\u0640]", "", x)
     return x.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ى", "ي").replace("ة", "ه")
+
+def extract_file_text(mime, raw, name):
+    """Server-side text extraction so the model always receives file CONTENT (txt/docx/pdf)."""
+    nm = (name or "").lower()
+    try:
+        if mime.startswith("text/") or nm.endswith((".txt", ".md", ".json", ".log", ".py", ".js", ".html", ".css")):
+            return raw.decode("utf-8", "ignore")
+        if nm.endswith(".docx") or mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+            import zipfile, io
+            z = zipfile.ZipFile(io.BytesIO(raw))
+            xml = z.read("word/document.xml").decode("utf-8", "ignore")
+            xml = re.sub(r"</w:p>", "\n", xml)
+            return htmllib.unescape(re.sub(r"<[^>]+>", "", xml))
+        if mime == "application/pdf" or nm.endswith(".pdf"):
+            try:
+                import io
+                from pypdf import PdfReader
+                rd = PdfReader(io.BytesIO(raw))
+                return "\n".join((pg.extract_text() or "") for pg in rd.pages[:30])
+            except Exception as e:
+                LASTERR.append("pdf: " + str(e)[:150])
+                return ""
+    except Exception as e:
+        LASTERR.append("extract: " + str(e)[:150])
+    return ""
 
 def csv_summary(raw):
     try:
@@ -1566,6 +1600,11 @@ def chat(m: Msg, request: Request):
             cs = csv_summary(raw)
             if cs:
                 csv_parts.append(cs)
+                continue
+        if not f.mime.startswith(("image/", "audio/")):
+            ftxt = extract_file_text(f.mime, raw, f.name)
+            if ftxt and ftxt.strip():
+                text = (text + "\n\n[محتوى الملف «" + (f.name or "ملف") + "»]:\n" + ftxt.strip()[:6000]).strip()
                 continue
         atts.append(types.Part.from_bytes(data=raw, mime_type=f.mime))
     if atts and not text:
