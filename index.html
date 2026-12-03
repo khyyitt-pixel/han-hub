@@ -215,14 +215,28 @@ function upd(){if(mr)return;act.textContent=(t.value.trim()||pends.length)?"➤"
 t.oninput=upd;
 const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)};
 document.getElementById("clip").onclick=()=>fi.click();
-fi.onchange=async()=>{const fs=[...fi.files].slice(0,3);fi.value="";const out=pends.slice();
+let uploading=false;
+fi.onchange=async()=>{const fs=[...fi.files].slice(0,3);fi.value="";if(!fs.length)return;
+  uploading=true;chip.style.display="block";chip.textContent="⏳ بيجهز "+fs.map(f=>f.name).join("، ")+"... (ثانية والإرسال يفتح)";upd();
+  const out=pends.slice();let failed=false;
   for(const f of fs){
-    if(f.type.startsWith("image/")){const u=URL.createObjectURL(f);const im=new Image();await new Promise(r=>{im.onload=r;im.src=u});
-      const k=Math.min(1,1280/Math.max(im.width,im.height));const c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);
-      out.push({mime:"image/jpeg",data:c.toDataURL("image/jpeg",.82).split(",")[1],name:f.name});continue}
-    if(f.size>2900000){add("الملف كبير، الحد 3 ميجا.","b");continue}
-    out.push({mime:f.type||"text/plain",data:b64(await f.arrayBuffer()),name:f.name})}
-  setPend(out.slice(0,3))};
+    try{
+      if(f.type.startsWith("image/")){
+        try{const u=URL.createObjectURL(f);const im=new Image();
+          await new Promise((res,rej)=>{im.onload=res;im.onerror=rej;im.src=u;setTimeout(rej,8000)});
+          const k=Math.min(1,1280/Math.max(im.width,im.height))||1;const c=document.createElement("canvas");c.width=Math.max(1,im.width*k);c.height=Math.max(1,im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+          out.push({mime:"image/jpeg",data:c.toDataURL("image/jpeg",.82).split(",")[1],name:f.name});continue
+        }catch(ie){
+          if(f.size>2900000){add("الصورة "+f.name+" كبيرة أوي ومش بتتقرا، الحد 3 ميجا. جرب تاخدها سكرينشوت وتبعتها.","b");failed=true;continue}
+          out.push({mime:f.type,data:b64(await f.arrayBuffer()),name:f.name});continue}
+      }
+      if(f.size>2900000){add("الملف "+f.name+" كبير، الحد 3 ميجا.","b");failed=true;continue}
+      out.push({mime:f.type||"text/plain",data:b64(await f.arrayBuffer()),name:f.name})
+    }catch(e){add("مقدرتش أجهز الملف "+f.name+" — جرب تاني أو ملف مختلف.","b");failed=true}
+  }
+  uploading=false;setPend(out.slice(0,3));
+  if(failed&&!out.length){chip.style.display="block";chip.textContent="⚠️ الملف ماتجهزش — الرسالة مش هتتبعت من غيره. اضغط هنا للإلغاء وجرب تاني."}
+  upd()};
 function wav(ab){const d=ab.getChannelData(0),n=d.length,v=new DataView(new ArrayBuffer(44+n*2));const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
   w(0,"RIFF");v.setUint32(4,36+n*2,true);w(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,ab.sampleRate,true);v.setUint32(28,ab.sampleRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n*2,true);
   for(let i=0;i<n;i++){const s=Math.max(-1,Math.min(1,d[i]));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true)}return v.buffer}
@@ -241,9 +255,9 @@ async function startRec(){
     act.classList.add("rec");act.textContent="➤";act.title="ابعت"}
   catch(e){add("محتاج تسمح للمايك من المتصفح.","b")}}
 tr.onclick=()=>{if(mr){cancelled=true;mr.stop()}};
-act.onclick=()=>{if(mr){mr.stop();return}if(t.value.trim()||pends.length){doSend();return}startRec()};
+act.onclick=()=>{if(mr){mr.stop();return}if(uploading)return;if(t.value.trim()||pends.length){doSend();return}startRec()};
 act.addEventListener("pointerdown",e=>{if(t.value.trim()||pends.length)e.preventDefault()});
-function doSend(){const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);
+function doSend(){if(uploading)return;const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);
 if(!navigator.onLine){if(fl.length){alert("المرفقات محتاجة نت، ابعت نص بس وهو هيتنفذ لما النت يرجع");return}
  obAdd({v:v,rp:window.__rp||""});window.__rp="";window.__rpbar&&window.__rpbar();
  const w=add(v,"u");const mt=w.closest(".m").querySelector(".meta")||w.parentElement;
@@ -300,7 +314,7 @@ async function classCmd(){
   w.classList.remove("typing");
   w.innerHTML="كورساتك على Classroom:<br><br>"+out.join("<br><br>");
   scroll()}catch(e){w.classList.remove("typing");w.textContent="مقدرتش أجيب بيانات Classroom دلوقتي، جرب تاني 🙏"}}
-document.getElementById("f").onsubmit=e=>{e.preventDefault();
+document.getElementById("f").onsubmit=e=>{e.preventDefault();if(uploading)return;
  const vv=(t.value||"").trim();
  const sm=vv.match(/(?:شغل|شغّل|شغلي|شغّلي|اسمع|عايز اسمع|هات)\s*(?:لي|ليّا)?\s*(?:سورة|سوره)\s+([\u0600-\u06FF\s]{2,30})\s*$/u);
  const am=vv.match(/^(https?:\/\/\S+\.mp3(?:\?\S*)?)\s*$/i);
