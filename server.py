@@ -2012,8 +2012,8 @@ GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
 MS_OAUTH_CLIENT_ID = os.environ.get("MS_OAUTH_CLIENT_ID", "")
 MS_OAUTH_CLIENT_SECRET = os.environ.get("MS_OAUTH_CLIENT_SECRET", "")
 CONNECT_REDIRECT_BASE = os.environ.get("CONNECT_REDIRECT_BASE", "https://han-hub-omega.vercel.app")
-GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.send"
-MS_SCOPES = "offline_access Mail.Read Mail.ReadWrite Mail.Send"
+GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly"
+MS_SCOPES = "offline_access Mail.Read"
 
 def _vkey():
     return hashlib.sha256(CONNECT_VAULT_KEY.encode()).digest() if CONNECT_VAULT_KEY else None
@@ -2159,8 +2159,15 @@ def connect_cb_google(code: str = "", state: str = "", error: str = ""):
         _conn_upsert(user_id, "google", email, tok.get("refresh_token") or tok.get("access_token"), GMAIL_SCOPES)
         return RedirectResponse("/?connected=google&mail=" + urllib.parse.quote(email))
     except Exception as e:
-        LASTERR.append("cb-google: " + str(e)[:200])
-        return RedirectResponse("/?conn_error=exchange&d=" + urllib.parse.quote(str(e)[:80]))
+        detail = str(e)
+        try:
+            if hasattr(e, "read"):
+                detail = detail + " | " + e.read().decode("utf-8", "ignore")[:200]
+        except Exception:
+            pass
+        LASTERR.append("cb-google: " + detail[:200])
+        _conn_err("google-token", detail)
+        return RedirectResponse("/?conn_error=exchange&d=" + urllib.parse.quote(detail[:120]))
 
 @app.get("/connect/callback/microsoft")
 def connect_cb_ms(code: str = "", state: str = "", error: str = ""):
@@ -2205,13 +2212,19 @@ def connect_imap(b: dict = Body(...)):
     except Exception as e:
         msg = str(e).lower()
         if "authentication" in msg or "credential" in msg or "login" in msg:
-            return {"ok": False, "error": "auth_failed", "hint": "البروفايدر رافض تسجيل الدخول بباسورد. جرب باسورد تطبيق (App Password) او اربط بحساب جوجل/مايكروسوفت من الزرارين فوق."}
+            return {"ok": False, "error": "auth_failed", "hint": "المزود رافض تسجيل الدخول بالباسورد. لو إيميل الجامعة مايكروسوفت: مايكروسوفت مقفلة الباسورد خلاص (بتقبل OAuth بس)، فالحل تحويل الرسايل لجيميل او باسورد تطبيق لو الجامعة بتسمح."}
         return {"ok": False, "error": "unreachable", "hint": "مش قادر اوصل للسيرفر ده. اتاكد من اسم الهوست والبورت (الغالب imap على بورت 993)."}
     enc = vault_enc(pw)
     if not enc:
         return JSONResponse({"ok": False, "error": "vault_not_configured"}, status_code=500)
     _conn_upsert(user_id, "imap", email, pw, "imap:" + host + ":" + str(port))
     return {"ok": True, "email": email}
+
+CONNECT_LAST_ERR = {"where": "", "msg": ""}
+
+def _conn_err(where, e):
+    CONNECT_LAST_ERR["where"] = where
+    CONNECT_LAST_ERR["msg"] = str(e)[:300]
 
 @app.get("/connect/list")
 def connect_list(user_id: str = ""):
@@ -2220,7 +2233,7 @@ def connect_list(user_id: str = ""):
     except Exception as e:
         LASTERR.append("conn_list: " + str(e)[:150])
         rows = []
-    return {"accounts": rows}
+    return {"accounts": rows, "last_error": CONNECT_LAST_ERR if CONNECT_LAST_ERR.get("msg") else None}
 
 @app.post("/connect/disconnect")
 def connect_disconnect(b: dict = Body(...)):
