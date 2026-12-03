@@ -2064,10 +2064,18 @@ def _conn_upsert(user_id, provider, email, secret, scopes):
     if enc:
         row["enc_secret"] = enc
     old = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&provider=eq." + provider + "&email=eq." + urllib.parse.quote(email) + "&select=id&limit=1") or []
-    if old:
-        db_exec(lambda: sb_req("PATCH", "conn_accounts?id=eq." + old[0]["id"], {k: v for k, v in row.items() if k != "user_id"}), "conn_up")
-    else:
-        db_exec(lambda: sb_req("POST", "conn_accounts", row), "conn_ins")
+    def _try_write():
+        if old:
+            db_exec(lambda: sb_req("PATCH", "conn_accounts?id=eq." + old[0]["id"], {k: v for k, v in row.items() if k != "user_id"}), "conn_up")
+        else:
+            db_exec(lambda: sb_req("POST", "conn_accounts", row), "conn_ins")
+    try:
+        _try_write()
+    except Exception as e:
+        # a schema mismatch on the optional scopes column must not kill the connect flow
+        LASTERR.append("conn_upsert retry: " + str(e)[:150])
+        row.pop("scopes", None)
+        _try_write()
 
 @app.get("/connect/callback/google")
 def connect_cb_google(code: str = "", state: str = "", error: str = ""):
