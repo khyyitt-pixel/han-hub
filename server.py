@@ -2536,7 +2536,7 @@ def i192():
 def i512():
     return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
-SW = """const C='hanhub-v7';
+SW = """const C='hanhub-v8';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.allSettled(['/','/icon-192.png','/icon-512.png','/manifest.json'].map(u=>c.add(u)))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
@@ -2544,6 +2544,12 @@ e.respondWith(fetch(r).then(x=>{if(r.mode==='navigate'){const y=x.clone();caches
 self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على رسالتك',url:'/'};try{d=e.data.json()}catch(x){}e.waitUntil(self.registration.showNotification(d.title||'HanHub',{body:d.body||'',icon:'/icon-192.png',dir:'rtl',lang:'ar',data:{url:d.url||'/'}}))});
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
+
+APP_VER = "2026-12-03-04:01"
+
+@app.get("/version")
+def version():
+    return {"v": APP_VER}
 
 @app.get("/sw.js")
 def sw():
