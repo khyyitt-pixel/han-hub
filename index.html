@@ -547,6 +547,43 @@ cb.onclick=()=>{if(panel){panel.remove();panel=null;return}
  SITES.forEach(function(s){const a=document.createElement("a");a.href=s[1];a.target="_blank";a.rel="noopener";a.textContent=s[0];a.style.cssText="display:block;padding:9px;margin:6px 0;border-radius:9px;border:1px solid #6b5a22;color:#f2d77c;text-decoration:none;font-size:12.5px;text-align:right";panel.appendChild(a)});
  cb.after(panel)};
 document.getElementById("cl").after(cb)})();
+// details vault: his booking details, kept ONLY in this browser (localStorage), never sent to the server
+(function(){const KEY="vault:v1";
+const FIELDS=[["name","الاسم الكامل","text"],["email","الإيميل","email"],["phone","الموبايل","tel"],["pref","تفضيلاتك (شباك ولا ممر، الدرجة، المقاس)","text"],["nid","الرقم القومي (اختياري، بس لو الموقع الرسمي طلبه)","text"]];
+const cb=document.createElement("button");cb.textContent="\u{1F5C4}\uFE0F خزنة بياناتك";cb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+let panel=null;
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){return {}}}
+function save(d){try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}}
+cb.onclick=function(){if(panel){panel.remove();panel=null;return}
+ panel=document.createElement("div");panel.style.cssText="background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;flex:none";
+ const hd=document.createElement("div");hd.style.cssText="font-size:12.5px;line-height:1.8;color:#cbbf9e;margin-bottom:8px;white-space:pre-line";
+ hd.textContent="بياناتك بتتحفظ في المتصفح بتاعك على الجهاز ده بس. مش بتتبعت للسيرفر ولا لأي حد تاني، ومحدش يقدر يقراها غيرك. لو مسحت بيانات المتصفح هتتمسح، فهاتها معاك.\n\nمفيش مكان لرقم كارت هنا ومش هيبقى فيه: الكارت بيفضل في المتصفح بتاعك وقت الدفع.";
+ panel.appendChild(hd);
+ const inputs={};
+ FIELDS.forEach(function(f){const lab=document.createElement("div");lab.textContent=f[1];lab.style.cssText="font-size:11.5px;color:#9a8f75;margin:8px 0 3px";
+  const inp=document.createElement("input");inp.type=f[2];inp.style.cssText="width:100%;box-sizing:border-box;padding:8px;border-radius:9px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:12.5px";inp.value=(load()[f[0]]||"");
+  inp.oninput=function(){const d=load();d[f[0]]=inp.value;save(d)};
+  inputs[f[0]]=inp;panel.appendChild(lab);panel.appendChild(inp)});
+ const row=document.createElement("div");row.style.cssText="display:flex;gap:8px;margin-top:10px";
+ const cp=document.createElement("button");cp.textContent="انسخ بياناتي";cp.style.cssText="flex:1;padding:8px;border-radius:9px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer";
+ cp.onclick=function(){const d=load();const txt=FIELDS.map(function(f){return f[1]+": "+(d[f[0]]||"")}).join("\n");try{navigator.clipboard.writeText(txt)}catch(e){}};
+ const clr=document.createElement("button");clr.textContent="امسح الكل";clr.style.cssText="padding:8px 10px;border-radius:9px;border:1px solid #3a3322;background:transparent;color:#cbbf9e;font-size:11.5px;cursor:pointer";
+ clr.onclick=function(){try{localStorage.removeItem(KEY)}catch(e){}Object.keys(inputs).forEach(function(k){inputs[k].value=""})};
+ row.appendChild(cp);row.appendChild(clr);panel.appendChild(row);
+ cb.after(panel)};
+document.getElementById("cl").after(cb)})();
+// marketplaces handoff: opens the official store; ordering and paying happen there in his own browser
+(function(){const cb=document.createElement("button");cb.textContent="\u{1F6D2} أسواق عالمية";cb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+let panel=null;
+const SITES=[["\u{1F6CD}\uFE0F Amazon مصر","https://www.amazon.eg/"],["\u{1F6CD}\uFE0F Amazon (عالمي)","https://www.amazon.com/"],["\u{1F6CD}\uFE0F نون مصر","https://www.noon.com/egypt-ar/"],["\u{1F6CD}\uFE0F AliExpress","https://www.aliexpress.com/"]];
+cb.onclick=function(){if(panel){panel.remove();panel=null;return}
+ panel=document.createElement("div");panel.style.cssText="background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;flex:none";
+ const hd=document.createElement("div");hd.style.cssText="font-size:12.5px;line-height:1.8;color:#cbbf9e;margin-bottom:8px;white-space:pre-line";
+ hd.textContent="بفتحلك المتجر الرسمي. تختار وتضيف للسلة وتدفع هناك في المتصفح بتاعك — أنا مش بطلب ومش بدفع عنك، ومش بشوف كارتك.\n\nعايز حاجة معينة؟ اكتبلي اسمها في الشات وأنا ألاقيهالك وأجهزلك اللينك.";
+ panel.appendChild(hd);
+ SITES.forEach(function(s){const a=document.createElement("a");a.href=s[1];a.target="_blank";a.rel="noopener";a.textContent=s[0];a.style.cssText="display:block;padding:9px;margin:6px 0;border-radius:9px;border:1px solid #6b5a22;color:#f2d77c;text-decoration:none;font-size:12.5px;text-align:right";panel.appendChild(a)});
+ cb.after(panel)};
+document.getElementById("cl").after(cb)})();
 // night mode: pure-black AMOLED theme, saved across sessions
 (function(){const rt=document.documentElement;
 function apply(on){if(on){rt.style.setProperty("--bg","#000000");rt.style.setProperty("--panel","#0a0a0c")}else{rt.style.removeProperty("--bg");rt.style.removeProperty("--panel")}localStorage.setItem("night",on?"1":"");nb2.textContent=on?"☀️ وضع النهار":"🌙 وضع الليل"}
