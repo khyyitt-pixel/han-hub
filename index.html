@@ -518,6 +518,23 @@ async function render(c){
 }
 cb.onclick=()=>{if(panel){panel.remove();panel=null;return}panel=el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain");cb.after(panel);render(panel)};
 document.getElementById("cl").after(cb);})();
+// one-tap signup handoff (Canva / CapCut / Claude): opens the real signup page; the user taps Continue with Google
+(function(){const cb=document.createElement("button");cb.textContent="🚀 سجّل في موقع بضغطة";cb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
+let panel=null;
+const SITES=[["Canva","https://www.canva.com/signup"],["CapCut","https://www.capcut.com/signup"],["Claude","https://claude.ai/login"]];
+cb.onclick=()=>{if(panel){panel.remove();panel=null;return}
+ panel=document.createElement("div");panel.style.cssText="background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;flex:none";
+ const hd=document.createElement("div");hd.style.cssText="font-size:12.5px;line-height:1.8;color:#cbbf9e;margin-bottom:8px;white-space:pre-line";
+ hd.textContent="1. افتح الموقع\n2. دوس «التسجيل بجوجل»\n3. ارجع هنا واضغط «خلصت؟»\n\nده تسجيل بضغطة واحدة. النسخة الأوتوماتيكية محتاجة استضافة متصفح مدفوعة.";
+ panel.appendChild(hd);
+ SITES.forEach(function(s){const n=s[0],u=s[1];const r=document.createElement("div");r.style.cssText="display:flex;gap:8px;align-items:center;margin:6px 0";
+  const a=document.createElement("a");a.href=u;a.target="_blank";a.rel="noopener";a.textContent="افتح "+n;a.style.cssText="flex:1;padding:8px;border-radius:9px;border:1px solid #6b5a22;color:#f2d77c;text-decoration:none;font-size:12.5px;text-align:center";
+  const b=document.createElement("button");const key="signup:"+n;const done=function(){return localStorage.getItem(key)==="1"};
+  b.textContent=done()?"✅ عملته":"خلصت؟";b.style.cssText="padding:6px 9px;border-radius:9px;border:1px solid #3a3322;background:transparent;color:#cbbf9e;font-size:11.5px;cursor:pointer";
+  b.onclick=function(){localStorage.setItem(key,done()?"":"1");b.textContent=done()?"✅ عملته":"خلصت؟"};
+  r.appendChild(a);r.appendChild(b);panel.appendChild(r)});
+ cb.after(panel)};
+document.getElementById("cl").after(cb)})();
 // night mode: pure-black AMOLED theme, saved across sessions
 (function(){const rt=document.documentElement;
 function apply(on){if(on){rt.style.setProperty("--bg","#000000");rt.style.setProperty("--panel","#0a0a0c")}else{rt.style.removeProperty("--bg");rt.style.removeProperty("--panel")}localStorage.setItem("night",on?"1":"");nb2.textContent=on?"☀️ وضع النهار":"🌙 وضع الليل"}
