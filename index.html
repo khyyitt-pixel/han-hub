@@ -221,6 +221,7 @@ fi.onchange=async()=>{if(uploading)return;const fs=[...fi.files].slice(0,3);fi.v
   uploading=true;chip.style.display="block";chip.textContent="⏳ بيجهز "+fs.map(f=>f.name).join("، ")+"... (ثانية والإرسال يفتح)";upd();
   const out=pends.slice();let failed=false;
   for(const f of fs){
+    if(!f.size)continue;
     if(out.some(o=>o.name===f.name))continue;
     let ok=false;
     try{
