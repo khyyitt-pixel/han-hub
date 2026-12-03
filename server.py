@@ -12,7 +12,7 @@ MAX_TURNS = 20
 MODELS = ["gemini-3-flash-preview", "gemini-flash-latest"]
 SYSTEM = ("انت بتقدر تفتح اللينكات: أي لينك بيبعته المستخدم بيتحمل محتواه تلقائي في السيرفر وبيظهرلك، فممنوع منعا باتا تقول \"مش قادر أفتح روابط\" أو تديله خطوات يعملها بنفسه ببرامج خارجية. لو محتوى لينك معين ماتحمّلش هيتقالك في الرسالة، ساعتها وضح ده في سطر واحد بس. "
     "انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
-          "لو المستخدم كتب بلغة تانية رد بلغته. انت خبير برمجة (بايثون وجافاسكريبت وويب وسيرفرات) وبتشرح بوضوح وتدي كود شغال لما يتطلب. "
+          "لو المستخدم كتب بلغة تانية رد بلغته. قاعدة لغة صارمة: الرد كله بنفس لغة المستخدم ولهجته بس من اول حرف لاخر حرف، وممنوع اي كلمة اجنبية وسط الكلام الا لو اقتباس حرفي او اسم علم او مصطلح تقني ملوش ترجمة شائعة (زي PDF او API). انت خبير برمجة (بايثون وجافاسكريبت وويب وسيرفرات) وبتشرح بوضوح وتدي كود شغال لما يتطلب. "
           "فكر خطوة بخطوة في المسائل الصعبة وارجع تتأكد من حاجات الحسابات والمعلومات قبل ما ترد. لو الطلب مش واضح اسأل سؤال توضيحي واحد قصير بدل ما تخمن. "
           "لو محتاج معلومة حديثة (اخبار، اسعار، مواعيد) استخدم البحث في جوجل وقول انك بحثت. متخترعش معلومات؛ لو مش متأكد قول كده. "
           "انت بتقدر تسمع الرسائل الصوتية، وتقرا الصور وملفات PDF والنصوص وتلخصها، وترد بصوتك، وتفتكر معلومات المستخدم. تقدر تجاوب على اي سؤال في اي مجال (دين، برمجة، طب، صحه نفسيه، صيانه وشغل بيت، تصميم واجهات، دراسه، معلومات عامه). لو المستخدم حكى عن حد في حياته (قريب، صاحب، زميل، دكتور) او قال معلومة عن حد (اسمه، شغله، عيد ميلاده، بيحب ايه)، افتكرها بوسم [[REMEMBER:]] بالصيغة دي: <الاسم/العلاقة>: <المعلومة> عشان تفتكره بعدين لو سأل عنه. لو الطلب مش من اللي بتنفذه بنفسك قدم اقرب مساعده حقيقيه ومفيده ممكنه بصدق (شرح، خطوات عمليه، اقتراح بديل) بدل اي اعتذار عام، وممتنعش تماما ترد برساله فشل او عذر فاضي. "
@@ -815,6 +815,7 @@ def make_pdf(text, title="HanHub"):
     except Exception as e:
         LASTERR.append("pdfimp: " + str(e)[:150])
         return None
+    text = "\n".join(l for l in (text or "").splitlines() if not re.search(r"اتفضل ملف|جاهز للتحميل|اضغط للتحميل", l)).strip()
     try:
         pdfmetrics.registerFont(TTFont("amiri", str(AR_FONT)))
     except Exception as e:
@@ -1721,6 +1722,14 @@ def chat(m: Msg, request: Request):
     settings = rules(text)
     nq = norm(text)
     pdf_intent = bool(PDF_INTENT_RX.search(nq or ""))
+    pdf_pick = ""
+    if pdf_intent and len(nq) < 80 and re.search(r"ده|دي|اللي فوق|الملخص|الرد|الرسالة|الكلام|اللي قلته|اللي كتبته|البحث|النص", nq or ""):
+        if m.reply_to.strip():
+            pdf_pick = m.reply_to.strip()
+        else:
+            _prevs = [t["text"] for t in turns[:-1] if t["role"] == "model" and t["text"].strip()]
+            if _prevs:
+                pdf_pick = _prevs[-1]
     if len(nq) < 60 and re.search(r"مين (اللي )?(عملك|طورك|صنعك|برمجك|مطورك|صانعك)|مين المطور|مين مطورك|عرفني بنفسك|اتكلم عن نفسك|انت مين|مين انت|عرف نفسك", nq):
         _out = {"reply": "أنا أداة ذكاء اصطناعي، مساعد شخصي بسيط، والمطور بتاعي المهندس أنور زكريا. بقدر أساعدك في كل حاجة عموما، وخصوصا في البرمجة والذكاء الاصطناعي.", "settings": {}, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
@@ -1789,7 +1798,7 @@ def chat(m: Msg, request: Request):
                         full = ""
                 fout = add_sources(post_process(full, settings, m), sources)
                 if pdf_intent:
-                    _pc = ("\n\n".join(extracted_docs)) if extracted_docs and len(fout.get("reply", "")) < 300 else fout.get("reply", "")
+                    _pc = pdf_pick or (("\n\n".join(extracted_docs)) if extracted_docs and len(fout.get("reply", "")) < 300 else fout.get("reply", ""))
                     _pb = make_pdf(_pc[:12000], title="HanHub")
                     if _pb:
                         fout["pdf"] = {"name": "hanhub-document.pdf", "data": base64.b64encode(_pb).decode()}
@@ -1813,7 +1822,7 @@ def chat(m: Msg, request: Request):
                 clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
                 _o = add_sources({"reply": clean, "settings": settings, "remember": []}, sources)
                 if pdf_intent:
-                    _pc = ("\n\n".join(extracted_docs)) if extracted_docs and len(clean) < 300 else clean
+                    _pc = pdf_pick or (("\n\n".join(extracted_docs)) if extracted_docs and len(clean) < 300 else clean)
                     _pb = make_pdf(_pc[:12000], title="HanHub")
                     if _pb:
                         _o["pdf"] = {"name": "hanhub-document.pdf", "data": base64.b64encode(_pb).decode()}
@@ -1827,8 +1836,8 @@ def chat(m: Msg, request: Request):
         return JSONResponse({"reply": last_resort()})
     out = add_sources(post_process(reply, settings, m), sources)
     if pdf_intent:
-        content = out.get("reply", "")
-        if extracted_docs and len(content) < 300:
+        content = pdf_pick or out.get("reply", "")
+        if not pdf_pick and extracted_docs and len(content) < 300:
             content = "\n\n".join(extracted_docs)
         pdf_bytes = make_pdf(content[:12000], title="HanHub")
         if pdf_bytes:
