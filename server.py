@@ -2668,4 +2668,20 @@ self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
 e.respondWith(fetch(r).then(x=>{if(r.mode==='navigate'){const y=x.clone();caches.open(C).then(c=>c.put('/',y))}return x}).catch(()=>caches.match(r.mode==='navigate'?'/':r)))});
-self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على رسالتك',url:'/'};try{d=e.data.json()}catch(x){}e.waitUntil(self.registration.showNotification(d.title||'HanHub',{body:d.
+self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على رسالتك',url:'/'};try{d=e.data.json()}catch(x){}e.waitUntil(self.registration.showNotification(d.title||'HanHub',{body:d.body||'',icon:'/icon-192.png',dir:'rtl',lang:'ar',data:{url:d.url||'/'}}))});
+self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
+self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
+
+APP_VER = "2026-12-03-10:05"
+
+@app.get("/version")
+def version():
+    return {"v": APP_VER}
+
+@app.get("/sw.js")
+def sw():
+    return Response(SW, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return (BASE / "index.html").read_text(encoding="utf-8")
