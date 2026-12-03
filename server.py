@@ -2320,8 +2320,94 @@ def _ms_access(acc):
             db_exec(lambda: sb_req("PATCH", "conn_accounts?id=eq." + acc["id"], {"enc_secret": enc}), "conn_rt")
     return tok.get("access_token")
 
+def _imap_parts(acc):
+    sc = (acc.get("scopes") or "")
+    host, port = "", 993
+    if sc.startswith("imap:"):
+        bits = sc.split(":")
+        if len(bits) > 1 and bits[1]:
+            host = bits[1]
+        if len(bits) > 2:
+            try:
+                port = int(bits[2])
+            except Exception:
+                port = 993
+    pw = vault_dec(acc.get("enc_secret"))
+    if not (host and pw):
+        return None
+    return host, port, pw
+
+def imap_list(acc, q="", maxn=8):
+    """Read the newest messages over IMAP (read-only, INBOX only)."""
+    out = []
+    parts = _imap_parts(acc)
+    if not parts:
+        LASTERR.append("imap_list: no host or stored password")
+        return out
+    host, port, pw = parts
+    import imaplib
+    import email as _email
+    from email.header import decode_header, make_header
+    M = None
+    try:
+        M = imaplib.IMAP4_SSL(host, port, timeout=15)
+        M.login(acc["email"], pw)
+        M.select("INBOX", readonly=True)
+        want = maxn if not q else max(maxn * 4, 20)
+        typ, data = M.search(None, "ALL")
+        ids = (data[0].split() if data and data[0] else [])[-want:]
+        got = 0
+        for uid in reversed(ids):
+            if got >= maxn:
+                break
+            typ, md = M.fetch(uid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)] BODY.PEEK[TEXT]<0.400>)")
+            hdr, body = b"", b""
+            for chunk in (md or []):
+                if not (isinstance(chunk, tuple) and len(chunk) > 1):
+                    continue
+                marker = (chunk[0] or b"").upper()
+                if b"HEADER" in marker:
+                    hdr = chunk[1]
+                elif b"TEXT" in marker:
+                    body = chunk[1]
+                elif not hdr:
+                    hdr = chunk[1]
+                elif not body:
+                    body = chunk[1]
+            if not hdr:
+                continue
+            m = _email.message_from_bytes(hdr)
+            def _h(k):
+                try:
+                    return str(make_header(decode_header(m.get(k, "") or "")))
+                except Exception:
+                    return (m.get(k, "") or "")[:120]
+            subj, frm = _h("Subject")[:140], _h("From")[:80]
+            snip = body.decode("utf-8", "ignore") if body else ""
+            snip = re.sub(r"\s+", " ", snip).strip()[:200]
+            if q:
+                hay = (subj + " " + frm + " " + snip).lower()
+                if q.lower() not in hay:
+                    continue
+            out.append({"id": uid.decode() if isinstance(uid, bytes) else str(uid), "from": frm, "subject": subj, "date": _h("Date")[:40], "snippet": snip})
+            got += 1
+    except Exception as e:
+        LASTERR.append("imap_list: " + str(e)[:180])
+    finally:
+        try:
+            if M:
+                M.logout()
+        except Exception:
+            pass
+    return out
+
 def mail_list(acc, q="", maxn=8):
     out = []
+    if acc["provider"] == "imap":
+        got = imap_list(acc, q, maxn)
+        if not got and LASTERR and str(LASTERR[-1]).startswith("imap_list:"):
+            raise RuntimeError(LASTERR[-1])
+        return got
     if acc["provider"] == "google":
         at = _google_access(acc)
         if not at:
@@ -2739,7 +2825,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-03-10:05"
+APP_VER = "2026-12-03-11:25"
 
 @app.get("/version")
 def version():
