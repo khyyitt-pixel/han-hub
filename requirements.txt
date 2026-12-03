@@ -6,3 +6,6 @@ pywebpush
 tzdata
 cryptography
 pypdf
+reportlab
+arabic-reshaper
+python-bidi
