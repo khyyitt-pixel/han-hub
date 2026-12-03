@@ -831,21 +831,21 @@ const st5=vel("div","font-size:12px;color:#b09a55;margin-top:6px","");vpan.appen
 const out5=vel("div","margin-top:10px");vpan.appendChild(out5);
 async function mkFrame(prompt){for(let a=0;a<2;a++){try{const r=await fetch("/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
  const d=await r.json();if(d.image){const im=new Image();im.src="data:"+(d.mime||"image/png")+";base64,"+d.image;
- await new Promise((res,rej)=>{im.onload=res;im.onerror=rej});return im}}catch(e){}if(!a)await new Promise(r=>setTimeout(r,5000))}return null}
+ await new Promise((res,rej)=>{im.onload=res;im.onerror=rej});return im}}catch(e){}if(!a)await new Promise(r=>setTimeout(r,8000))}return null}
 go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textContent="اكتب وصف اوضح شوية.";return}
  if(typeof MediaRecorder==="undefined"||!document.createElement("canvas").captureStream){st5.textContent="المتصفح ده مش بيدعم تجميع الفيديو — جرب كروم على الموبايل او الكمبيوتر.";return}
- go5.disabled=true;out5.innerHTML="";
+ go5.disabled=true;out5.innerHTML="";try{window.__vac=window.__vac||new (window.AudioContext||window.webkitAudioContext)();if(window.__vac.resume)window.__vac.resume()}catch(e){}
  try{
   const N=4,frames=[];
   for(let i=0;i<N;i++){st5.textContent="برسم مشهد "+(i+1)+" من "+N+"...";
-   if(i)await new Promise(r=>setTimeout(r,3000));
+   if(i)await new Promise(r=>setTimeout(r,8000));
    const im=await mkFrame(desc+" — cinematic still, scene "+(i+1)+" of "+N+", different camera angle, no text");
    frames.push(im)}
   st5.textContent="بسجل التعليق الصوتي...";
   let audioBuf=null,audioDur=0;
   try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:desc,voice:vsel})});const tj=await tr.json();
    if(tj.audio){const raw=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0)).buffer;
-    const ac=new (window.AudioContext||window.webkitAudioContext)();audioBuf=await ac.decodeAudioData(raw.slice(0));audioDur=audioBuf.duration;window.__vac=ac}}catch(e){}
+    const ac=window.__vac||new (window.AudioContext||window.webkitAudioContext)();window.__vac=ac;audioBuf=await ac.decodeAudioData(raw.slice(0));audioDur=audioBuf.duration}}catch(e){}
   const per=audioDur?Math.max(2.5,audioDur/N):3.5,W=1080,H=1080,cv=document.createElement("canvas");cv.width=W;cv.height=H;
   const g=cv.getContext("2d");
   function draw(im,alpha){g.globalAlpha=1;g.fillStyle="#0a0b10";g.fillRect(0,0,W,H);
@@ -857,25 +857,30 @@ go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textCont
     words.forEach(w2=>{if((line+w2).length>22){g.fillText(line,W/2,y);y+=70;line=""}line+=w2+" "});g.fillText(line,W/2,y);g.globalAlpha=1}
    g.strokeStyle="#d4af37";g.lineWidth=6;g.strokeRect(10,10,W-20,H-20);
    g.fillStyle="#d4af37";g.font="bold 30px sans-serif";g.textAlign="center";g.fillText("✦ HANHUB ✦",W/2,H-36)}
-  const cs=cv.captureStream(30);let stream=cs;
-  if(audioBuf){const dest=window.__vac.createMediaStreamDestination();
-   const src=window.__vac.createBufferSource();src.buffer=audioBuf;src.connect(dest);
-   stream=new MediaStream([...cs.getVideoTracks(),...dest.stream.getAudioTracks()]);window.__vasrc=src}
-  const rec=new MediaRecorder(stream,{mimeType:MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")?"video/webm;codecs=vp9,opus":"video/webm"});
-  const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-  const done=new Promise(res=>{rec.onstop=res});
-  rec.start(250);if(window.__vasrc)window.__vasrc.start();
-  const fade=0.6;
-  for(let i=0;i<N;i++){st5.textContent="بجمّع الفيديو... مشهد "+(i+1)+" من "+N;
-   const t0=performance.now();
-   while(performance.now()-t0<per*1000){const el2=(performance.now()-t0)/1000;
-    const a=el2<fade?el2/fade:(el2>per-fade&&i<N-1?(per-el2)/fade:1);
-    draw(frames[i],Math.max(0.05,Math.min(1,a)));await new Promise(r=>requestAnimationFrame(r))}}
-  await new Promise(r=>setTimeout(r,300));rec.stop();await done;
-  const blob=new Blob(chunks,{type:"video/webm"}),url=URL.createObjectURL(blob);
+  const cs=cv.captureStream(30);let usedAudio=false;
+  async function assemble(withAudio){
+   let stream=cs,vsrc=null;
+   if(withAudio&&audioBuf){try{if(window.__vac.resume)await window.__vac.resume();const dest=window.__vac.createMediaStreamDestination();vsrc=window.__vac.createBufferSource();vsrc.buffer=audioBuf;vsrc.connect(dest);stream=new MediaStream([...cs.getVideoTracks(),...dest.stream.getAudioTracks()])}catch(e){stream=cs;vsrc=null}}
+   const rec=new MediaRecorder(stream,{mimeType:MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")?"video/webm;codecs=vp9,opus":"video/webm"});
+   const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+   const done=new Promise(res=>{rec.onstop=res});
+   rec.start(250);if(vsrc)try{vsrc.start()}catch(e){}
+   const fade=0.6;
+   for(let i=0;i<N;i++){st5.textContent="بجمّع الفيديو... مشهد "+(i+1)+" من "+N;
+    const t0=performance.now();
+    while(performance.now()-t0<per*1000){const el2=(performance.now()-t0)/1000;
+     const a=el2<fade?el2/fade:(el2>per-fade&&i<N-1?(per-el2)/fade:1);
+     draw(frames[i],Math.max(0.05,Math.min(1,a)));await new Promise(r=>requestAnimationFrame(r))}}
+   await new Promise(r=>setTimeout(r,300));rec.stop();await done;
+   return new Blob(chunks,{type:"video/webm"})}
+  let blob=await assemble(true);
+  if(audioBuf&&blob.size>0)usedAudio=true;
+  if(audioBuf&&!blob.size){st5.textContent="الصوت مش راضي يتدمج، بجمّع الفيديو من غير صوت...";blob=await assemble(false)}
+  if(!blob.size)throw new Error("empty recording");
+  const url=URL.createObjectURL(blob);
   const v=vel("video","width:100%;border-radius:10px;border:1px solid #6b5a22");v.src=url;v.controls=true;v.playsInline=true;out5.appendChild(v);
   const dl5=vel("a",BTN5,"⬇️ حمل الفيديو");dl5.style.margin="8px 0 0";dl5.style.display="inline-block";dl5.style.textDecoration="none";dl5.href=url;dl5.download="hanhub-video.webm";out5.appendChild(dl5);
-  st5.textContent="جاهز ✅ ("+frames.filter(Boolean).length+" من "+N+" مشاهد متولدة) "+(audioBuf?("مدته "+Math.round(audioDur)+" ثانية بصوتي"):("بدون صوت — التعليق الصوتي مش متاح دلوقتي"));
+  st5.textContent="جاهز ✅ ("+frames.filter(Boolean).length+" من "+N+" مشاهد متولدة) "+(usedAudio?("مدته "+Math.round(audioDur)+" ثانية بصوتي"):("بدون صوت — التعليق الصوتي مش متاح دلوقتي"));
  }catch(e){st5.textContent="حصلت مشكلة في التجميع، جرب تاني."}
  go5.disabled=false};
 vb.onclick=()=>{vpan.style.display=vpan.style.display==="none"?"block":"none"};
