@@ -2208,6 +2208,21 @@ def _pcm_to_wav(pcm, rate=24000, target=0.84, fade_ms=8):
 def provider_info():
     return provider_status()
 
+@app.get("/provider/test")
+def provider_test():
+    out = {}
+    for nm in ("groq", "openrouter", "cerebras", "mistral"):
+        p = PROVIDERS.get(nm)
+        if not p or not p.available():
+            out[nm] = "no key"
+            continue
+        try:
+            t = p.complete([{"role": "user", "text": "قل تمام بس"}], None, False, "", "")
+            out[nm] = "ok: " + (t or "")[:40]
+        except Exception as e:
+            out[nm] = "err: " + str(e)[:140]
+    return out
+
 @app.post("/tts")
 def tts(r: TTSReq):
     VOICE = VOICES.get(r.voice, VOICES["f"])
@@ -3294,7 +3309,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-04:36"
+APP_VER = "2026-12-04-04:40"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
