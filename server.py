@@ -1457,8 +1457,6 @@ def _live_number_guard(q, reply):
             return reply
         if not _LIVE_Q.search(q):
             return reply
-        if re.search(r"https?://", reply):
-            return reply
         if not _BIG_NUM.search(reply):
             return reply
         return "مش متأكد من الرقم ده دلوقتي، ومش عايز أقولك رقم غلط. تحب أدورلك عليه وأجيبلك مصدره؟"
@@ -3401,7 +3399,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-06:35"
+APP_VER = "2026-12-04-06:40"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
