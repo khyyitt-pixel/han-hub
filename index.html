@@ -1283,9 +1283,9 @@ ta5.rows=3;ta5.placeholder="مثال: غروب على كورنيش النيل، 
 const go5=vel("button",BTN5,"🎬 اعمل الفيديو");go5.style.margin="0";vpan.appendChild(go5);
 const st5=vel("div","font-size:12px;color:#b09a55;margin-top:6px","");vpan.appendChild(st5);
 const out5=vel("div","margin-top:10px");vpan.appendChild(out5);
-async function mkFrame(prompt){for(let a=0;a<2;a++){try{const r=await fetch("/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
+async function mkFrame(prompt){for(let a=0;a<3;a++){try{const r=await fetch("/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
  const d=await r.json();if(d.image){const im=new Image();im.src="data:"+(d.mime||"image/png")+";base64,"+d.image;
- await new Promise((res,rej)=>{im.onload=res;im.onerror=rej});return im}}catch(e){}if(!a)await new Promise(r=>setTimeout(r,8000))}return null}
+ await new Promise((res,rej)=>{im.onload=res;im.onerror=rej});return im}}catch(e){}if(a<2)await new Promise(r=>setTimeout(r,6000))}return null}
 go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textContent="اكتب وصف اوضح شوية.";return}
  if(typeof MediaRecorder==="undefined"||!document.createElement("canvas").captureStream){st5.textContent="المتصفح ده مش بيدعم تجميع الفيديو — جرب كروم على الموبايل او الكمبيوتر.";return}
  go5.disabled=true;out5.innerHTML="";try{window.__vac=window.__vac||new (window.AudioContext||window.webkitAudioContext)();if(window.__vac.resume)window.__vac.resume()}catch(e){}
@@ -1294,13 +1294,14 @@ go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textCont
   for(let i=0;i<N;i++){st5.textContent="برسم مشهد "+(i+1)+" من "+N+"...";
    if(i)await new Promise(r=>setTimeout(r,8000));
    const im=await mkFrame(desc+" — cinematic still, scene "+(i+1)+" of "+N+", different camera angle, no text");
-   frames.push(im)}
+   if(im)frames.push(im)}
+  if(!frames.length){st5.textContent="مقدرتش أولّد ولا مشهد دلوقتي، جرب تاني بعد شوية.";go5.disabled=false;return}
   st5.textContent="بسجل التعليق الصوتي...";
   let audioBuf=null,audioDur=0;
   try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:desc,voice:vsel})});const tj=await tr.json();
    if(tj.audio){const raw=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0)).buffer;
     const ac=window.__vac||new (window.AudioContext||window.webkitAudioContext)();window.__vac=ac;audioBuf=await ac.decodeAudioData(raw.slice(0));audioDur=audioBuf.duration}}catch(e){}
-  const per=audioDur?Math.max(2.5,audioDur/N):3.5,W=1080,H=1080,cv=document.createElement("canvas");cv.width=W;cv.height=H;
+  const M=frames.length,per=audioDur?Math.max(2.5,audioDur/M):3.5,W=1080,H=1080,cv=document.createElement("canvas");cv.width=W;cv.height=H;
   const g=cv.getContext("2d");
   function draw(im,alpha){g.globalAlpha=1;g.fillStyle="#0a0b10";g.fillRect(0,0,W,H);
    if(im){const sc=Math.max(W/im.width,H/im.height),dw=im.width*sc,dh=im.height*sc;
@@ -1320,10 +1321,10 @@ go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textCont
    const done=new Promise(res=>{rec.onstop=res});
    rec.start(250);if(vsrc)try{vsrc.start()}catch(e){}
    const fade=0.6;
-   for(let i=0;i<N;i++){st5.textContent="بجمّع الفيديو... مشهد "+(i+1)+" من "+N;
+   for(let i=0;i<M;i++){st5.textContent="بجمّع الفيديو... مشهد "+(i+1)+" من "+M;
     const t0=performance.now();
     while(performance.now()-t0<per*1000){const el2=(performance.now()-t0)/1000;
-     const a=el2<fade?el2/fade:(el2>per-fade&&i<N-1?(per-el2)/fade:1);
+     const a=el2<fade?el2/fade:(el2>per-fade&&i<M-1?(per-el2)/fade:1);
      draw(frames[i],Math.max(0.05,Math.min(1,a)));await new Promise(r=>requestAnimationFrame(r))}}
    await new Promise(r=>setTimeout(r,300));rec.stop();await done;
    return new Blob(chunks,{type:"video/webm"})}
@@ -1334,7 +1335,7 @@ go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textCont
   const url=URL.createObjectURL(blob);
   const v=vel("video","width:100%;border-radius:10px;border:1px solid #6b5a22");v.src=url;v.controls=true;v.playsInline=true;out5.appendChild(v);
   const dl5=vel("a",BTN5,"⬇️ حمل الفيديو");dl5.style.margin="8px 0 0";dl5.style.display="inline-block";dl5.style.textDecoration="none";dl5.href=url;dl5.download="hanhub-video.webm";out5.appendChild(dl5);
-  st5.textContent="جاهز ✅ ("+frames.filter(Boolean).length+" من "+N+" مشاهد متولدة) "+(usedAudio?("مدته "+Math.round(audioDur)+" ثانية بصوتي"):("بدون صوت — التعليق الصوتي مش متاح دلوقتي"));
+  st5.textContent=(M<N?("طلع "+M+" مشهد من "+N+" بس، جرب تاني لو عايز الفيديو كامل. "):"جاهز ✅ ("+M+" مشاهد) ")+(usedAudio?("مدته "+Math.round(audioDur)+" ثانية بصوتي"):("بدون صوت — التعليق الصوتي مش متاح دلوقتي"));
  }catch(e){st5.textContent="حصلت مشكلة في التجميع، جرب تاني."}
  go5.disabled=false};
 vb.onclick=()=>{vpan.style.display=vpan.style.display==="none"?"block":"none"};
