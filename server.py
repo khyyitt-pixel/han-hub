@@ -902,7 +902,11 @@ def gen_reply(turns, atts, voice, extra, mem):
         if prov.name == "gemini":
             break
         try:
-            return prov.complete(turns, atts, voice, extra, mem)
+            _txt = prov.complete(turns, atts, voice, extra, mem)
+            if _is_filler(_txt):
+                LASTERR.append("chain " + prov.name + ": filler reply, trying next")
+                continue
+            return _txt
         except Exception as e:
             LASTERR.append("chain " + prov.name + ": " + str(e)[:150])
     import threading
@@ -1424,6 +1428,24 @@ def _strip_placeholders(text):
     t = re.sub(r" +([،.!؟:؛])", r"\1", t)
     return t.strip()
 
+_FILLER_RE = re.compile(r"^(تمام يا صاحب[يى]|حاضر يا صاحب[يى]|تمام|حاضر|أوكي|اوكي|ok|okay)[\s\.،!؟👌🙏✅]*$", re.I)
+
+def _is_filler(text):
+    """True when a provider answered 200 with nothing usable: empty, tags only, or a bare acknowledgement.
+
+    This is the difference between an answer and a filler bubble: callers move on to the next
+    provider instead of showing it.
+    """
+    if not text or not text.strip():
+        return True
+    t = re.sub(r"\[\[.*?\]\]", "", text, flags=re.S)
+    t = _strip_foreign_scripts(t or "")
+    t = _strip_placeholders(t or "")
+    t = (t or "").strip()
+    if not t:
+        return True
+    return bool(_FILLER_RE.match(t))
+
 def post_process(reply, settings, m):
     for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
         settings["voice" if k == "SET" else "mode"] = v
@@ -1435,7 +1457,7 @@ def post_process(reply, settings, m):
     clean = _strip_foreign_scripts(clean)
     clean = _strip_placeholders(clean)
     if not clean and not img:
-        clean = "تمام يا صاحبي 👌"
+        clean = last_resort()
     rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
     rma = re.search(r"\[\[REMIND_AT:(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
     rme = re.search(r"\[\[REMIND_EVERY:(daily|mon|tue|wed|thu|fri|sat|sun) (\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
@@ -3359,7 +3381,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-05:25"
+APP_VER = "2026-12-04-05:32"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
