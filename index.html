@@ -678,7 +678,7 @@ async function send(v,fl,voice){
   try{const pb=document.createElement("div");pb.className="pbar";const pt=document.createElement("span");pt.textContent="بفكر… 0ث";
     const px=document.createElement("button");px.type="button";px.textContent="إلغاء";
     pb.appendChild(pt);pb.appendChild(px);w.parentElement.appendChild(pb);
-    const t0=Date.now();const iv=setInterval(()=>{pt.textContent="بفكر… "+Math.round((Date.now()-t0)/1000)+"ث"},500);
+    let gotTok=false;const t0=Date.now();const iv=setInterval(()=>{const el2=Math.round((Date.now()-t0)/1000);pt.textContent="بفكر… "+el2+"ث";if(!gotTok&&el2>=25)setw("⏳ الوضع ده بياخد وقت أطول شوية — لسه بشتغل عليه، استحملني ثواني");if(!gotTok&&el2>=70)setw("⏳ لسه بحاول… لو طولت أكتر من كده هقولك بصراحة وأديك زرار تجرب تاني")},500);
     px.onclick=()=>{try{window.__ac&&window.__ac.abort()}catch(e){}clearInterval(iv);try{pb.remove()}catch(e){}w.classList.remove("typing");setw("اتلغى ✋");window.__sending=false};
     window.__pcancel=()=>{clearInterval(iv);try{pb.remove()}catch(e){}};
   }catch(e){}
@@ -710,7 +710,7 @@ async function send(v,fl,voice){
       if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true;
         for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
           while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line)continue;try{const o=JSON.parse(line);
-            if(o.t){if(first){first=false;if(sameChat()){w.classList.remove("typing");w.textContent=""}}if(sameChat()){w.textContent+=o.t;scroll()}}
+            if(o.t){gotTok=true;if(first){first=false;if(sameChat()){w.classList.remove("typing");w.textContent=""}}if(sameChat()){w.textContent+=o.t;scroll()}}
             if(o.final)fj=o.final}catch(e){}}}
         clearTimeout(to);if(fj&&(fj.reply||fj.image_prompt||fj.anim_prompt)&&!(fj.reply||"").startsWith("السيرفر مشغول"))j=fj;else if(at===3&&fj&&fj.reply)j=fj}
       else{clearTimeout(to);const jj=await r.json();if(r.ok&&jj&&(jj.reply||jj.image_prompt||jj.anim_prompt)&&!(jj.reply||"").startsWith("السيرفر مشغول")){j=jj}else if(at===3&&jj&&jj.reply){j=jj}}}catch(e){}
