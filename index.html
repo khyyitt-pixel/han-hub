@@ -1642,7 +1642,14 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
   function render(){
     body.innerHTML="";
     fetch("/moodle/status").then(function(r){return r.json()}).then(function(st){
-      if(!st||!st.open){body.appendChild(note("بوابة الجامعة مش مربوطة."))}
+      if(!st||!st.open){
+        body.appendChild(row("🎓 بوابة الجامعة — واجبات ودرجات","هتقرا الواجبات اللي نازلة والدرجات أول ما تفتح، ومش هتسلم واجب ولا هتكتب حاجة بدالك. مش بنطلب منك باسورد في الشات أبدًا."));
+        var nb=btn("بلغني لما تفتح");
+        try{if(localStorage.getItem("moodle_want")==="1"){nb.disabled=true;nb.textContent="تمام، هبلغك أول ما تفتح ✅"}}catch(e){}
+        nb.onclick=function(){try{localStorage.setItem("moodle_want","1")}catch(e){}nb.disabled=true;nb.textContent="تمام، هبلغك أول ما تفتح ✅"};
+        body.appendChild(nb);
+        return;
+      }
       var a=acct();
       if(!a){
         if(!st||!st.open)return;
