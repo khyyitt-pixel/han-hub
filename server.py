@@ -3381,7 +3381,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-06:15"
+APP_VER = "2026-12-04-06:20"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
@@ -3829,24 +3829,15 @@ def moodle_connect(b: dict = Body(...), request: Request = None):
                       "&provider=eq.moodle&email=eq." + urllib.parse.quote(user) + "&select=id&limit=1") or []
         return {"ok": True, "mode": "token", "account_id": (rows[0]["id"] if rows else ""), "moodle_key": key,
                 "hint": "اتربط بالتوكن بس — الباسورد ماتخزنش."}
-    # fallback: session cookies (needs the password stored, encrypted)
-    try:
-        sess = _MoodleSession(base, user, pw)
-        _ = sess.get("/my/")
-    except Exception as e:
-        return JSONResponse({"ok": False, "error": "login_failed", "detail": str(e)[:120],
+    # No cookie fallback: the password is never stored, so a portal without the mobile
+    # web service simply cannot be connected. Say so plainly instead of keeping the password.
+    pw = ""
+    if err in ("invalid_login", "bad_login"):
+        return JSONResponse({"ok": False, "error": "login_failed",
                              "hint": "البوابة رفضت الدخول. اتأكد من اليوزر والباسورد."}, status_code=400)
-    enc = vault_enc(pw)
-    if not enc:
-        return JSONResponse({"ok": False, "error": "vault_not_configured"}, status_code=500)
-    key = secrets.token_urlsafe(24)
-    row = {"user_id": (b.get("user_id") or "").strip() or "anon", "provider": "moodle",
-           "email": user, "scopes": "k=" + _key_hash(key) + "|moodle:" + base + "|cookie",
-           "status": "active", "enc_secret": enc}
-    sb_req("POST", "conn_accounts", row)
-    rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(row["user_id"]) +
-                  "&provider=eq.moodle&email=eq." + urllib.parse.quote(user) + "&select=id&limit=1") or []
-    return {"ok": True, "mode": "cookie", "account_id": (rows[0]["id"] if rows else ""), "moodle_key": key}
+    return JSONResponse({"ok": False, "error": "no_web_service",
+                         "hint": "البوابة دي مش مفعّلة فيها خدمة الموبايل (Moodle mobile web service)، فمش بنقدر نربطها من غير ما نحتفظ بالباسورد — وإحنا مش بنعمل ده. اسأل الدعم بتاع الجامعة يفعّلها، أو استخدم البوابة على المتصفح."},
+                        status_code=400)
 
 
 def _moodle_account(account_id, key):
@@ -3937,7 +3928,7 @@ def moodle_status(uid: str = ""):
     own = _moodle_owner(uid)
     return {"open": bool(MOODLE_CONNECT_OPEN or own), "owner": own, "base": MOODLE_BASE_DEFAULT,
             "needs_base": not bool(MOODLE_BASE_DEFAULT),
-            "mode": "token-first, cookie fallback"}
+            "mode": "token-only (no password stored)"}
 
 
 @app.post("/feedback")
