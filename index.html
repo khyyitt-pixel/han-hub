@@ -1481,7 +1481,7 @@ async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!na
     add(m.txt,"b",hm(new Date(m.ts*1000)));hist.push({role:"model",text:m.txt,t:hm(new Date(m.ts*1000))});added=true}});
   localStorage.setItem("syncId",lastSyncId);
   if(added){hist=hist.slice(-40);saveChats();scroll()}}catch(e){}}
-setTimeout(syncMsgs,4000);setTimeout(syncMsgs,15000);
+setTimeout(function(){try{var u=localStorage.getItem("uid")||"";if(!u)return;fetch("/sync?user_id="+encodeURIComponent(u)+"&after=0").then(function(r){return r.json()}).then(function(j){if(j&&j.messages&&j.messages.length){var mx=0;j.messages.forEach(function(m){if(m.id>mx)mx=m.id});lastSyncId=mx;localStorage.setItem("syncId",String(mx))}}).catch(function(){})}catch(e){}},1200);setTimeout(syncMsgs,4000);setTimeout(syncMsgs,15000);
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type==="flush"){obFlush();resumePending()}});
 setTimeout(()=>{if(navigator.onLine)obFlush()},3000);
 </script>
