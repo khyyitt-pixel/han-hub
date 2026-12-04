@@ -3650,7 +3650,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-13:55"
+APP_VER = "2026-12-04-14:10"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
@@ -3869,6 +3869,11 @@ _MOODLE_ERR_HINT = {
     "portal_unreachable": "مش قادر أوصل لبوابة الجامعة دلوقتي. جرب تاني بعد شوية.",
     "login_post_failed": "البوابة قطعت الاتصال وقت الدخول. جرب تاني.",
     "no_events": "مفيش واجبات ظاهرة على البوابة دلوقتي.",
+    "token_mode": "الملفات بتشتغل في الربط بالباسورد بس. فك الربط واربط تاني.",
+    "files_page_empty": "صفحة المادة ماردتش من البوابة. جرب تاني بعد شوية.",
+    "file_not_allowed": "اللينك ده مش ملف من البوابة.",
+    "file_too_big": "الملف كبير على التحميل من هنا. هيتفتح من البوابة نفسها.",
+    "file_fetch_failed": "مقدرتش أنزل الملف من البوابة. جرب تاني.",
     "no_courses": "مقدرتش ألاقي موادك على البوابة (قايمة المواد رجعت فاضية).",
     "grades_page_empty": "صفحة الدرجات ماردتش من البوابة. جرب تاني بعد شوية.",
     "grades_no_table": "فتحت صفحة الدرجات بس مالقيتش جدول الدرجات فيها. غالبًا شكل الصفحة عند الجامعة مختلف.",
@@ -3879,7 +3884,7 @@ def _moodle_err_code(msg):
     """Map an internal session error to a code the sheet can explain honestly."""
     m = (msg or "").lower()
     for code in ("bad_password", "no_sesskey", "portal_unreachable", "login_post_failed",
-                 "ajax_not_json", "no_events", "no_courses", "grades_page_empty", "grades_no_table"):
+                 "ajax_not_json", "no_events", "no_courses", "grades_page_empty", "grades_no_table", "token_mode", "files_page_empty", "file_not_allowed", "file_too_big", "file_fetch_failed"):
         if m.startswith(code):
             return code
     if m.startswith("ajax_refused"):
@@ -4388,6 +4393,137 @@ def moodle_grades(b: dict = Body(...)):
         return JSONResponse({"ok": False, "error": _code,
                              "hint": _MOODLE_ERR_HINT.get(_code, "مقدرتش أقرا من البوابة دلوقتي. جرب تاني.")},
                             status_code=502)
+
+
+_MOD_AR = {"resource": "ملف", "book": "كتاب", "folder": "مجلد", "url": "رابط", "page": "صفحة"}
+_ICON_KIND = {"pdf": "PDF", "powerpoint": "PowerPoint", "document": "Word", "spreadsheet": "Excel",
+              "archive": "مضغوط", "image": "صورة", "audio": "صوت", "video": "فيديو", "text": "نص"}
+
+
+def _course_files(html, base):
+    """Resources listed on a course page: files, books, folders, links."""
+    out, seen = [], set()
+    for m in re.finditer(r'<a\b[^>]*href="([^"]*/mod/(resource|book|folder|url|page)/view\.php\?id=(\d+)[^"]*)"[^>]*>(.*?)</a>',
+                         html or "", re.S):
+        href, mod, mid, inner = m.group(1), m.group(2), m.group(3), m.group(4)
+        if (mod, mid) in seen:
+            continue
+        icon = re.search(r'/f/([a-z]+)', inner)
+        name = re.sub(r"<span[^>]*accesshide[^>]*>.*?</span>", " ", inner, flags=re.S)
+        name = re.sub(r"\s+", " ", _hu(re.sub(r"<[^>]+>", " ", name))).strip()
+        if not name:
+            continue
+        seen.add((mod, mid))
+        href = _hu(href)
+        if href.startswith("/"):
+            href = base + href
+        kind = _ICON_KIND.get(icon.group(1), "") if icon else ""
+        out.append({"name": name[:120], "type": kind or _MOD_AR.get(mod, mod), "mod": mod,
+                    "url": href})
+    return out
+
+
+def _moodle_files_cookie(sess, courses):
+    if not courses:
+        raise RuntimeError("no_courses")
+    out, saw = [], False
+    for c in courses[:15]:
+        html = sess.get("/course/view.php?id=" + str(c["id"]))
+        if not html:
+            continue
+        saw = True
+        items = _course_files(html, sess.base)
+        if items:
+            out.append({"course": _hu(c.get("fullname", ""))[:80], "files": items[:80]})
+    if not saw:
+        raise RuntimeError("files_page_empty")
+    return out
+
+
+@app.post("/moodle/files")
+def moodle_files(b: dict = Body(...)):
+    gate = _moodle_gate()
+    if gate:
+        return gate
+    acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
+    if not acc:
+        return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    if not _moodle_poll_ok(acc.get("id")):
+        return JSONResponse({"ok": False, "error": "too_many_polls",
+                             "hint": "بلشت كتير على البوابة في وقت قصير. استنى شوية وجرب تاني."}, status_code=429)
+    base = _moodle_base(acc.get("scopes"))
+    if not base:
+        return JSONResponse({"ok": False, "error": "no_base",
+                             "hint": "الربط ناقص رابط البوابة. افك الربط واربط تاني بالرابط."}, status_code=400)
+    try:
+        if (acc.get("scopes") or "").endswith("|token"):
+            raise RuntimeError("token_mode")
+        sess = _MoodleSession(base, acc.get("email") or "", pw_dec(acc.get("enc_secret")))
+        return {"ok": True, "mode": "cookie", "courses": _moodle_files_cookie(sess, _moodle_courses_cookie(sess))}
+    except Exception as e:
+        _msg = str(e)[:150]
+        LASTERR.append("moodle_files: " + _msg)
+        _code = _moodle_err_code(_msg)
+        return JSONResponse({"ok": False, "error": _code,
+                             "hint": _MOODLE_ERR_HINT.get(_code, "مقدرتش أقرا من البوابة دلوقتي. جرب تاني.")},
+                            status_code=502)
+
+
+_FILE_MAX = 4 * 1024 * 1024
+
+
+@app.post("/moodle/file")
+def moodle_file(b: dict = Body(...)):
+    """Fetch one course file through the student's own session. Same portal host only."""
+    gate = _moodle_gate()
+    if gate:
+        return gate
+    acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
+    if not acc:
+        return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    if not _moodle_poll_ok("file:" + str(acc.get("id")), 60, 3600):
+        return JSONResponse({"ok": False, "error": "too_many_polls",
+                             "hint": "بلشت كتير على البوابة في وقت قصير. استنى شوية وجرب تاني."}, status_code=429)
+    base = _moodle_base(acc.get("scopes"))
+    url = (b.get("url") or "").strip()
+    try:
+        u = urllib.parse.urlsplit(url)
+        bu = urllib.parse.urlsplit(base or "")
+    except Exception:
+        u = bu = None
+    if (not base or not u or u.netloc.lower() != bu.netloc.lower() or u.scheme not in ("http", "https")
+            or not re.match(r"^(/[^?#]*)?/(mod/(resource|folder|book)/view\.php|pluginfile\.php/)", u.path or "")
+            or (acc.get("scopes") or "").endswith("|token")):
+        return JSONResponse({"ok": False, "error": "file_not_allowed", "hint": _MOODLE_ERR_HINT["file_not_allowed"]},
+                            status_code=400)
+    try:
+        sess = _MoodleSession(base, acc.get("email") or "", pw_dec(acc.get("enc_secret")))
+        r = sess.op.open(urllib.request.Request(url, headers={"User-Agent": "HanHub/1.0 (+read-only)"}), timeout=25)
+        if urllib.parse.urlsplit(r.geturl()).netloc.lower() != bu.netloc.lower():
+            raise RuntimeError("file_not_allowed")
+        ln = int(r.headers.get("Content-Length") or 0)
+        if ln > _FILE_MAX:
+            return JSONResponse({"ok": False, "error": "file_too_big", "hint": _MOODLE_ERR_HINT["file_too_big"]},
+                                status_code=413)
+        data = r.read(_FILE_MAX + 1)
+        if len(data) > _FILE_MAX:
+            return JSONResponse({"ok": False, "error": "file_too_big", "hint": _MOODLE_ERR_HINT["file_too_big"]},
+                                status_code=413)
+        ct = (r.headers.get("Content-Type") or "application/octet-stream").split(";")[0].strip()
+        fn = ""
+        cd = r.headers.get("Content-Disposition") or ""
+        m = re.search(r"filename\*?=(?:UTF-8'')?\"?([^\";]+)", cd)
+        if m:
+            fn = urllib.parse.unquote(m.group(1))
+        if not fn:
+            fn = urllib.parse.unquote((urllib.parse.urlsplit(r.geturl()).path or "").rsplit("/", 1)[-1])
+        return Response(content=data, media_type=ct,
+                        headers={"X-File-Name": urllib.parse.quote(fn or "file"), "Cache-Control": "no-store"})
+    except Exception as e:
+        _msg = str(e)[:150]
+        LASTERR.append("moodle_file: " + _msg)
+        _code = _moodle_err_code(_msg) if _msg.startswith(("bad_password", "file_not_allowed", "portal_unreachable")) else "file_fetch_failed"
+        return JSONResponse({"ok": False, "error": _code, "hint": _MOODLE_ERR_HINT.get(_code, "")}, status_code=502)
 
 
 @app.post("/moodle/disconnect")
