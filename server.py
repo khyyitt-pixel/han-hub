@@ -1373,9 +1373,7 @@ def push_reply(user_id, preview):
         LASTERR.append("push-reply: " + str(e)[:150])
 
 def last_resort():
-    return ("كل مزودين الذكاء عندي مضغوطين جدا في اللحظة دي بالظبط، وده نادر انه يحصل. "
-            "ابعتلي رسالتك تاني بعد دقيقة وهرد عليك فورا. "
-            "ولو عايز تسجل تذكير او تحفظ معلومة عندي، ابعتها دلوقتي وانا هنفذها عادي حتى لو الرد اتاخر دقيقة ⏰")
+    return "مش قادر أوصل للموديل دلوقتي يا صاحبي. ابعت تاني بعد شوية وهرد عليك."
 
 def _strip_foreign_scripts(text):
     """Drop stray CJK / kana / hangul characters from an otherwise Arabic reply."""
@@ -3296,7 +3294,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-04:15"
+APP_VER = "2026-12-04-04:25"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
