@@ -1475,7 +1475,7 @@ async function serverAnswered(v){const uid=localStorage.getItem("uid")||"";if(!u
  try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+(+(localStorage.getItem("syncId")||0))+"&limit=200",{headers:{"x-nk":window.hhnk()}});const j=await r.json();const ms=j.messages||[];const probe=(v||"").slice(0,60);if(!probe)return false;
   for(let i=ms.length-1;i>=0;i--){if(ms[i].role==="user"&&(ms[i].txt||"").includes(probe))return ms.slice(i+1).some(x=>x.role==="model"&&(x.txt||"").trim())}}catch(e){}return false}
 async function resumePending(){
- if(__resuming||!navigator.onLine)return;
+ if(__resuming||!navigator.onLine||window.__sending)return;
  let found=null;for(const c of chats){const p=(c.msgs||[]).find(m=>m.pend&&m.pk);if(p){found={c:c,p:p};break}}
  if(!found)return;__resuming=true;
  try{const c=found.c,p=found.p;const tries=(p.tries||0)+1;
