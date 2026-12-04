@@ -726,7 +726,8 @@ class OpenAICompatProvider(Provider):
         models = self.image_models if (atts and self.image_models) else self.models
         for mdl in models:
             try:
-                hdrs = {"Authorization": "Bearer " + self._key(), "Content-Type": "application/json"}
+                hdrs = {"Authorization": "Bearer " + self._key(), "Content-Type": "application/json",
+                        "User-Agent": "HanHub/1.0 (+https://han-hub-omega.vercel.app)", "Accept": "application/json"}
                 hdrs.update(self.headers)
                 req = urllib.request.Request(self._url(),
                     data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(), headers=hdrs)
@@ -742,7 +743,7 @@ class OpenAICompatProvider(Provider):
 PROVIDERS = {
     "gemini": GeminiProvider(),
     "groq": OpenAICompatProvider("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY",
-                                 ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+                                 ["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
                                  base_env="GROQ_BASE_URL"),
     "openrouter": OpenAICompatProvider("openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY",
                                        OR_MODELS, headers={"HTTP-Referer": "https://han-hub-omega.vercel.app", "X-Title": "HanHub"},
@@ -3309,7 +3310,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-04:45"
+APP_VER = "2026-12-04-04:48"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
