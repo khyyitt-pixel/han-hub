@@ -279,9 +279,9 @@ input.t::placeholder{color:#7d8590}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 const HA='<svg class="ha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="currentColor">HA</text></svg>';
-let chats=[];try{chats=JSON.parse(localStorage.getItem("chats2")||"[]")}catch(e){chats=[]}
-if(!chats.length){let old=[];try{old=JSON.parse(localStorage.getItem("hist2")||"[]")}catch(e){}chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:old,ts:Date.now()}]}
-let curId=localStorage.getItem("curChat");const latest=()=>[...chats].sort((a,b)=>b.ts-a.ts)[0].id;if(!chats.find(c=>c.id===curId))curId=latest();localStorage.setItem("curChat",curId);
+try{localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("hist2")}catch(e){}
+let chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()}];
+let curId=chats[0].id;const latest=()=>[...chats].sort((a,b)=>b.ts-a.ts)[0].id;localStorage.setItem("curChat",curId);
 const cur=()=>chats.find(c=>c.id===curId);
 chats.forEach(c=>{c.title=(c.title||"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"").trim()||"محادثة"});
 const _la=+localStorage.getItem("lastAct")||0;
@@ -296,11 +296,7 @@ const SB_URL="https://jbshqneilsfkgfunheoe.supabase.co",SB_KEY="sb_publishable_N
 let sb=null,user=null;try{sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){}
 let pt=null;function pushSoon(){if(!sb||!user)return;clearTimeout(pt);pt=setTimeout(pushAll,1200)}
 async function pushAll(){if(!sb||!user)return;try{const rows=chats.filter(c=>c.msgs.length||c.id===curId).map(c=>({id:c.id,user_id:user.id,title:c.title,msgs:c.msgs,updated_at:new Date(c.ts).toISOString()}));if(rows.length)await sb.from("chats").upsert(rows);await sb.from("profiles").upsert({user_id:user.id,memory:mem})}catch(e){}}
-async function syncDown(){try{const r=await sb.from("chats").select("*");const remote=r.data||[];
-  for(const x of remote){const t=new Date(x.updated_at).getTime();const l=chats.find(c=>c.id===x.id);if(!l)chats.push({id:x.id,title:x.title,msgs:x.msgs,ts:t});else if(t>l.ts){l.title=x.title;l.msgs=x.msgs;l.ts=t}}
-  const p=await sb.from("profiles").select("memory").maybeSingle();if(p.data&&Array.isArray(p.data.memory)){p.data.memory.forEach(m=>{if(!mem.includes(m))mem.push(m)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
-  chats=chats.filter((c,i)=>c.msgs.length||c.id===curId||remote.find(x=>x.id===c.id));
-  if(!chats.find(c=>c.id===curId))curId=latest();localStorage.setItem("curChat",curId);hist=cur().msgs;localStorage.setItem("chats2",JSON.stringify(chats));await pushAll();showChat();renderList()}catch(e){}}
+async function syncDown(){try{const p=await sb.from("profiles").select("memory").maybeSingle();if(p.data&&Array.isArray(p.data.memory)){p.data.memory.forEach(m=>{if(!mem.includes(m))mem.push(m)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}}catch(e){}}
 let vsel=localStorage.getItem("voice")||"f";
 if(!localStorage.getItem("uid"))localStorage.setItem("uid","u"+Math.random().toString(36).slice(2)+Date.now().toString(36));
 (function(){try{const m=/[#&]mk=([^&]+)/.exec(location.hash||"");const q=new URLSearchParams(location.search||"");const aid=q.get("aid")||"";if(m&&aid){const k=decodeURIComponent(m[1]);localStorage.setItem("mailkey:"+aid,k);const l=JSON.parse(localStorage.getItem("mailaccts")||"[]");if(!l.some(z=>z.id===aid)){l.push({id:aid,key:k,email:q.get("mail")||"",provider:"google"});localStorage.setItem("mailaccts",JSON.stringify(l))}history.replaceState(null,"",location.pathname+location.search)}}catch(e){}})();
