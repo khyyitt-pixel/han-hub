@@ -1696,14 +1696,14 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
       var out=el("div");out.id="moodleOut";
       ba.onclick=function(){out.innerHTML="...";post("/moodle/assignments",{account_id:a.id,moodle_key:a.key}).then(function(j){
         out.innerHTML="";
-        if(!j||!j.ok){out.appendChild(note("مقدرتش أجيب الواجبات دلوقتي."));return}
+        if(!j||!j.ok){out.appendChild(note((j&&j.hint)||"مقدرتش أجيب الواجبات دلوقتي."));return}
         var ev=j.events||[];
         if(!ev.length){out.appendChild(note("مفيش واجبات جديدة."));return}
         ev.slice(0,20).forEach(function(e){out.appendChild(row(e.name,(e.course?e.course+" · ":"")+(e.due?fmt(e.due):"")))});
       }).catch(function(){out.innerHTML="";out.appendChild(note("النت قطع."))})};
       bg.onclick=function(){out.innerHTML="...";post("/moodle/grades",{account_id:a.id,moodle_key:a.key}).then(function(j){
         out.innerHTML="";
-        if(!j||!j.ok){out.appendChild(note("مقدرتش أجيب الدرجات دلوقتي."));return}
+        if(!j||!j.ok){out.appendChild(note((j&&j.hint)||"مقدرتش أجيب الدرجات دلوقتي."));return}
         (j.courses||[]).forEach(function(c){
           if(!c.items||!c.items.length)return;
           var t=el("div",null,c.course);t.style.cssText="font-size:13px;color:#d8b46a;margin:10px 0 6px;font-weight:700";out.appendChild(t);
