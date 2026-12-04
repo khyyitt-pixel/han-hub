@@ -9,7 +9,7 @@ from google import genai
 from google.genai import types
 
 BASE = Path(__file__).parent
-MAX_TURNS = 20
+MAX_TURNS = 4
 MODELS = ["gemini-3-flash-preview", "gemini-flash-latest"]
 SYSTEM = ("انت بتقدر تفتح اللينكات: أي لينك بيبعته المستخدم بيتحمل محتواه تلقائي في السيرفر وبيظهرلك، فممنوع منعا باتا تقول \"مش قادر أفتح روابط\" أو تديله خطوات يعملها بنفسه ببرامج خارجية. لو محتوى لينك معين ماتحمّلش هيتقالك في الرسالة، ساعتها وضح ده في سطر واحد بس. "
     "انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. اسمك انت HanHub بس، وده مش اسم المستخدم ابدا: ممنوع تنادي المستخدم بـ (HanHub) او (هان هاب) في اي رد. لو مش عارف اسم المستخدم ناديه (يا صاحبي) او (يا باشمهندس). بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
@@ -1373,7 +1373,7 @@ def push_reply(user_id, preview):
         LASTERR.append("push-reply: " + str(e)[:150])
 
 def last_resort():
-    return "مش قادر أوصل للموديل دلوقتي يا صاحبي. ابعت تاني بعد شوية وهرد عليك."
+    return "مش قادر أجاوب دلوقتي، جرب تاني بعد دقيقة."
 
 def _strip_foreign_scripts(text):
     """Drop stray CJK / kana / hangul characters from an otherwise Arabic reply."""
@@ -3294,7 +3294,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-04:33"
+APP_VER = "2026-12-04-04:36"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
