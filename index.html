@@ -715,7 +715,7 @@ async function send(v,fl,voice){
     await new Promise(z=>setTimeout(z,500+Math.random()*800));
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
-    if(j.remind&&window.addRem)window.addRem(j.remind.min,j.remind.text);
+    if(j.remind&&window.addRem){if(j.remind.min)window.addRem(j.remind.min,j.remind.text);try{var _ps=window.__pushState||"unknown";if(_ps!=="ok"&&_ps!=="unknown")setTimeout(function(){add("⚠️ الإشعارات مش شغالة على الجهاز ده ("+({denied:"انت رافضها من إعدادات المتصفح",default:"ماتفعلتش لسه",unsupported:"المتصفح ده مش بيدعمها، جرب تثبّت التطبيق على الشاشة الرئيسية",nosub:"الجهاز مش مسجّل للإشعارات",off:"السيرفر مقفلها"}[_ps]||"غير معروف")+") — التذكير اتسجل، بس مش هيوصلك وانت خارج التطبيق. شغّل الإشعارات وهو هيوصل.","b",hm(new Date()));scroll()},300)}catch(e){}}
     const busy=(j.reply||"").startsWith("السيرفر مشغول");
     if(j.image_prompt){
       setw("🎨 بجهز الصورة...");w.classList.add("typing");
@@ -1427,16 +1427,18 @@ window.__reply=function(r){const tx=r.querySelector(".tx");window.__rp=(tx?tx.te
 })();
 
 (async function(){try{
-if(!("serviceWorker" in navigator)||!("PushManager" in window))return;
+window.__pushState="unknown";
+if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)){window.__pushState="unsupported";return}
 const reg=await navigator.serviceWorker.ready;
-const r=await fetch("/vapid-public");const j=await r.json();if(!j.enabled)return;
-if(Notification.permission==="denied")return;
-if(Notification.permission==="default"){const p=await Notification.requestPermission();if(p!=="granted")return}
+const r=await fetch("/vapid-public");const j=await r.json();if(!j.enabled){window.__pushState="off";return}
+if(Notification.permission==="denied"){window.__pushState="denied";return}
+if(Notification.permission==="default"){const p=await Notification.requestPermission();if(p!=="granted"){window.__pushState=p==="denied"?"denied":"default";return}}
+window.__pushState="nosub";
 let uid=localStorage.getItem("uid");if(!uid){uid="u"+Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem("uid",uid)}
 const b64=s=>{const p="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob((s+p).replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))};
 let sub=await reg.pushManager.getSubscription();
 if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(j.key)});
-await fetch("/push-sub",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid,sub:sub.toJSON()})});
+try{const _pr=await fetch("/push-sub",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid,sub:sub.toJSON()})});const _pj=await _pr.json();window.__pushState=(_pj&&_pj.ok)?"ok":"nosub"}catch(e){window.__pushState="nosub"}
 try{const _ml=JSON.parse(localStorage.getItem("mailaccts")||"[]");for(const _a of _ml){const _k=localStorage.getItem("mailkey:"+_a.id)||_a.key||"";if(_a.id&&_k)await fetch("/mail/watch-subscribe",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account_id:_a.id,mail_key:_k,sub:sub.toJSON()})})}}catch(e){}
 }catch(e){}})();
 
