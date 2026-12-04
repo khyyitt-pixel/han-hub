@@ -1064,7 +1064,7 @@ __put(pb);pb.after(ppan)})();
 // today panel: upcoming reminders, synced from the server
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function tel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
-async function tapi(p,m,b){try{const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});return await r.json()}catch(e){return{ok:false}}}
+async function tapi(p,m,b){try{const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json","x-nk":window.hhnk()},body:b?JSON.stringify(b):undefined});return await r.json()}catch(e){return{ok:false}}}
 const TBTN="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
 const tb=tel("button",TBTN,"📅 يومي");
 const tpan=tel("div","display:none;background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px");
@@ -1448,7 +1448,7 @@ async function obFlush(){if(!navigator.onLine)return;const a=await obAll();if(!a
 window.addEventListener("online",()=>{obFlush();setTimeout(syncMsgs,1500);setTimeout(resumePending,2000)});
 let __resuming=false;window.__rt=0;
 async function serverAnswered(v){const uid=localStorage.getItem("uid")||"";if(!uid||!v)return false;
- try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+(+(localStorage.getItem("syncId")||0))+"&limit=200");const j=await r.json();const ms=j.messages||[];const probe=(v||"").slice(0,60);if(!probe)return false;
+ try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+(+(localStorage.getItem("syncId")||0))+"&limit=200",{headers:{"x-nk":window.hhnk()}});const j=await r.json();const ms=j.messages||[];const probe=(v||"").slice(0,60);if(!probe)return false;
   for(let i=ms.length-1;i>=0;i--){if(ms[i].role==="user"&&(ms[i].txt||"").includes(probe))return ms.slice(i+1).some(x=>x.role==="model"&&(x.txt||"").trim())}}catch(e){}return false}
 async function resumePending(){
  if(__resuming||!navigator.onLine)return;
@@ -1473,7 +1473,7 @@ setTimeout(resumePending,7000);
 setInterval(()=>{if(navigator.onLine)resumePending()},90000);
 let lastSyncId=+(localStorage.getItem("syncId")||0);
 async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!navigator.onLine)return;
- try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+lastSyncId);const j=await r.json();
+ try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+lastSyncId,{headers:{"x-nk":window.hhnk()}});const j=await r.json();
   if(!j.messages||!j.messages.length)return;
   const rt=hist.slice(-20).map(x=>(x.text||"").slice(0,120));let added=false;
   j.messages.forEach(m=>{lastSyncId=Math.max(lastSyncId,m.id);
@@ -1481,7 +1481,7 @@ async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!na
     add(m.txt,"b",hm(new Date(m.ts*1000)));hist.push({role:"model",text:m.txt,t:hm(new Date(m.ts*1000))});added=true}});
   localStorage.setItem("syncId",lastSyncId);
   if(added){hist=hist.slice(-40);saveChats();scroll()}}catch(e){}}
-setTimeout(function(){try{var u=localStorage.getItem("uid")||"";if(!u)return;fetch("/sync?user_id="+encodeURIComponent(u)+"&after=0").then(function(r){return r.json()}).then(function(j){if(j&&j.messages&&j.messages.length){var mx=0;j.messages.forEach(function(m){if(m.id>mx)mx=m.id});lastSyncId=mx;localStorage.setItem("syncId",String(mx))}}).catch(function(){})}catch(e){}},1200);setTimeout(syncMsgs,4000);setTimeout(syncMsgs,15000);
+setTimeout(function(){try{var u=localStorage.getItem("uid")||"";if(!u)return;fetch("/sync?user_id="+encodeURIComponent(u)+"&after=0",{headers:{"x-nk":window.hhnk()}}).then(function(r){return r.json()}).then(function(j){if(j&&j.messages&&j.messages.length){var mx=0;j.messages.forEach(function(m){if(m.id>mx)mx=m.id});lastSyncId=mx;localStorage.setItem("syncId",String(mx))}}).catch(function(){})}catch(e){}},1200);setTimeout(syncMsgs,4000);setTimeout(syncMsgs,15000);
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type==="flush"){obFlush();resumePending()}});
 setTimeout(()=>{if(navigator.onLine)obFlush()},3000);
 </script>
