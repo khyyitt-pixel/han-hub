@@ -3359,13 +3359,16 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-05:10"
+APP_VER = "2026-12-04-05:25"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
 # Default off: with MOODLE_CONNECT_OPEN unset, every /moodle/* route refuses and nothing polls.
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")  # optional; the portal URL is an input now
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
+# Owner-only mode: the portal sign-in flow answers for this app user id only (his account).
+# Empty by default, so with MOODLE_CONNECT_OPEN unset nobody gets the credential form.
+MOODLE_OWNER_UID = os.environ.get("MOODLE_OWNER_UID", "").strip()
 MOODLE_WS_ALLOW = (
     "core_webservice_get_site_info",
     "core_enrol_get_users_courses",
@@ -3393,11 +3396,16 @@ def _moodle_rate_ok(ip):
     except Exception:
         return True
 
-def _moodle_gate():
-    if not MOODLE_CONNECT_OPEN:
-        return JSONResponse({"ok": False, "error": "owner_only",
-                             "hint": "ربط بوابة الجامعة مقفول في النسخة العامة دلوقتي."}, status_code=403)
-    return None
+def _moodle_owner(user_id):
+    """True only for the owner's own app account, never for a blank or anonymous id."""
+    return bool(MOODLE_OWNER_UID) and (user_id or "").strip() == MOODLE_OWNER_UID
+
+
+def _moodle_gate(user_id=""):
+    if MOODLE_CONNECT_OPEN or _moodle_owner(user_id):
+        return None
+    return JSONResponse({"ok": False, "error": "owner_only",
+                         "hint": "ربط بوابة الجامعة مقفول في النسخة العامة دلوقتي."}, status_code=403)
 
 
 def _moodle_valid_base(raw):
@@ -3716,7 +3724,7 @@ def _moodle_courses(acc, base):
 @app.post("/moodle/probe")
 def moodle_probe(b: dict = Body(...)):
     """Is this URL a Moodle portal, and how does it let people in? No credentials sent."""
-    gate = _moodle_gate()
+    gate = _moodle_gate(b.get("user_id") or "")
     if gate:
         return gate
     base, err = _moodle_valid_base(b.get("base") or "")
@@ -3729,7 +3737,7 @@ def moodle_probe(b: dict = Body(...)):
 
 @app.post("/moodle/connect")
 def moodle_connect(b: dict = Body(...), request: Request = None):
-    gate = _moodle_gate()
+    gate = _moodle_gate(b.get("user_id") or "")
     if gate:
         return gate
     _ip = (request.client.host if (request is not None and request.client) else "?")
@@ -3796,6 +3804,8 @@ def moodle_connect(b: dict = Body(...), request: Request = None):
 def _moodle_account(account_id, key):
     acc = _acct_for_key(account_id, key)
     if not acc or acc.get("provider") != "moodle":
+        return None
+    if not (MOODLE_CONNECT_OPEN or _moodle_owner(acc.get("user_id"))):
         return None
     return acc
 
@@ -3869,8 +3879,9 @@ def moodle_disconnect(b: dict = Body(...)):
 
 
 @app.get("/moodle/status")
-def moodle_status():
-    return {"open": bool(MOODLE_CONNECT_OPEN), "base": MOODLE_BASE_DEFAULT,
+def moodle_status(uid: str = ""):
+    own = _moodle_owner(uid)
+    return {"open": bool(MOODLE_CONNECT_OPEN or own), "owner": own, "base": MOODLE_BASE_DEFAULT,
             "needs_base": not bool(MOODLE_BASE_DEFAULT),
             "mode": "token-first, cookie fallback"}
 
