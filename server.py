@@ -3537,7 +3537,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-08:00"
+APP_VER = "2026-12-04-08:05"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
@@ -3699,6 +3699,8 @@ def _moodle_base(sc):
         sc = sc.split("|", 1)[1]
     if sc.startswith("moodle:"):
         b = sc.split(":", 1)[1].strip().rstrip("/")
+        if "|" in b:
+            b = b.split("|", 1)[0].strip().rstrip("/")
         if b.startswith("http"):
             return b
     return MOODLE_BASE_DEFAULT
