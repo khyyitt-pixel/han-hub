@@ -758,7 +758,7 @@ PROVIDERS = {
 }
 # Order asked for: Groq first, Gemini as the fallback, OpenRouter free last.
 CHAIN_ORDER = {
-    "gemini": ["gemini"],
+    "gemini": ["gemini", "groq", "openrouter"],
     "groq": ["groq", "gemini", "openrouter"],
     "openrouter": ["openrouter", "gemini"],
 }
@@ -3294,7 +3294,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-04:25"
+APP_VER = "2026-12-04-04:30"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
