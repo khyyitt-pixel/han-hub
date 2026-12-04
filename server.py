@@ -164,9 +164,44 @@ LASTERR = []
 
 TAVILY_KEY = os.environ.get("TAVILY_API_KEY", "")
 
+TV_UID = contextvars.ContextVar("tv_uid", default="")
+TV_DAILY_CAP = 30  # Tavily calls per browser per UTC day; over the cap the Bing fallback answers instead
+TV_DIAG = {"calls": 0, "nouid": 0, "nosb": 0, "capped": 0, "allowed": 0, "errors": 0, "last_error": ""}
+
+def _tavily_allowed():
+    """Count one Tavily call for this browser today. False = over the cap (or no id): caller falls back to Bing."""
+    TV_DIAG["calls"] += 1
+    uid = TV_UID.get()
+    if not uid:
+        TV_DIAG["nouid"] += 1
+        return False
+    if not SB_URL:
+        TV_DIAG["nosb"] += 1
+        return False
+    key = "tv:" + time.strftime("%Y%m%d", time.gmtime()) + ":" + uid
+    try:
+        rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote(key) + "&select=id,body&limit=1") or []
+        if rows:
+            n = int(str(rows[0].get("body") or "0") or "0")
+            if n >= TV_DAILY_CAP:
+                TV_DIAG["capped"] += 1
+                return False
+            sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(rows[0]["id"])), {"body": str(n + 1)})
+        else:
+            sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": key, "body": "1", "items": [], "status": None})
+        TV_DIAG["allowed"] += 1
+        return True
+    except Exception as e:
+        TV_DIAG["errors"] += 1
+        TV_DIAG["last_error"] = (type(e).__name__ + ": " + str(e))[:160]
+        LASTERR.append("tvcap: " + TV_DIAG["last_error"])
+        return False
+
 def tavily_search(q, k=6):
     """Real web search via Tavily (free tier). Returns [(title, url, snippet)]."""
     if not TAVILY_KEY:
+        return []
+    if not _tavily_allowed():
         return []
     try:
         req = urllib.request.Request("https://api.tavily.com/search",
@@ -2132,6 +2167,7 @@ def chat(m: Msg, request: Request):
     uk = request.headers.get("x-gemini-key", "").strip()
     if 20 < len(uk) < 120 and re.fullmatch(r"[\w-]+", uk):
         USER_KEY.set(uk)
+    TV_UID.set((m.user_id or "").strip()[:64])
     text = m.text.strip()[:4000]
     atts = []
     csv_parts = []
@@ -2937,6 +2973,11 @@ def visit(b: dict = Body(...)):
         LASTERR.append("visit: " + str(e)[:120])
     return {"ok": True, "count": _visit_count()}
 
+@app.get("/diag/tavily")
+def diag_tavily():
+    """Read-only: counts only, no secrets, no user data. Per server instance, resets on restart."""
+    return {"cap_per_browser_per_day": TV_DAILY_CAP, "key_set": bool(TAVILY_KEY), "db_set": bool(SB_URL), "diag": TV_DIAG}
+
 @app.get("/stats")
 def stats():
     return {"visitors": _visit_count(), "tavily": bool(TAVILY_KEY)}
@@ -3210,10 +3251,31 @@ def mail_send(b: dict = Body(...)):
         return JSONResponse({"ok": False, "error": "send_failed"}, status_code=502)
 
 # ================= notes & lists (synced across devices) =================
+# ---- notes privacy: a browser proves it owns its notes with a secret token (stored hashed, first use binds it) ----
+def _nk_ok(user_id, tok):
+    """True only if this request's x-nk token belongs to user_id. Fails closed. Reserved ids ('public', short ids) never pass."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", user_id or "") or not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", tok or ""):
+        return False
+    h = hashlib.sha256(tok.encode()).hexdigest()
+    key = "nk:" + user_id
+    try:
+        rows = sb_req("GET", "notes?user_id=eq.public&title=eq." + urllib.parse.quote(key) + "&select=id,body&limit=1") or []
+        if not rows:
+            sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": key, "body": h, "items": [], "status": None})
+            return True
+        return secrets.compare_digest(str(rows[0].get("body") or ""), h)
+    except Exception as e:
+        LASTERR.append("nk: " + str(e)[:120])
+        return False
+
+NOTES_DENIED = {"ok": False, "error": "forbidden"}
+
 @app.get("/notes")
-def notes_list(user_id: str = ""):
+def notes_list(request: Request, user_id: str = ""):
     if not user_id:
         return {"notes": []}
+    if not _nk_ok(user_id, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
     try:
         rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(user_id) + "&select=id,kind,title,body,items,status,updated_at&order=updated_at.desc&limit=50") or []
     except Exception as e:
@@ -3222,8 +3284,10 @@ def notes_list(user_id: str = ""):
     return {"notes": rows}
 
 @app.post("/notes")
-def notes_create(b: dict = Body(...)):
+def notes_create(request: Request, b: dict = Body(...)):
     user_id = (b.get("user_id") or "").strip()
+    if not _nk_ok(user_id, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
     kind = b.get("kind") if b.get("kind") in ("note", "list", "project") else "note"
     title = (b.get("title") or "").strip()[:120]
     if not user_id or not title:
@@ -3237,10 +3301,12 @@ def notes_create(b: dict = Body(...)):
         return JSONResponse({"ok": False, "error": "save_failed"}, status_code=502)
 
 @app.post("/notes/update")
-def notes_update(b: dict = Body(...)):
+def notes_update(request: Request, b: dict = Body(...)):
     user_id, nid = (b.get("user_id") or "").strip(), (b.get("id") or "").strip()
     if not (user_id and nid):
         return JSONResponse({"ok": False}, status_code=400)
+    if not _nk_ok(user_id, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
     patch = {}
     if b.get("title") is not None:
         patch["title"] = str(b["title"])[:120]
@@ -3256,10 +3322,12 @@ def notes_update(b: dict = Body(...)):
     return {"ok": True}
 
 @app.post("/notes/delete")
-def notes_delete(b: dict = Body(...)):
+def notes_delete(request: Request, b: dict = Body(...)):
     user_id, nid = (b.get("user_id") or "").strip(), (b.get("id") or "").strip()
     if not (user_id and nid):
         return JSONResponse({"ok": False}, status_code=400)
+    if not _nk_ok(user_id, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
     db_exec(lambda: sb_req("DELETE", "notes?id=eq." + nid + "&user_id=eq." + urllib.parse.quote(user_id)), "notes_del")
     return {"ok": True}
 
