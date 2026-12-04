@@ -3381,7 +3381,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-06:20"
+APP_VER = "2026-12-04-06:25"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
@@ -3832,9 +3832,16 @@ def moodle_connect(b: dict = Body(...), request: Request = None):
     # No cookie fallback: the password is never stored, so a portal without the mobile
     # web service simply cannot be connected. Say so plainly instead of keeping the password.
     pw = ""
-    if err in ("invalid_login", "bad_login"):
-        return JSONResponse({"ok": False, "error": "login_failed",
-                             "hint": "البوابة رفضت الدخول. اتأكد من اليوزر والباسورد."}, status_code=400)
+    ec = (err or "").lower()
+    if ec.startswith("unreachable"):
+        return JSONResponse({"ok": False, "error": "unreachable",
+                             "hint": "مش قادر أوصل لبوابة الجامعة دلوقتي. اتأكد من الرابط وجرب تاني."}, status_code=400)
+    if any(k in ec for k in ("enablews", "servicenotavailable", "webservice", "disabled", "accessexception")):
+        return JSONResponse({"ok": False, "error": "no_web_service",
+                             "hint": "البوابة دي مش مفعّلة فيها خدمة الموبايل (Moodle mobile web service)، فمش بنقدر نربطها من غير ما نحتفظ بالباسورد — وإحنا مش بنعمل ده. اسأل الدعم بتاع الجامعة يفعّلها."},
+                            status_code=400)
+    return JSONResponse({"ok": False, "error": "login_failed",
+                         "hint": "البوابة رفضت الدخول. اتأكد من اليوزر والباسورد."}, status_code=400)
     return JSONResponse({"ok": False, "error": "no_web_service",
                          "hint": "البوابة دي مش مفعّلة فيها خدمة الموبايل (Moodle mobile web service)، فمش بنقدر نربطها من غير ما نحتفظ بالباسورد — وإحنا مش بنعمل ده. اسأل الدعم بتاع الجامعة يفعّلها، أو استخدم البوابة على المتصفح."},
                         status_code=400)
