@@ -269,7 +269,7 @@ input.t::placeholder{color:#7d8590}
 </svg>
 <div class="hd"><div class="brand">HANHUB</div><div class="st">متصل</div></div><button type="button" id="mn" class="mn" title="القائمة">⋮</button>
 </header>
-<div id="dr" class="dr"><div class="dp"><div class="dh"><b>المحادثات</b><button type="button" id="nc" class="nc">＋ محادثة جديدة</button></div><input id="cs" class="cs" placeholder="ابحث في المحادثات..." autocomplete="off"><div id="socW" style="margin:6px 0 10px"><button type="button" id="socB" style="width:100%;padding:10px;border-radius:12px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:13.5px;cursor:pointer">🌐 مواقع التواصل الاجتماعي</button><div id="socL" style="display:none;margin-top:8px"><div id="socLinks" style="display:grid;grid-template-columns:1fr 1fr;gap:6px"></div></div></div><div id="cl"></div><div id="acc" class="acc"></div></div></div>
+<div id="dr" class="dr"><div class="dp"><div class="dh"><b>المحادثات</b><button type="button" id="nc" class="nc">＋ محادثة جديدة</button></div><input id="cs" class="cs" placeholder="ابحث في المحادثات..." autocomplete="off"><div id="socW" style="margin:6px 0 10px"><button type="button" id="socB" style="width:100%;padding:10px;border-radius:12px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:13.5px;cursor:pointer">🌐 مواقع التواصل الاجتماعي</button><div id="socL" style="display:none;margin-top:8px"><div id="socLinks" style="display:grid;grid-template-columns:1fr 1fr;gap:6px"></div></div></div><script>(function(){var B=document.getElementById("socB"),L=document.getElementById("socL"),G=document.getElementById("socLinks");if(!B||!L||!G)return;var S=[["فيسبوك","https://www.facebook.com/"],["إنستجرام","https://www.instagram.com/"],["واتساب","https://web.whatsapp.com/"],["تيك توك","https://www.tiktok.com/"],["إكس","https://x.com/"],["يوتيوب","https://www.youtube.com/"],["تيليجرام","https://web.telegram.org/"],["سناب شات","https://web.snapchat.com/"]];S.forEach(function(x){var a=document.createElement("a");a.href=x[1];a.rel="noopener noreferrer";a.textContent=x[0];a.style.cssText="display:block;text-align:center;padding:9px;border-radius:10px;border:1px solid rgba(255,255,255,.12);color:#ecebe6;text-decoration:none;font-size:13px";G.appendChild(a)});B.onclick=function(){L.style.display=L.style.display==="none"?"block":"none"};})();</script><div id="cl"></div><div id="acc" class="acc"></div></div></div>
 <div id="log"></div>
 <div id="chip"></div>
 <form id="f">
@@ -285,7 +285,7 @@ let curId=localStorage.getItem("curChat");const latest=()=>[...chats].sort((a,b)
 const cur=()=>chats.find(c=>c.id===curId);
 chats.forEach(c=>{c.title=(c.title||"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"").trim()||"محادثة"});
 const _la=+localStorage.getItem("lastAct")||0;
-if(_la&&Date.now()-_la>3600000&&cur().msgs.length){const c={id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()};chats.push(c);curId=c.id;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId)}
+if(false){}
 localStorage.setItem("lastAct",Date.now());
 setInterval(()=>localStorage.setItem("lastAct",Date.now()),30000);document.addEventListener("visibilitychange",()=>localStorage.setItem("lastAct",Date.now()));
 let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
@@ -775,7 +775,7 @@ function renderAcc(){acc.innerHTML="";
   const msg=document.createElement("div");acc.appendChild(msg)}
 const GOOGLE_ON=false;
 if(sb){sb.auth.onAuthStateChange((ev,s)=>{if(s&&s.provider_token)sessionStorage.setItem("gtok",s.provider_token);const was=user;user=s?s.user:null;renderAcc();
-  if(ev==="SIGNED_OUT"){localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("mem");localStorage.removeItem("hist2");location.reload();return}
+  if(ev==="SIGNED_OUT"){renderAcc();return}
   if(user&&(!was||was.id!==user.id))syncDown()});sb.auth.getSession().then(r=>{if(r.data&&r.data.session){user=r.data.session.user;renderAcc();syncDown()}})}
 renderAcc();
 (function(){const k=document.createElement("button");k.className="kb";const upd=()=>{k.textContent=localStorage.getItem("ukey")?"مفتاح Gemini الخاص بيا: مفعّل (اضغط للتغيير)":"استخدم مفتاح Gemini الخاص بيا"};upd();
@@ -1631,6 +1631,7 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
   sh.appendChild(top);sh.appendChild(body);ov.appendChild(sh);document.body.appendChild(ov);
   ov.onclick=function(e){if(e.target===ov)ov.style.display="none"};
   function open(){ov.style.display="block";body.scrollTop=0;render()}
+  try{var _pb=el("button",null,"🎓 بوابة الجامعة — واجبات ودرجات");_pb.style.cssText="width:100%;padding:10px;border-radius:12px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:13.5px;cursor:pointer;margin:0 0 8px";_pb.onclick=function(){open()};var _sw=document.getElementById("socW");if(_sw&&_sw.parentNode){_sw.parentNode.insertBefore(_pb,_sw.nextSibling)}}catch(e){}
   function note(t){var d=el("div",null,t);d.style.cssText="font-size:12.5px;line-height:1.8;color:#98a0aa;border:1px dashed rgba(216,180,106,.35);border-radius:12px;padding:9px 12px;margin-bottom:14px";return d}
   function btn(t){var b=el("button",null,t);b.style.cssText="padding:9px 14px;border-radius:20px;border:1px solid rgba(216,180,106,.45);background:rgba(216,180,106,.1);color:#f3dca2;font-size:13px;cursor:pointer;margin:0 6px 8px 0";return b}
   function acct(){try{return JSON.parse(localStorage.getItem("moodleacct")||"null")}catch(e){return null}}
