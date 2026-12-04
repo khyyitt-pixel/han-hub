@@ -666,7 +666,7 @@ async function speak(w,text){
     else{w.classList.remove("typing");w.textContent=text}}catch(e){w.classList.remove("typing");w.textContent=text}return null}
 async function send(v,fl,voice){
   if(window.__sending){return}window.__sending=true;
-  const c0=curId;const C0=()=>chats.find(c=>c.id===c0)||cur();
+  const c0=curId;const C0=()=>chats.find(c=>c.id===c0)||cur();const sameChat=()=>curId===c0;
   const time=hm(new Date());let uExtra={},bExtra={};
   if(voice){addVoice("u",voice.src,voice.peaks,voice.dur,time);try{const ub=await (await fetch(voice.src)).blob();const ua="a"+Date.now()+"u";await idbPut(ua,ub);uExtra={type:"voice",aid:ua,dur:voice.dur,peaks:voice.peaks}}catch(e){}}
   else{const srcs=fl.filter(f=>f.mime.startsWith("image/")).map(f=>"data:"+f.mime+";base64,"+f.data);const docs=fl.filter(f=>!f.mime.startsWith("image/"));const cap=[v,docs.length?"📎 "+docs.map(f=>f.name).join("، "):""].filter(Boolean).join("\n");
@@ -674,12 +674,12 @@ async function send(v,fl,voice){
   if(srcs.length)urow=addImageCap("u",srcs,cap,time);else if(cap){const _tx=add(cap,"u",time);urow=_tx.closest(".row")}
   if(window.__rpq&&urow){const q=window.__rpq;const _m=urow.querySelector(".m");if(_m){const qb=buildQuote(q);_m.prepend(qb);attachThumb(qb,document.querySelector('.row[data-hi="'+q.rid+'"]'))}window.__qpend={t:q.t,c:q.c,rid:q.rid,img:q.img};window.__rpq=null}}
   try{window.__bumpStreak&&window.__bumpStreak()}catch(e){}
-  const w=add("...","b");w.classList.add("typing");
+  const w=add("...","b");w.classList.add("typing");const _wr=w.closest(".row");if(_wr)_wr.dataset.cid=c0;const setw=t=>{if(sameChat())w.textContent=t};
   try{const pb=document.createElement("div");pb.className="pbar";const pt=document.createElement("span");pt.textContent="بفكر… 0ث";
     const px=document.createElement("button");px.type="button";px.textContent="إلغاء";
     pb.appendChild(pt);pb.appendChild(px);w.parentElement.appendChild(pb);
     const t0=Date.now();const iv=setInterval(()=>{pt.textContent="بفكر… "+Math.round((Date.now()-t0)/1000)+"ث"},500);
-    px.onclick=()=>{try{window.__ac&&window.__ac.abort()}catch(e){}clearInterval(iv);try{pb.remove()}catch(e){}w.classList.remove("typing");w.textContent="اتلغى ✋";window.__sending=false};
+    px.onclick=()=>{try{window.__ac&&window.__ac.abort()}catch(e){}clearInterval(iv);try{pb.remove()}catch(e){}w.classList.remove("typing");setw("اتلغى ✋");window.__sending=false};
     window.__pcancel=()=>{clearInterval(iv);try{pb.remove()}catch(e){}};
   }catch(e){}
   const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.map(f=>f.name).join("، "));
@@ -687,17 +687,15 @@ async function send(v,fl,voice){
   if(imgs.length){const ks=[];for(const f of imgs){const k="a"+Date.now()+"i"+ks.length;await idbPut(k,b64blob(f.data,f.mime));ks.push(k)}uExtra={imgs:ks}}
   if(window.__qpend){uExtra.q=window.__qpend;window.__qpend=null}
   if(/ادمج|دمج.{0,12}صور|كولاج/i.test(v||"")&&imgs.length>=2&&window.__makeCollage){
-    w.textContent="⏳ بشتغل على الكولاج...";
+    setw("⏳ بشتغل على الكولاج...");
     try{
       const mode=/جنب|صف/.test(v||"")?"row":(/فوق|تحت/.test(v||"")?"col":"grid");
       const url=await window.__makeCollage(imgs,mode);
-      const row=w.closest(".row");
-      addImageCap("b",[url],"اتفضل الكولاج جاهز ✅ — اضغط على الصورة للتحميل");
-      row.remove();
+      if(sameChat()){const row=w.closest(".row");addImageCap("b",[url],"اتفضل الكولاج جاهز ✅ — اضغط على الصورة للتحميل");row.remove();}
       const bl=await (await fetch(url)).blob();const k="a"+Date.now()+"c";await idbPut(k,bl);bExtra={img:k};
       hist.push(Object.assign({role:"user",text:label,t:time},uExtra),Object.assign({role:"model",text:"اتفضل الكولاج جاهز ✅",t:hm(new Date())},bExtra));
       hist=hist.slice(-40);saveChats();renderList();scroll();
-    }catch(e){w.classList.remove("typing");w.textContent=(e&&e.msg)||"حصلت مشكلة في قراية الصور، جرب صور تانية 🙏"}
+    }catch(e){w.classList.remove("typing");setw((e&&e.msg)||"حصلت مشكلة في قراية الصور، جرب صور تانية 🙏")}
     return}
   try{
     if(window.__rpimgP){const ri=await window.__rpimgP;window.__rpimgP=null;if(ri)fl=(fl||[]).concat([ri])}
@@ -707,42 +705,42 @@ async function send(v,fl,voice){
     try{await idbPut(pk,JSON.stringify({v:v,fl:fl,voice:(voice&&uExtra.aid)?{aid:uExtra.aid,dur:uExtra.dur,peaks:uExtra.peaks}:null}))}catch(e){}
     const uE=Object.assign({role:"user",text:label,t:time,pend:1,pk:pk},uExtra);if(window.__rt){uE.tries=window.__rt;window.__rt=0}
     {const tc=C0();tc.msgs.push(uE);tc.msgs=tc.msgs.slice(-40);tc.ts=Date.now();if(tc.title==="محادثة جديدة"){tc.title=(label||"").replace(/^[🎤📎]\s*/u,"");tc.title=cp(tc.title,32)||"محادثة"}if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
-    if(!navigator.onLine){w.classList.remove("typing");w.textContent="📶 مفيش نت دلوقتي — رسالتك محفوظة وهتتبعت لوحدها أول ما النت يرجع 🙏";scroll();return}
+    if(!navigator.onLine){w.classList.remove("typing");setw("📶 مفيش نت دلوقتي — رسالتك محفوظة وهتتبعت لوحدها أول ما النت يرجع 🙏");scroll();return}
     let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();window.__ac=ac;const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
       if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true;
         for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
           while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line)continue;try{const o=JSON.parse(line);
-            if(o.t){if(first){first=false;w.classList.remove("typing");w.textContent=""}w.textContent+=o.t;scroll()}
+            if(o.t){if(first){first=false;if(sameChat()){w.classList.remove("typing");w.textContent=""}}if(sameChat()){w.textContent+=o.t;scroll()}}
             if(o.final)fj=o.final}catch(e){}}}
         clearTimeout(to);if(fj&&(fj.reply||fj.image_prompt||fj.anim_prompt)&&!(fj.reply||"").startsWith("السيرفر مشغول"))j=fj;else if(at===3&&fj&&fj.reply)j=fj}
       else{clearTimeout(to);const jj=await r.json();if(r.ok&&jj&&(jj.reply||jj.image_prompt||jj.anim_prompt)&&!(jj.reply||"").startsWith("السيرفر مشغول")){j=jj}else if(at===3&&jj&&jj.reply){j=jj}}}catch(e){}
-      if(!j&&at<3){w.textContent="لحظة، بحاول تاني...";await new Promise(z=>setTimeout(z,1500+at*1500))}}
-    window.__sending=false;if(!j){w.classList.remove("typing");w.textContent="📶 الاتصال اتقطع أو السيرفر مش رادي — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في اتصال، مش هتضيع 🙏";scroll();return}w.classList.remove("typing");if(!j.reply&&!j.image_prompt&&!j.anim_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
+      if(!j&&at<3){setw("لحظة، بحاول تاني...");await new Promise(z=>setTimeout(z,1500+at*1500))}}
+    window.__sending=false;if(!j){w.classList.remove("typing");setw("📶 الاتصال اتقطع أو السيرفر مش رادي — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في اتصال، مش هتضيع 🙏");scroll();return}w.classList.remove("typing");if(!j.reply&&!j.image_prompt&&!j.anim_prompt)j.reply="معرفتش أرد المرة دي، جرب تاني 🙏";
     await new Promise(z=>setTimeout(z,500+Math.random()*800));
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
     if(j.remind&&window.addRem)window.addRem(j.remind.min,j.remind.text);
     const busy=(j.reply||"").startsWith("السيرفر مشغول");
     if(j.image_prompt){
-      w.textContent="🎨 بجهز الصورة...";w.classList.add("typing");
+      setw("🎨 بجهز الصورة...");w.classList.add("typing");
       const src=imgs.length?imgs:(lastImg&&j.use_last?[lastImg]:[]);
       try{const ir=await fetch("/image",{method:"POST",headers:hdrs(),body:JSON.stringify({prompt:j.image_prompt,images:src})});const ij=await ir.json();
-        if(ij.image){const row=w.closest(".row");addImage("b","data:"+ij.mime+";base64,"+ij.image);row.remove();{const k="a"+Date.now()+"g";await idbPut(k,b64blob(ij.image,ij.mime));bExtra={img:k}}lastImg={mime:ij.mime,data:ij.image,name:"hanhub.png"}}
-        else{w.classList.remove("typing");j.reply=(ij.message||"معرفتش أعمل الصورة دلوقتي.")+" بس أقدر أوصفلك الصورة بالكلام، أو أكتبلك برومبت جاهز تستخدمه في أي برنامج رسم. تحب؟";w.textContent=j.reply}}catch(e){w.classList.remove("typing");j.reply="معرفتش أعمل الصورة دلوقتي. أقدر أوصفهالك بالكلام أو أكتبلك برومبت جاهز. تحب؟";w.textContent=j.reply}
+        if(ij.image){if(sameChat()){const row=w.closest(".row");addImage("b","data:"+ij.mime+";base64,"+ij.image);row.remove();}{const k="a"+Date.now()+"g";await idbPut(k,b64blob(ij.image,ij.mime));bExtra={img:k}}lastImg={mime:ij.mime,data:ij.image,name:"hanhub.png"}}
+        else{w.classList.remove("typing");j.reply=(ij.message||"معرفتش أعمل الصورة دلوقتي.")+" بس أقدر أوصفلك الصورة بالكلام، أو أكتبلك برومبت جاهز تستخدمه في أي برنامج رسم. تحب؟";setw(j.reply)}}catch(e){w.classList.remove("typing");j.reply="معرفتش أعمل الصورة دلوقتي. أقدر أوصفهالك بالكلام أو أكتبلك برومبت جاهز. تحب؟";setw(j.reply)}
     }else if(j.anim_prompt){
-      w.textContent="🎬 بجهز الحركة... ثواني";w.classList.add("typing");
+      setw("🎬 بجهز الحركة... ثواني");w.classList.add("typing");
       try{const ar=await fetch("/animate",{method:"POST",headers:hdrs(),body:JSON.stringify({prompt:j.anim_prompt,frames:3})});const aj=await ar.json();
-        if(aj&&aj.frames&&aj.frames.length){const srcs=aj.frames.map(f=>"data:"+(f.mime||"image/jpeg")+";base64,"+f.image);const row=w.closest(".row");addAnim("b",srcs,"");row.remove();try{const k="n"+Date.now()+"a";await idbPut(k,JSON.stringify(srcs));bExtra={anim:k}}catch(e){}j.reply=""}
-        else{w.classList.remove("typing");j.reply=(aj&&aj.message)||"معرفتش أجهز الحركة دلوقتي، جرب تاني.";w.textContent=j.reply}
-      }catch(e){w.classList.remove("typing");j.reply="معرفتش أجهز الحركة دلوقتي، جرب تاني.";w.textContent=j.reply}
+        if(aj&&aj.frames&&aj.frames.length){const srcs=aj.frames.map(f=>"data:"+(f.mime||"image/jpeg")+";base64,"+f.image);if(sameChat()){const row=w.closest(".row");addAnim("b",srcs,"");row.remove();}try{const k="n"+Date.now()+"a";await idbPut(k,JSON.stringify(srcs));bExtra={anim:k}}catch(e){}j.reply=""}
+        else{w.classList.remove("typing");j.reply=(aj&&aj.message)||"معرفتش أجهز الحركة دلوقتي، جرب تاني.";setw(j.reply)}
+      }catch(e){w.classList.remove("typing");j.reply="معرفتش أجهز الحركة دلوقتي، جرب تاني.";setw(j.reply)}
     }else{
-      try{window.__pcancel&&window.__pcancel()}catch(e){}renderRich(w,j.reply);poemActions(w,j.reply);
+      try{window.__pcancel&&window.__pcancel()}catch(e){}if(sameChat()){renderRich(w,j.reply);poemActions(w,j.reply)}
       if(j.pdf&&j.pdf.data){try{const pb=atob(j.pdf.data);const ba=new Uint8Array(pb.length);for(let i=0;i<pb.length;i++)ba[i]=pb.charCodeAt(i);const bl=new Blob([ba],{type:"application/pdf"});const a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download=j.pdf.name||"hanhub-document.pdf";a.className="pdfcard";a.textContent="📄 "+(j.pdf.name||"hanhub-document.pdf")+" — اضغط للتحميل";w.appendChild(document.createElement("br"));w.appendChild(a)}catch(pe){}}
-      if(mode==="voice"&&!busy&&j.reply){const sp=await speak(w,j.reply);if(sp)bExtra=sp}}
+      if(mode==="voice"&&!busy&&j.reply&&sameChat()){const sp=await speak(w,j.reply);if(sp)bExtra=sp}}
     {const tc=C0();const ui=tc.msgs.findIndex(x=>x.pk===pk);if(ui>=0){delete tc.msgs[ui].pend;delete tc.msgs[ui].pk;delete tc.msgs[ui].tries}
      if(!busy)tc.msgs.push(Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));
      tc.msgs=tc.msgs.slice(-40);tc.ts=Date.now();if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
-  }catch(err){window.__sending=false;w.classList.remove("typing");w.textContent="📶 الاتصال اتقطع — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في نت 🙏"}
+  }catch(err){window.__sending=false;w.classList.remove("typing");setw("📶 الاتصال اتقطع — رسالتك محفوظة وهتتبعت لوحدها أول ما يكون في نت 🙏")}
   window.__sending=false;
   scroll()}
 stat();
