@@ -943,7 +943,7 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     if att:
         contents[-1].parts.extend(att)
     sysi = SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra
-    need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price", norm(turns[-1]["text"]) + " " + turns[-1]["text"], re.I))
+    need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price|عدد السكان|التعداد|سكان|إحصائي|احصائي|كم عدد|كام عدد|population|statistics|سعر الصرف|الدولار|اليورو|منحنى|وفيات|إصابات|اصابات", norm(turns[-1]["text"]) + " " + turns[-1]["text"], re.I))
     try:
         fast = types.GenerateContentConfig(system_instruction=sysi, thinking_config=types.ThinkingConfig(thinking_level="low"),
                                            tools=[types.Tool(google_search=types.GoogleSearch())] if need_search else None)
@@ -3381,7 +3381,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-06:25"
+APP_VER = "2026-12-04-06:30"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
