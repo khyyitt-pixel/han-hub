@@ -839,6 +839,18 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None):
         contents[-1].parts.extend(att)
     sysi = SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra
     ntxt = turns[-1]["text"]
+    _liveq = turns[-1]["text"] if turns else ""
+    if _liveq and _LIVE_Q.search(_liveq):
+        try:
+            _tv = tavily_search(_liveq[:200], 4)
+            if _tv:
+                _LIVE_URLS[:] = [u for (_t, u, _c) in _tv]
+                _blk = ["[أرقام من بحث حقيقي دلوقتي — استخدم رقم من هنا بس واذكر رابطه]"]
+                for (_t, _u, _c) in _tv[:4]:
+                    _blk.append("- " + str(_t)[:80] + " | " + _u + " | " + re.sub(r"\s+", " ", str(_c))[:200])
+                extra = (extra or "") + "\n" + "\n".join(_blk)
+        except Exception as _e:
+            LASTERR.append("live-fetch: " + str(_e)[:100])
     need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price", ntxt))
     if "[وضع دعم نفسي]" in (extra or "") or "[وضع دعم نفسي]" in (mem or ""):
         need_search = False  # emotional replies must be fast and warm, not a search round-trip
@@ -1450,8 +1462,11 @@ def _is_filler(text):
 _LIVE_Q = re.compile(r"عدد السكان|التعداد|سكان|كام ساكن|population|سعر|أسعار|اسعار|سعر الصرف|دولار|يورو|إحصائي|احصائي|اصابات|إصابات|وفيات|كم عدد|كام عدد|عدد الوفيات|عدد الاصابات")
 _BIG_NUM = re.compile(r"\d{1,3}(?:,\d{3})+|\d{4,}|\d+[.,]\d+|\d+[.,]?\d*\s*(?:مليون|مليار|ألف|الف)")
 
+_LIVE_URLS = []
+
+
 def _live_number_guard(q, reply):
-    """A changing number must come with a source link; otherwise say it could not be verified."""
+    """A changing number is allowed only when the reply cites a source fetched in this request."""
     try:
         if not reply or not q:
             return reply
@@ -1459,6 +1474,18 @@ def _live_number_guard(q, reply):
             return reply
         if not _BIG_NUM.search(reply):
             return reply
+        hosts = set()
+        for u in _LIVE_URLS:
+            try:
+                hosts.add(urllib.parse.urlsplit(u).netloc.lower())
+            except Exception:
+                pass
+        for m in re.finditer(r"https?://[^\s\)\]\"'<>]+", reply):
+            try:
+                if urllib.parse.urlsplit(m.group(0)).netloc.lower() in hosts and hosts:
+                    return reply
+            except Exception:
+                pass
         return "مش متأكد من الرقم ده دلوقتي، ومش عايز أقولك رقم غلط. تحب أدورلك عليه وأجيبلك مصدره؟"
     except Exception:
         return reply
@@ -3399,7 +3426,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-06:40"
+APP_VER = "2026-12-04-06:45"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
