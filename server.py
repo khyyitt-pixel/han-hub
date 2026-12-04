@@ -1430,7 +1430,8 @@ def remind(r: Rem, request: Request):
         return {"ok": False}
 
 @app.get("/tick")
-def tick(secret: str = ""):
+def tick(request: Request, secret: str = ""):
+    secret = secret or request.headers.get("x-tick-secret", "")
     _ts = os.environ.get("TICK_SECRET", "")
     _new_ok = bool(_ts) and len(_ts) >= 24 and secrets.compare_digest(secret or "", _ts)
     # legacy secret (tail of the DB key) stays valid until TICK_LEGACY_OFF=1 is set
@@ -3649,7 +3650,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-13:25"
+APP_VER = "2026-12-04-13:40"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
