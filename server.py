@@ -38,14 +38,34 @@ TAGS = (" لو المستخدم قالك معلومة عن نفسه تستاهل
         "التذكير: انت تقدر تعمل تذكيرات بتوصله إشعار في معادها. لو طلب تفكره بحاجة: لو قال بعد مدة (كمان ١٠ دقايق، بعد ساعة) اكتب في اخر ردك [[REMIND:عدد الدقايق بالارقام|نص التذكير]]. لو حدد معاد مرة واحدة (الساعة ٨ مساء، بكرة ٩ الصبح، يوم الاتنين ٨) احسب أقرب معاد مستقبلي بتوقيت القاهرة من الوقت الحالي المكتوب في التعليمات واكتب [[REMIND_AT:YYYY-MM-DD HH:MM|نص التذكير]] (صيغة ٢٤ ساعة). لو طلب تذكير متكرر (كل يوم ٩، كل جمعة ٨) اكتب [[REMIND_EVERY:daily HH:MM|النص]] او [[REMIND_EVERY:mon HH:MM|النص]] (أيام الأسبوع: mon tue wed thu fri sat sun). أي صياغة تانية لطلب تذكير أو مهمة مجدولة افهمها ونفذها بنفس الطريقة. اكدله المعاد بالظبط بالعربي (مثال: تمام، هفكرك يوم الاتنين ٨ مساء بـ... / هفكرك بيها كل يوم ٩ الصبح). ممنوع تماما تقول انك ماتقدرش تعمل تذكيرات. ")
 VOICE_NOTE = " الرد ده هيتقال بصوت عالي: خليه قصير (جملتين لتلاتة) بكلام منطوق طبيعي من غير رموز ولا ايموجي ولا قوايم. لو المستخدم طلب في الصوت تغيير طريقة الرد (رد بكتابة / رد بريكورد / بلاش ريكورد) ابدأ ردك فورا بالتاج المناسب [[MODE:text]] او [[MODE:voice]] وبعدها اكد بجملة قصيرة."
 
-def get_key():
-    k = os.environ.get("GEMINI_API_KEY", "").strip()
+def _clean_key(raw):
+    k = (raw or "").strip()
     if "=" in k:
         k = k.split("=")[-1]
-    k = k.strip().strip("'\"").strip()
-    if not k and (BASE / "key.txt").exists():
-        k = (BASE / "key.txt").read_text().strip()
-    return k
+    return k.strip().strip("'\"").strip()
+
+def get_keys():
+    ks = []
+    for env in ("GEMINI_API_KEY", "GEMINI_API_KEY_2", "GEMINI_API_KEY_3"):
+        k = _clean_key(os.environ.get(env, ""))
+        if k and k not in ks:
+            ks.append(k)
+    if not ks and (BASE / "key.txt").exists():
+        ks = [_clean_key((BASE / "key.txt").read_text())]
+    return ks
+
+_KEY_I = [0]
+def next_key():
+    ks = get_keys()
+    if not ks:
+        return ""
+    return ks[_KEY_I[0] % len(ks)]
+
+def rotate_key():
+    _KEY_I[0] = _KEY_I[0] + 1
+
+def get_key():
+    return next_key()
 
 _client = None
 USER_KEY = contextvars.ContextVar("user_key", default="")
@@ -53,9 +73,14 @@ def client():
     uk = USER_KEY.get()
     if uk:
         return genai.Client(api_key=uk, http_options=types.HttpOptions(api_version="v1beta"))
+    k = next_key()
     global _client
-    if _client is None:
-        _client = genai.Client(api_key=get_key(), http_options=types.HttpOptions(api_version="v1beta"))
+    if _client is None or getattr(_client, "_hkey", None) != k:
+        _client = genai.Client(api_key=k, http_options=types.HttpOptions(api_version="v1beta"))
+        try:
+            _client._hkey = k
+        except Exception:
+            pass
     return _client
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36", "Accept-Language": "ar,en;q=0.8"}
@@ -1917,14 +1942,30 @@ def build_grounding_extra(text, persona, skip_know=False):
         extra += (" روابط مؤكدة (استخدمها بس):" + g) if g else " ملقتش روابط مؤكدة، قول كده بصراحة وماتخترعش روابط."
     return extra, early, sources
 
-def add_sources(out, sources):
+def _site_word(url):
     try:
-        if sources and "http" not in (out.get("reply") or ""):
-            seen, lst = set(), []
-            for x in sources:
-                if x not in seen:
-                    seen.add(x); lst.append(x)
-            out["reply"] = (out.get("reply") or "") + "\n\n📚 المصادر: " + " | ".join(lst[:5])
+        host = urllib.parse.urlparse(url).netloc.lower().replace("www.", "")
+        core = host.split(".")[0]
+        return core if len(core) > 3 else ""
+    except Exception:
+        return ""
+
+def add_sources(out, sources):
+    """Cite a source only when the answer actually leaned on it."""
+    try:
+        reply = out.get("reply") or ""
+        if not sources or "http" in reply:
+            return out
+        low = reply.lower()
+        kept, seen = [], set()
+        for u in sources:
+            w = _site_word(u)
+            if not w or u in seen:
+                continue
+            if w in low:
+                seen.add(u); kept.append(u)
+        if kept:
+            out["reply"] = reply + "\n\n📚 المصادر: " + " | ".join(kept[:3])
     except Exception:
         pass
     return out
@@ -2108,7 +2149,15 @@ def chat(m: Msg, request: Request):
         try:
             reply = gen_reply(turns, atts, m.voice, extra, mem)
         except Exception as e1:
-            if USER_KEY.get() and any(x in str(e1) for x in ("429", "RESOURCE_EXHAUSTED", "quota", "API key", "403")):
+            _e1 = str(e1)
+            if any(x in _e1 for x in ("429", "RESOURCE_EXHAUSTED", "quota")) and len(get_keys()) > 1:
+                rotate_key()
+                try:
+                    reply = call_model(turns, atts, m.voice, extra, mem)
+                    _e1 = ""
+                except Exception as _e2:
+                    LASTERR.append("rotate: " + str(_e2)[:150])
+            if _e1 and USER_KEY.get() and any(x in _e1 for x in ("429", "RESOURCE_EXHAUSTED", "quota", "API key", "403")):
                 USER_KEY.set("")
                 reply = call_model(turns, atts, m.voice, extra, mem)
             else:
@@ -3310,7 +3359,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-04:48"
+APP_VER = "2026-12-04-04:55"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
