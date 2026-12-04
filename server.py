@@ -3537,7 +3537,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-07:40"
+APP_VER = "2026-12-04-08:00"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
@@ -3996,6 +3996,7 @@ def moodle_connect(b: dict = Body(...), request: Request = None):
                 "hint": "اتربط بالتوكن بس — الباسورد ماتخزنش."}
     # No cookie fallback: the password is never stored, so a portal without the mobile
     # web service simply cannot be connected. Say so plainly instead of keeping the password.
+    pw_keep = pw
     pw = ""
     ec = (err or "").lower()
     if ec.startswith("unreachable"):
@@ -4004,8 +4005,8 @@ def moodle_connect(b: dict = Body(...), request: Request = None):
     if any(k in ec for k in ("enablews", "servicenotavailable", "webservice", "disabled", "accessexception")):
         # No mobile web service on this portal. Keep the password encrypted and sign in
         # normally on each read, instead of refusing the student's own university.
-        enc = pw_enc(pw)
-        pw = ""
+        enc = pw_enc(pw_keep)
+        pw_keep = ""
         if not enc:
             return JSONResponse({"ok": False, "error": "vault_not_configured"}, status_code=500)
         key = secrets.token_urlsafe(24)
