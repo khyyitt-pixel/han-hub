@@ -56,11 +56,20 @@ def get_keys():
     return ks
 
 _KEY_I = [0]
+_KEY_DEAD = {}
+def _mark_dead(k):
+    """Remember a key that just hit its quota so the next request skips the wasted call."""
+    if k:
+        _KEY_DEAD[k] = time.time() + 600
+
 def next_key():
     ks = get_keys()
     if not ks:
         return ""
-    return ks[_KEY_I[0] % len(ks)]
+    now = time.time()
+    live = [k for k in ks if _KEY_DEAD.get(k, 0) < now]
+    pool = live or ks
+    return pool[_KEY_I[0] % len(pool)]
 
 def rotate_key():
     _KEY_I[0] = _KEY_I[0] + 1
@@ -87,6 +96,7 @@ def _fresh_key(used):
     ks = get_keys()
     if len(ks) < 2:
         return ""
+    _mark_dead(next_key())
     for _ in range(len(ks)):
         rotate_key()
         k = next_key()
@@ -2251,11 +2261,16 @@ def chat(m: Msg, request: Request):
                         yield json.dumps({"t": chunk}, ensure_ascii=False) + "\n"
                 except Exception as e:
                     LASTERR.append("chat-stream: " + str(e)[:200])
+                    _pool = ""
                     try:
-                        full = pool_call(turns, m.voice, extra, mem)
+                        _pool = pool_call(turns, m.voice, extra, mem)
                     except Exception as e2:
                         LASTERR.append("pool: " + str(e2)[:200])
-                        full = ""
+                    # what the user already watched arrive wins over a second, smaller answer
+                    if not full.strip() or _is_filler(full):
+                        full = _pool if (_pool and not _is_filler(_pool)) else full
+                if _is_filler(full):
+                    full = last_resort()
                 fout = add_sources(post_process(full, settings, m), sources)
                 if pdf_intent:
                     _pc = pdf_pick or (("\n\n".join(extracted_docs)) if extracted_docs and len(fout.get("reply", "")) < 300 else fout.get("reply", ""))
@@ -2287,6 +2302,8 @@ def chat(m: Msg, request: Request):
         try:
             if not atts:
                 reply = pool_call(turns, m.voice, extra, mem)
+                if _is_filler(reply):
+                    reply = last_resort()
                 clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
                 _o = add_sources({"reply": clean, "settings": settings, "remember": []}, sources)
                 if pdf_intent:
@@ -2302,6 +2319,13 @@ def chat(m: Msg, request: Request):
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
         return JSONResponse({"reply": last_resort()})
+    if _is_filler(reply):
+        try:
+            _alt = pool_call(turns, m.voice, extra, mem)
+        except Exception as _e3:
+            LASTERR.append("pool-filler: " + str(_e3)[:150])
+            _alt = ""
+        reply = _alt if (_alt and not _is_filler(_alt)) else last_resort()
     out = add_sources(post_process(reply, settings, m), sources)
     if pdf_intent:
         content = pdf_pick or out.get("reply", "")
@@ -3489,7 +3513,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-06:45"
+APP_VER = "2026-12-04-06:35"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
