@@ -2228,6 +2228,8 @@ def chat(m: Msg, request: Request):
     uk = request.headers.get("x-gemini-key", "").strip()
     if 20 < len(uk) < 120 and re.fullmatch(r"[\w-]+", uk):
         USER_KEY.set(uk)
+    if (m.user_id or "").strip() and not _nk_ok((m.user_id or "").strip(), request.headers.get("x-nk", "")):
+        m.user_id = ""  # no valid browser token: answer, but save nothing under that id
     TV_UID.set((m.user_id or "").strip()[:64])
     text = m.text.strip()[:4000]
     atts = []
@@ -2822,11 +2824,7 @@ def connect_probe(user_id: str = ""):
 
 @app.get("/connect/health")
 def connect_health():
-    return {"client_id_set": bool(GOOGLE_OAUTH_CLIENT_ID), "client_id_tail": GOOGLE_OAUTH_CLIENT_ID[-14:] if GOOGLE_OAUTH_CLIENT_ID else "",
-            "secret_set": bool(GOOGLE_OAUTH_CLIENT_SECRET), "secret_len": len(GOOGLE_OAUTH_CLIENT_SECRET or ""),
-            "secret_prefix_ok": (GOOGLE_OAUTH_CLIENT_SECRET or "").startswith("GOCSPX-"),
-            "vault_key_set": bool(CONNECT_VAULT_KEY), "redirect_base": CONNECT_REDIRECT_BASE,
-            "ms_id_set": bool(MS_OAUTH_CLIENT_ID)}
+    return {"ok": True}
 
 @app.post("/connect/begin")
 def connect_begin(b: dict = Body(...)):
