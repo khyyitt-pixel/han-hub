@@ -759,6 +759,7 @@ document.getElementById("nc").onclick=()=>{saveChats();const nm=prompt("اسم �
 
 const acc=document.getElementById("acc");
 function renderAcc(){acc.innerHTML="";
+  try{const _u=localStorage.getItem("uid")||"";if(_u){const _id=document.createElement("div");_id.style.cssText="font-size:12px;color:#9aa0a8;margin:2px 0 6px;word-break:break-all";_id.textContent="معرّف حسابك في التطبيق: "+_u;const _cb=document.createElement("button");_cb.textContent="انسخ المعرّف";_cb.style.cssText="font-size:12px;padding:4px 10px;margin:0 0 8px";_cb.onclick=function(){try{navigator.clipboard.writeText(_u);_cb.textContent="اتنسخ ✅"}catch(e){_cb.textContent=_u}};acc.appendChild(_id);acc.appendChild(_cb);}}catch(e){}
   if(!sb){acc.textContent="تسجيل الدخول مش متاح دلوقتي";return}
   if(user){const e=document.createElement("div");e.className="em";e.textContent=user.email;acc.appendChild(e);
     const b=document.createElement("button");b.textContent="تبديل الحساب / تسجيل خروج";b.onclick=async()=>{await pushAll();await sb.auth.signOut()};acc.appendChild(b);return}
