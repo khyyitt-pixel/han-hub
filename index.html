@@ -108,6 +108,22 @@ body:before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
   filter:blur(26px);animation:aurora 16s ease-in-out infinite alternate}
 @keyframes aurora{0%{transform:translate3d(0,0,0) scale(1)}100%{transform:translate3d(-3%,2%,0) scale(1.07)}}
 header,#log,form,#chip{position:relative;z-index:2}
+/* code blocks */
+.m pre.cb{margin:8px 0 4px;background:#0b0e14;border:1px solid rgba(255,255,255,.12);border-radius:10px;overflow:hidden}
+.m pre.cb .cbh{display:flex;align-items:center;justify-content:space-between;padding:5px 9px;background:rgba(255,255,255,.04);border-bottom:1px solid rgba(255,255,255,.08);font-size:11px;color:#9aa4b2;direction:ltr}
+.m pre.cb .cbc{background:transparent;border:0;color:#f3dca2;font-size:11.5px;cursor:pointer;padding:2px 6px;border-radius:6px}
+.m pre.cb code{display:block;padding:10px 12px;direction:ltr;text-align:left;white-space:pre;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;color:#e6edf3;tab-size:2}
+/* progress + cancel */
+.pbar{display:flex;align-items:center;gap:10px;margin:4px 0 2px;font-size:12px;color:#9aa4b2}
+.pbar button{border:1px solid rgba(255,255,255,.16);background:transparent;color:#e0b3b3;border-radius:14px;padding:3px 10px;font-size:11.5px;cursor:pointer}
+/* desktop column */
+@media(min-width:900px){
+  #log{max-width:720px}
+  .u .m,.b .m{max-width:560px}
+  #log::-webkit-scrollbar{width:9px}
+  #log::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:9px}
+  form{max-width:720px;margin:0 auto}
+}
 header{position:sticky;top:0;z-index:6;border:0;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
   background:linear-gradient(180deg,rgba(10,11,16,.94),rgba(10,11,16,.6) 70%,transparent);backdrop-filter:blur(10px)}
 .logo{width:40px;height:40px;filter:none;opacity:1}
@@ -267,9 +283,36 @@ const tr=document.getElementById("tr"),clip=document.getElementById("clip");cons
 const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 function scroll(){log.scrollTop=log.scrollHeight}
-function meta(c,time,tick){return '<div class="meta">'+HA+'<span>'+time+'</span>'+(tick?'<span class="tick">✓✓</span>':"")+'<span class="cpy" title="نسخ الرسالة">📋</span>'+'</div>'}
+function meta(c,time,tick){return '<div class="meta">'+HA+'<span>'+time+'</span>'+(tick?'<span class="tick">✓✓</span>':"")+'<span class="cpy" title="نسخ الرسالة">📋</span>'+(c==="b"?'<span class="dn" title="الرد مش دقيق">👎</span>':"")+'</div>'}
+function renderRich(w,text){
+  const src=String(text==null?"":text);
+  if(src.indexOf("```")<0){w.textContent=src;return}
+  w.textContent="";
+  const parts=src.split("```");
+  parts.forEach((seg,i)=>{
+    if(i%2===1){
+      let body=seg.replace(/^[a-zA-Z0-9_+-]*\n/,"").replace(/\n$/,"");
+      const pre=document.createElement("pre");pre.className="cb";
+      const hd=document.createElement("div");hd.className="cbh";
+      const lab=document.createElement("span");lab.textContent="كود";
+      const btn=document.createElement("button");btn.type="button";btn.className="cbc";btn.textContent="نسخ";
+      btn.onclick=()=>{try{navigator.clipboard.writeText(body).then(()=>{btn.textContent="اتنسخ ✓";setTimeout(()=>btn.textContent="نسخ",1500)})}catch(e){}};
+      hd.appendChild(lab);hd.appendChild(btn);
+      const code=document.createElement("code");code.textContent=body;
+      pre.appendChild(hd);pre.appendChild(code);w.appendChild(pre);
+    }else if(seg){
+      const sp=document.createElement("span");sp.textContent=seg;w.appendChild(sp);
+    }
+  });
+}
 function add(txt,c,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
   m.innerHTML='<div class="tx"></div>'+meta(c,time||hm(new Date()),c==="u");m.firstChild.textContent=txt;r.appendChild(m);log.appendChild(r);scroll();return m.firstChild}
+document.addEventListener("click",e=>{const b=e.target.closest(".dn");if(!b)return;
+  const m=b.closest(".m");const row=b.closest(".row");const tx=m&&m.querySelector(".tx");
+  const reply=tx?tx.textContent:"";
+  let q="";try{const rows=[...document.querySelectorAll("#log .row")];const i=rows.indexOf(row);for(let k=i-1;k>=0;k--){if(rows[k].classList.contains("u")){const t=rows[k].querySelector(".tx");q=t?t.textContent:"";break}}}catch(e){}
+  try{fetch("/feedback",{method:"POST",headers:hdrs(),body:JSON.stringify({q:q.slice(0,600),mode:localStorage.getItem("pmode")||"",reply:reply.slice(0,600),user_id:localStorage.getItem("uid")||""})})}catch(e){}
+  b.textContent="اتسجل ✓";b.style.opacity=".7"});
 document.getElementById("log").addEventListener("click",e=>{const b=e.target.closest(".cpy");if(!b)return;const m=b.closest(".m");const tx=m&&m.querySelector(".tx");const v=tx?tx.textContent:"";if(!v)return;
  const done=()=>{b.textContent="تم النسخ ✓";setTimeout(()=>b.textContent="📋",1500)};
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(done).catch(()=>{const ta=document.createElement("textarea");ta.value=v;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done()}catch(x){}ta.remove()})}
@@ -354,7 +397,7 @@ function buildQuote(q){const d=document.createElement("div");d.className="qte";d
  return d}
 function attachThumb(d,row){const im=row?row.querySelector("img.pic"):null;if(im&&im.src){const th=document.createElement("img");th.className="qth";th.src=im.src;d.appendChild(th)}}
 function _tagQ(e,hi){const rEl=log.lastElementChild;if(!rEl||!rEl.classList.contains("row"))return;rEl.dataset.hi=String(hi);if(e.q){const m=rEl.querySelector(".m");if(m){const qb=buildQuote(e.q);m.prepend(qb);attachThumb(qb,document.querySelector('.row[data-hi="'+e.q.rid+'"]'))}}}
-async function showChat(){const my=++sc;freeAudioUrls();stopAnims();log.innerHTML="";add("أهلاً! أنا HanHub، اسألني أي حاجة 👋","b");
+async function showChat(){const my=++sc;freeAudioUrls();stopAnims();log.innerHTML="";add("أهلاً! أنا HanHub، مساعدك الشخصي. ابعت محاضرة وملخصهالك، أو اسألني أي حاجة 👋","b");
   for(let hi2=0;hi2<hist.length;hi2++){const e=hist[hi2];if(my!==sc)return;const c=e.role==="user"?"u":"b";
     try{
       if(e.imgs&&e.imgs.length){const srcs=[];for(const k of e.imgs){const bl=await idbGet(k);if(my!==sc)return;if(bl)srcs.push(URL.createObjectURL(bl))}const cap=(e.text&&!/^📎/.test(e.text))?e.text:"";addImageCap(c,srcs,cap,e.t);_tagQ(e,hi2);continue}
@@ -572,6 +615,13 @@ async function send(v,fl,voice){
   if(window.__rpq&&urow){const q=window.__rpq;const _m=urow.querySelector(".m");if(_m){const qb=buildQuote(q);_m.prepend(qb);attachThumb(qb,document.querySelector('.row[data-hi="'+q.rid+'"]'))}window.__qpend={t:q.t,c:q.c,rid:q.rid,img:q.img};window.__rpq=null}}
   try{window.__bumpStreak&&window.__bumpStreak()}catch(e){}
   const w=add("...","b");w.classList.add("typing");
+  try{const pb=document.createElement("div");pb.className="pbar";const pt=document.createElement("span");pt.textContent="بفكر… 0ث";
+    const px=document.createElement("button");px.type="button";px.textContent="إلغاء";
+    pb.appendChild(pt);pb.appendChild(px);w.parentElement.appendChild(pb);
+    const t0=Date.now();const iv=setInterval(()=>{pt.textContent="بفكر… "+Math.round((Date.now()-t0)/1000)+"ث"},500);
+    px.onclick=()=>{try{window.__ac&&window.__ac.abort()}catch(e){}clearInterval(iv);try{pb.remove()}catch(e){}w.classList.remove("typing");w.textContent="اتلغى ✋";window.__sending=false};
+    window.__pcancel=()=>{clearInterval(iv);try{pb.remove()}catch(e){}};
+  }catch(e){}
   const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.map(f=>f.name).join("، "));
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
   if(imgs.length){const ks=[];for(const f of imgs){const k="a"+Date.now()+"i"+ks.length;await idbPut(k,b64blob(f.data,f.mime));ks.push(k)}uExtra={imgs:ks}}
@@ -598,7 +648,7 @@ async function send(v,fl,voice){
     const uE=Object.assign({role:"user",text:label,t:time,pend:1,pk:pk},uExtra);if(window.__rt){uE.tries=window.__rt;window.__rt=0}
     {const tc=C0();tc.msgs.push(uE);tc.msgs=tc.msgs.slice(-40);tc.ts=Date.now();if(tc.title==="محادثة جديدة"){tc.title=(label||"").replace(/^[🎤📎]\s*/u,"");tc.title=cp(tc.title,32)||"محادثة"}if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
     if(!navigator.onLine){w.classList.remove("typing");w.textContent="📶 مفيش نت دلوقتي — رسالتك محفوظة وهتتبعت لوحدها أول ما النت يرجع 🙏";scroll();return}
-    let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
+    let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();window.__ac=ac;const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
       if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true;
         for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
           while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line)continue;try{const o=JSON.parse(line);
@@ -626,7 +676,7 @@ async function send(v,fl,voice){
         else{w.classList.remove("typing");j.reply=(aj&&aj.message)||"معرفتش أجهز الحركة دلوقتي، جرب تاني.";w.textContent=j.reply}
       }catch(e){w.classList.remove("typing");j.reply="معرفتش أجهز الحركة دلوقتي، جرب تاني.";w.textContent=j.reply}
     }else{
-      w.textContent=j.reply;poemActions(w,j.reply);
+      try{window.__pcancel&&window.__pcancel()}catch(e){}renderRich(w,j.reply);poemActions(w,j.reply);
       if(j.pdf&&j.pdf.data){try{const pb=atob(j.pdf.data);const ba=new Uint8Array(pb.length);for(let i=0;i<pb.length;i++)ba[i]=pb.charCodeAt(i);const bl=new Blob([ba],{type:"application/pdf"});const a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download=j.pdf.name||"hanhub-document.pdf";a.className="pdfcard";a.textContent="📄 "+(j.pdf.name||"hanhub-document.pdf")+" — اضغط للتحميل";w.appendChild(document.createElement("br"));w.appendChild(a)}catch(pe){}}
       if(mode==="voice"&&!busy&&j.reply){const sp=await speak(w,j.reply);if(sp)bExtra=sp}}
     {const tc=C0();const ui=tc.msgs.findIndex(x=>x.pk===pk);if(ui>=0){delete tc.msgs[ui].pend;delete tc.msgs[ui].pk;delete tc.msgs[ui].tries}
@@ -764,7 +814,7 @@ async function render(c){
   cbtn.disabled=false;cbtn.textContent="اربط إيميلك"};
  const _own=()=>{try{return !!localStorage.getItem("ukey")||/[?&]owner=1/.test(location.search)}catch(e){return false}};
  if(_own()){cf.appendChild(iem);cf.appendChild(hint);cf.appendChild(ipw);cf.appendChild(cbtn);c.appendChild(cf)}
- else{c.appendChild(el("div","font-size:12.5px;line-height:1.9;color:#cbbf9e;border:1px dashed #3a3322;border-radius:10px;padding:9px","🔒 ربط الإيميل بالباسورد هيتفتح قريبًا. دلوقتي القسم بيوري شكل القراءة بس من غير أي بيانات حقيقية."))}
+ else{c.appendChild(el("div","font-size:12.5px;line-height:1.9;color:#cbbf9e;border:1px dashed #3a3322;border-radius:10px;padding:9px","الإيميل مش مربوط."))}
 }
 cb.onclick=()=>{if(panel){panel.remove();panel=null;return}panel=el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain");cb.after(panel);render(panel)};
 document.getElementById("cl").after(cb);
@@ -851,17 +901,17 @@ cb.onclick=function(){if(panel){panel.remove();panel=null;return}
  SITES.forEach(function(s){const a=document.createElement("a");a.href=s[1];a.target="_blank";a.rel="noopener";a.textContent=s[0];a.style.cssText="display:block;padding:9px;margin:6px 0;border-radius:9px;border:1px solid #6b5a22;color:#f2d77c;text-decoration:none;font-size:12.5px;text-align:right";panel.appendChild(a)});
  cb.after(panel)};
 document.getElementById("cl").after(cb)})();
-// real visitor counter (one row per browser, nothing personal) + what makes this different from a chatbot
+// visitor counter - owner view only; nothing internal is shown to other users
 (function(){
+ const own=()=>{try{return !!localStorage.getItem("ukey")||/[?&]owner=1/.test(location.search)}catch(e){return false}};
+ if(!own())return;
  const box=document.createElement("div");box.style.cssText="margin-top:8px;padding:8px 10px;border-radius:10px;border:1px dashed #3a3322;color:#9a8f75;font-size:11.5px;line-height:1.8";box.textContent="\u{1F465} مستخدمين: ...";
- const fr=document.createElement("div");fr.style.cssText="margin-top:8px;padding:9px 10px;border-radius:10px;border:1px solid #3a3322;background:#101017;color:#cbbf9e;font-size:11.5px;line-height:1.8;white-space:pre-line";
- fr.textContent="HanHub مش بس بيجاوب زيه زي أي شات: بيفتحلك الموقع الرسمي ويسجلك فيه، ويجهزلك حجزك — كله بحسابك انت. وقسم الإيميل لسه بنكمله: هيقرا صندوقك من غير ما تعمل حساب مايكروسوفت أو جوجل.";
  const em=[...document.querySelectorAll("button")].find(function(b){return b.textContent.indexOf("أهم قسم")>=0});
- if(em){em.after(fr);fr.after(box)}else{const cl=document.getElementById("cl");cl.after(fr);fr.after(box)}
+ if(em){em.after(box)}else{const cl=document.getElementById("cl");cl.after(box)}
  (async function(){try{
    const r=await fetch("/visit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:localStorage.getItem("uid")||""})});
    const d=await r.json();
-   box.textContent="\u{1F465} مستخدمين: "+(d.count==null?"—":d.count)+" — كل متصفح بيتحسب مرة واحدة";
+   box.textContent="\u{1F465} مستخدمين: "+(d.count==null?"—":d.count);
   }catch(e){box.textContent="\u{1F465} مستخدمين: —"}})();
 })();
 // night mode: pure-black AMOLED theme, saved across sessions
@@ -1467,7 +1517,7 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
 <script>
 /* ===== اقتراحات البداية ===== */
 (function(){
-  var CH=["اعمل لي حركة لكورنيش النيل","لخص لي إيميل","اكتب لي بوست قصير","اشرحلي كود"];
+  var CH=["لخص لي محاضرة","اعمل لي خطة مذاكرة","اشرحلي كود","حوّل الريكورد لملخص"];
   function tryAdd(){
     var log=document.getElementById("log");
     if(!log)return;
@@ -1529,12 +1579,12 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
   function render(){
     body.innerHTML="";
     fetch("/moodle/status").then(function(r){return r.json()}).then(function(st){
-      if(!st||!st.open){body.appendChild(note("🔒 ربط بوابة الجامعة مقفول في النسخة العامة دلوقتي. هيتفتح لما الميزة تخلص تجربتها."))}
+      if(!st||!st.open){body.appendChild(note("بوابة الجامعة مش مربوطة."))}
       var a=acct();
       if(!a){
         if(!st||!st.open)return;
         if(!own()){body.appendChild(note("🔒 الربط متاح للمالك بس دلوقتي."));return}
-        body.appendChild(note("بيقرا الواجبات والدرجات بس — مابيسلمش واجب ومابيكتبش حاجة. الباسورد بيتحول لتوكن وبس، والتوكن مشفر."));
+        body.appendChild(note("بيقرا الواجبات والدرجات بس — مابيسلمش واجب ومابيكتبش حاجة. إحنا مش بنطلب منك باسورد إيميلك، والباسورد بتاع البوابة بيتحول لتوكن مشفر ومش بيتخزن."));
         var bu=el("input");bu.placeholder="رابط بوابة الجامعة (مثال: https://elearning.uni.edu)";bu.dir="ltr";
         try{bu.value=localStorage.getItem("moodlebase")||""}catch(e){}
         var u=el("input");u.placeholder="اليوزر أو إيميل الجامعة";u.dir="ltr";
