@@ -279,9 +279,12 @@ input.t::placeholder{color:#7d8590}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 const HA='<svg class="ha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="currentColor">HA</text></svg>';
-try{localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("hist2")}catch(e){}
-let chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()}];
-let curId=chats[0].id;const latest=()=>[...chats].sort((a,b)=>b.ts-a.ts)[0].id;localStorage.setItem("curChat",curId);
+var __cold=true;try{if(sessionStorage.getItem("hhlaunch")){__cold=false}else{sessionStorage.setItem("hhlaunch","1")}}catch(e){}
+let chats=null;
+if(!__cold){try{var _sv=JSON.parse(localStorage.getItem("chats2")||"null");if(Array.isArray(_sv)&&_sv.length&&_sv.every(function(x){return x&&x.id&&Array.isArray(x.msgs)}))chats=_sv}catch(e){}}
+if(!chats){try{localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("hist2")}catch(e){}chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()}]}
+let curId=chats[0].id;if(!__cold){try{var _cc=localStorage.getItem("curChat");if(_cc&&chats.some(function(x){return x.id===_cc}))curId=_cc;else curId=[...chats].sort(function(a,b){return b.ts-a.ts})[0].id}catch(e){}}
+const latest=()=>[...chats].sort((a,b)=>b.ts-a.ts)[0].id;localStorage.setItem("curChat",curId);
 const cur=()=>chats.find(c=>c.id===curId);
 chats.forEach(c=>{c.title=(c.title||"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"").trim()||"محادثة"});
 const _la=+localStorage.getItem("lastAct")||0;
@@ -453,7 +456,7 @@ function buildQuote(q){const d=document.createElement("div");d.className="qte";d
  return d}
 function attachThumb(d,row){const im=row?row.querySelector("img.pic"):null;if(im&&im.src){const th=document.createElement("img");th.className="qth";th.src=im.src;d.appendChild(th)}}
 function _tagQ(e,hi){const rEl=log.lastElementChild;if(!rEl||!rEl.classList.contains("row"))return;rEl.dataset.hi=String(hi);if(e.q){const m=rEl.querySelector(".m");if(m){const qb=buildQuote(e.q);m.prepend(qb);attachThumb(qb,document.querySelector('.row[data-hi="'+e.q.rid+'"]'))}}}
-async function showChat(){const my=++sc;freeAudioUrls();stopAnims();log.innerHTML="";add("أهلاً! أنا HanHub، مساعدك الشخصي. ابعت محاضرة وملخصهالك، أو اسألني أي حاجة 👋","b");
+async function showChat(){const my=++sc;freeAudioUrls();stopAnims();log.innerHTML="";add("أهلاً! أنا HanHub، مساعدك الشخصي. ابعت محاضرة وملخصهالك، أو اسألني أي حاجة 👋","b");try{var _wr=log.lastElementChild;if(_wr){_wr.id="welcomeRow";if(hist.length)_wr.style.display="none"}}catch(e){}
   for(let hi2=0;hi2<hist.length;hi2++){const e=hist[hi2];if(my!==sc)return;const c=e.role==="user"?"u":"b";
     try{
       if(e.imgs&&e.imgs.length){const srcs=[];for(const k of e.imgs){const bl=await idbGet(k);if(my!==sc)return;if(bl)srcs.push(URL.createObjectURL(bl))}const cap=(e.text&&!/^📎/.test(e.text))?e.text:"";addImageCap(c,srcs,cap,e.t);_tagQ(e,hi2);continue}
@@ -700,7 +703,7 @@ async function send(v,fl,voice){
     const pk="pd"+Date.now()+Math.random().toString(36).slice(2,6);
     try{await idbPut(pk,JSON.stringify({v:v,fl:fl,voice:(voice&&uExtra.aid)?{aid:uExtra.aid,dur:uExtra.dur,peaks:uExtra.peaks}:null}))}catch(e){}
     const uE=Object.assign({role:"user",text:label,t:time,pend:1,pk:pk},uExtra);if(window.__rt){uE.tries=window.__rt;window.__rt=0}
-    {const tc=C0();tc.msgs.push(uE);tc.msgs=tc.msgs.slice(-40);tc.ts=Date.now();if(tc.title==="محادثة جديدة"){tc.title=(label||"").replace(/^[🎤📎]\s*/u,"");tc.title=cp(tc.title,32)||"محادثة"}if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
+    {try{var _w2=document.getElementById("welcomeRow");if(_w2)_w2.style.display="none"}catch(e){}const tc=C0();tc.msgs.push(uE);tc.msgs=tc.msgs.slice(-40);tc.ts=Date.now();if(tc.title==="محادثة جديدة"){tc.title=(label||"").replace(/^[🎤📎]\s*/u,"");tc.title=cp(tc.title,32)||"محادثة"}if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
     if(!navigator.onLine){w.classList.remove("typing");setw("📶 مفيش نت دلوقتي — رسالتك محفوظة وهتتبعت لوحدها أول ما النت يرجع 🙏");scroll();return}
     let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();window.__ac=ac;const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
       if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true;
