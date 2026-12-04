@@ -1017,7 +1017,7 @@ sb2.onclick=async()=>{
  try{const r=await fetch("/share",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid(),title:title,messages:messages})});
   const d=await r.json();
   if(d.ok){const url=location.origin+d.url;try{await navigator.clipboard.writeText(url)}catch(e){}
-   add("اتفضل لينك المشاركة (اتحفظ في الحافظة). خد بالك: اي حد معاه اللينك يقدر يشوف المحادثة دي:<br><a href='"+d.url+"' target='_blank' style='color:var(--gold)'>"+url+"</a>","b");try{scroll()}catch(e){}}
+   {const _tx=add("اتفضل لينك المشاركة (اتحفظ في الحافظة). خد بالك: اي حد معاه اللينك يقدر يشوف المحادثة دي:","b");_tx.appendChild(document.createElement("br"));const _a=document.createElement("a");_a.href=d.url;_a.target="_blank";_a.rel="noopener";_a.style.cssText="color:var(--gold);word-break:break-all;direction:ltr;display:inline-block";_a.textContent=url;_tx.appendChild(_a);if(navigator.share){_tx.appendChild(document.createElement("br"));const _sb=document.createElement("button");_sb.textContent="📤 ابعت اللينك";_sb.style.cssText="margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer";_sb.onclick=()=>{navigator.share({title:title,url:url}).catch(()=>{})};_tx.appendChild(_sb)}}try{scroll()}catch(e){}}
   else add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}catch(e){add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}};
 const nb4=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("تحدياتي"));
 __put(sb2)})();
@@ -1480,7 +1480,7 @@ let lastSyncId=+(localStorage.getItem("syncId")||0);
 async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!navigator.onLine)return;
  try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+lastSyncId,{headers:{"x-nk":window.hhnk()}});const j=await r.json();
   if(!j.messages||!j.messages.length)return;
-  const rt=hist.slice(-20).map(x=>(x.text||"").slice(0,120));let added=false;
+  const rt=[];try{chats.forEach(ch=>(ch.msgs||[]).slice(-60).forEach(x=>rt.push((x.text||"").slice(0,120))))}catch(e){}hist.slice(-20).forEach(x=>rt.push((x.text||"").slice(0,120)));let added=false;
   j.messages.forEach(m=>{lastSyncId=Math.max(lastSyncId,m.id);
    if(m.role==="model"&&m.txt&&!rt.some(x=>x&&x===m.txt.slice(0,120))){
     add(m.txt,"b",hm(new Date(m.ts*1000)));hist.push({role:"model",text:m.txt,t:hm(new Date(m.ts*1000))});added=true}});
