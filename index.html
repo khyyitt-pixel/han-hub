@@ -1692,7 +1692,7 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
       }
       var hd=el("div",null,"متصل كـ "+a.user);hd.style.cssText="font-size:13px;color:#b9bec6;margin-bottom:10px";body.appendChild(hd);
       var bar=el("div");bar.style.cssText="margin-bottom:12px";
-      var ba=btn("📚 الواجبات الجديدة"),bg=btn("📊 الدرجات");
+      var ba=btn("📚 الواجبات الجديدة"),bg=btn("📊 الدرجات"),bf=btn("📁 الملفات والكتب");
       var out=el("div");out.id="moodleOut";
       ba.onclick=function(){out.innerHTML="...";post("/moodle/assignments",{account_id:a.id,moodle_key:a.key}).then(function(j){
         out.innerHTML="";
@@ -1714,7 +1714,31 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
       var bx=btn("فك الربط");bx.style.borderColor="rgba(224,138,138,.5)";bx.style.color="#e08a8a";bx.style.background="transparent";
       bx.onclick=function(){post("/moodle/disconnect",{account_id:a.id,moodle_key:a.key}).then(function(j){
         setAcct(null);body.innerHTML="";body.appendChild(note((j&&j.note)||"اتفك الربط."))})};
-      bar.appendChild(ba);bar.appendChild(bg);bar.appendChild(bx);
+      bf.onclick=function(){out.innerHTML="...";post("/moodle/files",{account_id:a.id,moodle_key:a.key}).then(function(j){
+        out.innerHTML="";
+        if(!j||!j.ok){out.appendChild(note((j&&j.hint)||"مقدرتش أجيب الملفات دلوقتي."));return}
+        var cs=j.courses||[];
+        if(!cs.length){out.appendChild(note("مفيش ملفات ظاهرة."));return}
+        cs.forEach(function(c){
+          var t=el("div",null,c.course);t.style.cssText="font-size:13px;color:#d8b46a;margin:10px 0 6px;font-weight:700";out.appendChild(t);
+          (c.files||[]).forEach(function(f){
+            var r=row(f.name,f.type+" · "+c.course);r.style.cursor="pointer";
+            var open_=function(){
+              if(f.mod==="resource"){
+                r.style.opacity=".6";
+                fetch("/moodle/file",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account_id:a.id,moodle_key:a.key,url:f.url})}).then(function(x){
+                  r.style.opacity="";
+                  if(!x.ok){return x.json().then(function(e){if(e&&e.error==="file_too_big"){window.open(f.url,"_blank","noopener");return}out.insertBefore(note((e&&e.hint)||"مقدرتش أنزل الملف."),out.firstChild)})}
+                  var fn="file";try{fn=decodeURIComponent(x.headers.get("X-File-Name")||"file")}catch(e){}
+                  return x.blob().then(function(bl){var u=URL.createObjectURL(bl);var l=document.createElement("a");l.href=u;l.download=fn;l.target="_blank";document.body.appendChild(l);l.click();setTimeout(function(){l.remove()},500);setTimeout(function(){URL.revokeObjectURL(u)},60000)})
+                }).catch(function(){r.style.opacity="";out.insertBefore(note("النت قطع."),out.firstChild)})
+              }else{window.open(f.url,"_blank","noopener")}
+            };
+            r.onclick=open_;out.appendChild(r)
+          })
+        });
+      }).catch(function(){out.innerHTML="";out.appendChild(note("النت قطع."))})};
+      bar.appendChild(ba);bar.appendChild(bg);bar.appendChild(bf);bar.appendChild(bx);
       body.appendChild(bar);body.appendChild(out);
     }).catch(function(){body.appendChild(note("مقدرتش أتأكد من حالة البوابة."))});
   }
