@@ -3650,7 +3650,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-13:40"
+APP_VER = "2026-12-04-13:55"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
@@ -3850,6 +3850,18 @@ def _moodle_ws(base, token, fn, params=None):
     return http_json(base + "/webservice/rest/server.php?" + urllib.parse.urlencode(q))
 
 
+def _hu(v):
+    """Decode HTML entities, also when the portal double-encoded them (&amp;#38;)."""
+    import html as _html
+    v = v or ""
+    for _ in range(3):
+        n = _html.unescape(v)
+        if n == v:
+            break
+        v = n
+    return v
+
+
 _MOODLE_ERR_HINT = {
     "bad_password": "بوابة الجامعة رفضت الباسورد. اتأكد منه (خد بالك من الكابيتال والأرقام) وجرب تاني.",
     "no_sesskey": "دخلنا البوابة، بس الصفحة مالهاش مفتاح جلسة. غالبًا البوابة بتطلب خطوة زيادة بعد الدخول (موافقة على سياسة أو تغيير باسورد). افتحها في المتصفح وكمّل الخطوة دي، وبعدين جرب تاني.",
@@ -3857,6 +3869,9 @@ _MOODLE_ERR_HINT = {
     "portal_unreachable": "مش قادر أوصل لبوابة الجامعة دلوقتي. جرب تاني بعد شوية.",
     "login_post_failed": "البوابة قطعت الاتصال وقت الدخول. جرب تاني.",
     "no_events": "مفيش واجبات ظاهرة على البوابة دلوقتي.",
+    "no_courses": "مقدرتش ألاقي موادك على البوابة (قايمة المواد رجعت فاضية).",
+    "grades_page_empty": "صفحة الدرجات ماردتش من البوابة. جرب تاني بعد شوية.",
+    "grades_no_table": "فتحت صفحة الدرجات بس مالقيتش جدول الدرجات فيها. غالبًا شكل الصفحة عند الجامعة مختلف.",
 }
 
 
@@ -3864,7 +3879,7 @@ def _moodle_err_code(msg):
     """Map an internal session error to a code the sheet can explain honestly."""
     m = (msg or "").lower()
     for code in ("bad_password", "no_sesskey", "portal_unreachable", "login_post_failed",
-                 "ajax_not_json", "no_events"):
+                 "ajax_not_json", "no_events", "no_courses", "grades_page_empty", "grades_no_table"):
         if m.startswith(code):
             return code
     if m.startswith("ajax_refused"):
@@ -3896,7 +3911,7 @@ def _moodle_events_page(sess):
         if k in seen:
             continue
         seen.add(k)
-        out.append({"name": name[:120], "course": "", "due": 0, "url": m.group(1),
+        out.append({"name": _hu(name)[:120], "course": "", "due": 0, "url": m.group(1),
                     "type": "assign" if "assign" in m.group(1) else "event"})
         if len(out) >= 20:
             break
@@ -4007,8 +4022,8 @@ def _moodle_events_cookie(sess):
         out = []
         for ev in (data.get("events") or []):
             out.append({
-                "name": (ev.get("name") or "")[:120],
-                "course": ((ev.get("course") or {}).get("fullname") or "")[:80],
+                "name": _hu(ev.get("name") or "")[:120],
+                "course": _hu((ev.get("course") or {}).get("fullname") or "")[:80],
                 "due": ev.get("timesort") or ev.get("timestart"),
                 "url": (ev.get("url") or ""),
                 "type": (ev.get("modulename") or ev.get("eventtype") or ""),
@@ -4031,8 +4046,8 @@ def _moodle_events_ws(base, token, courses):
             j = _moodle_ws(base, token, "mod_assign_get_assignments", {"courseids[0]": c["id"]})
             for a in ((j or {}).get("courses") or []):
                 for asg in (a.get("assignments") or []):
-                    out.append({"name": (asg.get("name") or "")[:120],
-                                "course": (a.get("fullname") or "")[:80],
+                    out.append({"name": _hu(asg.get("name") or "")[:120],
+                                "course": _hu(a.get("fullname") or "")[:80],
                                 "due": asg.get("duedate") or 0,
                                 "url": "",
                                 "type": "assign"})
@@ -4041,8 +4056,8 @@ def _moodle_events_ws(base, token, courses):
     try:
         j = _moodle_ws(base, token, "core_calendar_get_action_events_by_timesort", {"limitnum": 20})
         for ev in ((j or {}).get("events") or []):
-            out.append({"name": (ev.get("name") or "")[:120],
-                        "course": ((ev.get("course") or {}).get("fullname") or "")[:80],
+            out.append({"name": _hu(ev.get("name") or "")[:120],
+                        "course": _hu((ev.get("course") or {}).get("fullname") or "")[:80],
                         "due": ev.get("timesort") or ev.get("timestart"),
                         "url": (ev.get("url") or ""),
                         "type": (ev.get("modulename") or "event")})
@@ -4068,49 +4083,103 @@ def _moodle_grades_ws(base, token, courses):
             for it in (tbl.get("gradeitems") or []):
                 if it.get("itemtype") == "course":
                     continue
-                items.append({"name": (it.get("itemname") or "")[:80],
+                items.append({"name": _hu(it.get("itemname") or "")[:80],
                               "grade": it.get("gradeformatted") or it.get("displayedgrade") or "",
                               "pct": it.get("percentageformatted") or ""})
-            out.append({"course": (tbl.get("coursename") or c.get("fullname") or "")[:80], "items": items[:20]})
+            out.append({"course": _hu(tbl.get("coursename") or c.get("fullname") or "")[:80], "items": items[:20]})
         except Exception:
             continue
+    return out
+
+
+def _grade_rows(html):
+    """Read the user-report table by its column classes (Moodle 3.x to 4.x)."""
+    out = []
+    i = (html or "").find("user-grade")
+    if i < 0:
+        return None
+    t0 = html.rfind("<table", 0, i)
+    t1 = html.find("</table>", i)
+    table = html[t0:t1] if t0 >= 0 and t1 > 0 else html[i:]
+    tb = table.find("<tbody")
+    if tb >= 0:
+        table = table[tb:]
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S):
+        cells = {}
+        for tag, cls, inner in re.findall(r"<(t[hd])[^>]*class=\"([^\"]*)\"[^>]*>(.*?)</\1>", tr, re.S):
+            m = re.search(r"column-(itemname|grade|percentage|range|weight)", cls)
+            if m and m.group(1) not in cells:
+                cells[m.group(1)] = re.sub(r"\s+", " ", _hu(re.sub(r"<[^>]+>", " ", inner))).strip()
+        name, grade = cells.get("itemname", ""), cells.get("grade", "")
+        if not name or not grade:
+            continue
+        if re.search(r"course total|إجمالي المقرر|المجموع الكلي", name, re.I):
+            continue
+        out.append({"name": name[:80], "grade": grade[:40], "pct": (cells.get("percentage") or "")[:40]})
     return out
 
 
 def _moodle_grades_cookie(sess, courses):
-    out = []
+    if not courses:
+        raise RuntimeError("no_courses")
+    out, saw_table, saw_page = [], False, False
     for c in courses:
         html = sess.get("/grade/report/user/index.php?id=" + str(c["id"]))
         if not html:
             continue
-        tp = _TableRows()
-        try:
-            tp.feed(html)
-        except Exception:
-            continue
-        items = []
-        for row in tp.rows:
-            if len(row) < 3 or not row[0]:
+        saw_page = True
+        items = _grade_rows(html)
+        if items is None:
+            tp = _TableRows()
+            try:
+                tp.feed(html)
+            except Exception:
                 continue
-            if row[0].lower() in ("course total", "aggregation", "grade item", "item", "عنصر الدرجة"):
-                continue
-            if row[1].lower() in ("grade", "الدرجة"):
-                continue
-            items.append({"name": row[0][:80], "grade": row[1][:40], "pct": row[2][:40]})
+            items = []
+            for row in tp.rows:
+                if len(row) < 3 or not row[0]:
+                    continue
+                if row[0].lower() in ("course total", "aggregation", "grade item", "item", "عنصر الدرجة"):
+                    continue
+                if row[1].lower() in ("grade", "الدرجة"):
+                    continue
+                items.append({"name": _hu(row[0])[:80], "grade": row[1][:40], "pct": row[2][:40]})
+        else:
+            saw_table = True
         if items:
-            out.append({"course": c.get("fullname", "")[:80], "items": items[:20]})
+            out.append({"course": _hu(c.get("fullname", ""))[:80], "items": items[:20]})
+    if not saw_page:
+        raise RuntimeError("grades_page_empty")
+    if not out and not saw_table:
+        raise RuntimeError("grades_no_table")
     return out
 
 
 def _moodle_courses_cookie(sess):
-    html = sess.get("/my/courses.php")
-    ids, out = set(), []
-    for m in re.finditer(r'/course/view\.php\?id=(\d+)[^>]*>([^<]{2,80})<', html or ""):
-        cid, name = m.group(1), re.sub(r"\s+", " ", m.group(2)).strip()
-        if cid in ids:
-            continue
-        ids.add(cid)
-        out.append({"id": int(cid), "fullname": name})
+    """Enrolled courses: the site's own AJAX first (the dashboard page is built by JS),
+    then course links from any page we can read."""
+    out, ids = [], set()
+    try:
+        d = sess.ajax("core_course_get_enrolled_courses_by_timeline_classification",
+                      {"classification": "all", "limit": 0, "offset": 0, "sort": "fullname"})
+        for c in (d.get("courses") or []):
+            if c.get("id") and c["id"] not in ids:
+                ids.add(c["id"])
+                out.append({"id": int(c["id"]), "fullname": _hu(c.get("fullname") or c.get("shortname") or "")})
+    except Exception as e:
+        LASTERR.append("moodle_courses_ajax: " + str(e)[:100])
+    if out:
+        return out
+    for page in ("/my/courses.php", "/my/", "/calendar/view.php?view=upcoming"):
+        html = sess.get(page)
+        for m in re.finditer(r'/course/view\.php\?id=(\d+)[^>]*>([^<]{2,80})<', html or ""):
+            cid = int(m.group(1))
+            if cid in ids:
+                continue
+            ids.add(cid)
+            out.append({"id": cid, "fullname": _hu(re.sub(r"\s+", " ", m.group(2)).strip())})
+        if out:
+            break
     return out
 
 
