@@ -298,7 +298,7 @@ let pt=null;function pushSoon(){if(!sb||!user)return;clearTimeout(pt);pt=setTime
 async function pushAll(){if(!sb||!user)return;try{const rows=chats.filter(c=>c.msgs.length||c.id===curId).map(c=>({id:c.id,user_id:user.id,title:c.title,msgs:c.msgs,updated_at:new Date(c.ts).toISOString()}));if(rows.length)await sb.from("chats").upsert(rows);await sb.from("profiles").upsert({user_id:user.id,memory:mem})}catch(e){}}
 async function syncDown(){try{const p=await sb.from("profiles").select("memory").maybeSingle();if(p.data&&Array.isArray(p.data.memory)){p.data.memory.forEach(m=>{if(!mem.includes(m))mem.push(m)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}}catch(e){}}
 let vsel=localStorage.getItem("voice")||"f";
-if(!localStorage.getItem("uid"))localStorage.setItem("uid","u"+Math.random().toString(36).slice(2)+Date.now().toString(36));
+if(!localStorage.getItem("uid"))localStorage.setItem("uid","u"+Math.random().toString(36).slice(2)+Date.now().toString(36));window.hhnk=function(){let t=localStorage.getItem("nk");if(!t||t.length<24){const a=new Uint8Array(24);(window.crypto||{getRandomValues:function(x){for(let i=0;i<x.length;i++)x[i]=Math.floor(Math.random()*256)}}).getRandomValues(a);t=Array.from(a,function(x){return x.toString(16).padStart(2,"0")}).join("");localStorage.setItem("nk",t)}return t};
 (function(){try{const m=/[#&]mk=([^&]+)/.exec(location.hash||"");const q=new URLSearchParams(location.search||"");const aid=q.get("aid")||"";if(m&&aid){const k=decodeURIComponent(m[1]);localStorage.setItem("mailkey:"+aid,k);const l=JSON.parse(localStorage.getItem("mailaccts")||"[]");if(!l.some(z=>z.id===aid)){l.push({id:aid,key:k,email:q.get("mail")||"",provider:"google"});localStorage.setItem("mailaccts",JSON.stringify(l))}history.replaceState(null,"",location.pathname+location.search)}}catch(e){}})();
 const tr=document.getElementById("tr"),clip=document.getElementById("clip");const log=document.getElementById("log"),t=document.getElementById("t"),act=document.getElementById("act"),rt=document.getElementById("rt"),chip=document.getElementById("chip"),fi=document.getElementById("fi");
 const hm=d=>d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
@@ -1021,7 +1021,7 @@ __put(sb2)})();
 // projects board: cards move between todo / doing / done, synced
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function pel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
-async function papi(p,m,b){try{const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});return await r.json()}catch(e){return{ok:false}}}
+async function papi(p,m,b){try{const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json","x-nk":window.hhnk()},body:b?JSON.stringify(b):undefined});return await r.json()}catch(e){return{ok:false}}}
 const PBTN="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
 const PINP="display:block;width:100%;box-sizing:border-box;margin:4px 0;padding:8px;border-radius:8px;border:1px solid #3a3322;background:#101018;color:#e8dfc8;font-size:13px";
 const pb=pel("button",PBTN,"🗂 مشاريعي");
@@ -1341,7 +1341,7 @@ __put(vb);vb.after(vpan)})();
 // notes & lists: synced per user across devices
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function nel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
-async function napi(p,m,b){try{const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});return await r.json()}catch(e){return{ok:false}}}
+async function napi(p,m,b){try{const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json","x-nk":window.hhnk()},body:b?JSON.stringify(b):undefined});return await r.json()}catch(e){return{ok:false}}}
 const NBTN="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
 const NINP="display:block;width:100%;box-sizing:border-box;margin:4px 0;padding:8px;border-radius:8px;border:1px solid #3a3322;background:#101018;color:#e8dfc8;font-size:13px";
 const nb=nel("button",NBTN,"📝 ملاحظاتي");
