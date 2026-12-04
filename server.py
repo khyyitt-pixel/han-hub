@@ -2648,6 +2648,30 @@ def vault_enc(plain):
     iv = os.urandom(12)
     return base64.b64encode(iv + AESGCM(k).encrypt(iv, plain.encode(), None)).decode()
 
+def _pwkey():
+    """Key for the stored Moodle password. Its own env var, never the token vault key alone."""
+    raw = os.environ.get("MOODLE_PW_KEY", "") or CONNECT_VAULT_KEY
+    return hashlib.sha256(("pw:" + raw).encode()).digest() if raw else None
+
+def pw_enc(plain):
+    k = _pwkey()
+    if not k or not plain:
+        return None
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    iv = os.urandom(12)
+    return base64.b64encode(iv + AESGCM(k).encrypt(iv, plain.encode(), None)).decode()
+
+def pw_dec(blob):
+    k = _pwkey()
+    if not k or not blob:
+        return None
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        raw = base64.b64decode(blob)
+        return AESGCM(k).decrypt(raw[:12], raw[12:], None).decode()
+    except Exception:
+        return None
+
 def vault_dec(blob):
     k = _vkey()
     if not k or not blob:
@@ -3969,6 +3993,22 @@ def moodle_connect(b: dict = Body(...), request: Request = None):
         return JSONResponse({"ok": False, "error": "unreachable",
                              "hint": "مش قادر أوصل لبوابة الجامعة دلوقتي. اتأكد من الرابط وجرب تاني."}, status_code=400)
     if any(k in ec for k in ("enablews", "servicenotavailable", "webservice", "disabled", "accessexception")):
+        # No mobile web service on this portal. Keep the password encrypted and sign in
+        # normally on each read, instead of refusing the student's own university.
+        enc = pw_enc(pw)
+        pw = ""
+        if not enc:
+            return JSONResponse({"ok": False, "error": "vault_not_configured"}, status_code=500)
+        key = secrets.token_urlsafe(24)
+        row = {"user_id": (b.get("user_id") or "").strip() or "anon", "provider": "moodle",
+               "email": user, "scopes": "k=" + _key_hash(key) + "|moodle:" + base + "|pw",
+               "status": "active", "enc_secret": enc}
+        sb_req("POST", "conn_accounts", row)
+        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(row["user_id"]) +
+                      "&provider=eq.moodle&email=eq." + urllib.parse.quote(user) + "&select=id&limit=1") or []
+        return {"ok": True, "mode": "password", "account_id": (rows[0]["id"] if rows else ""), "moodle_key": key,
+                "hint": "اتربط. الباسورد محفوظ مشفر وبيتستخدم بس عشان نقرا واجباتك وامتحاناتك."}
+    if any(k in ec for k in ("enablews", "servicenotavailable", "webservice", "disabled", "accessexception")):
         return JSONResponse({"ok": False, "error": "no_web_service",
                              "hint": "البوابة دي مش مفعّلة فيها خدمة الموبايل (Moodle mobile web service)، فمش بنقدر نربطها من غير ما نحتفظ بالباسورد — وإحنا مش بنعمل ده. اسأل الدعم بتاع الجامعة يفعّلها."},
                             status_code=400)
@@ -3991,7 +4031,7 @@ def _moodle_account(account_id, key):
 def _moodle_client(acc, base):
     """Return (mode, caller) for an account: token first, cookie fallback."""
     sc = acc.get("scopes") or ""
-    secret = vault_dec(acc.get("enc_secret"))
+    secret = vault_dec(acc.get("enc_secret")) if sc.endswith("|token") else pw_dec(acc.get("enc_secret"))
     if not secret:
         return "", None
     if sc.endswith("|token"):
