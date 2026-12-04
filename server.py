@@ -3613,7 +3613,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-12:45"
+APP_VER = "2026-12-04-12:52"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
@@ -3813,6 +3813,59 @@ def _moodle_ws(base, token, fn, params=None):
     return http_json(base + "/webservice/rest/server.php?" + urllib.parse.urlencode(q))
 
 
+_MOODLE_ERR_HINT = {
+    "bad_password": "بوابة الجامعة رفضت الباسورد. اتأكد منه (خد بالك من الكابيتال والأرقام) وجرب تاني.",
+    "no_sesskey": "دخلنا البوابة، بس الصفحة مالهاش مفتاح جلسة. غالبًا البوابة بتطلب خطوة زيادة بعد الدخول (موافقة على سياسة أو تغيير باسورد). افتحها في المتصفح وكمّل الخطوة دي، وبعدين جرب تاني.",
+    "ajax_refused": "البوابة رفضت طلب قراءة الواجبات. جرب تاني بعد شوية.",
+    "portal_unreachable": "مش قادر أوصل لبوابة الجامعة دلوقتي. جرب تاني بعد شوية.",
+    "login_post_failed": "البوابة قطعت الاتصال وقت الدخول. جرب تاني.",
+    "no_events": "مفيش واجبات ظاهرة على البوابة دلوقتي.",
+}
+
+
+def _moodle_err_code(msg):
+    """Map an internal session error to a code the sheet can explain honestly."""
+    m = (msg or "").lower()
+    for code in ("bad_password", "no_sesskey", "portal_unreachable", "login_post_failed",
+                 "ajax_not_json", "no_events"):
+        if m.startswith(code):
+            return code
+    if m.startswith("ajax_refused"):
+        return "ajax_refused"
+    if "invalidlogin" in m:
+        return "bad_password"
+    return "fetch_failed"
+
+
+def _sesskey_of(html):
+    """Pull the session key out of any Moodle page (M.cfg, hidden input, or a link)."""
+    for pat in (r'"sesskey":"([^"]+)"', r'name="sesskey"\s+value="([^"]+)"', r'sesskey=([A-Za-z0-9]{6,})'):
+        m = re.search(pat, html or "")
+        if m:
+            return m.group(1)
+    return ""
+
+
+def _moodle_events_page(sess):
+    """Fallback when the AJAX is refused: read the upcoming-events page as plain HTML."""
+    html = sess.get("/calendar/view.php?view=upcoming&course=all") or sess.get("/calendar/view.php?view=upcoming")
+    out, seen = [], set()
+    for m in re.finditer(r'<a[^>]+href="([^"]*mod/(?:assign|quiz|forum)/view\.php[^"]*)"[^>]*>(.{2,200}?)</a>',
+                         html or "", re.S):
+        name = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", m.group(2))).strip()
+        if not name:
+            continue
+        k = (name, m.group(1))
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({"name": name[:120], "course": "", "due": 0, "url": m.group(1),
+                    "type": "assign" if "assign" in m.group(1) else "event"})
+        if len(out) >= 20:
+            break
+    return out
+
+
 class _MoodleSession:
     """Session-cookie fallback: plain HTTP login, then read-only page GETs."""
 
@@ -3823,19 +3876,30 @@ class _MoodleSession:
         self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         self.op.addheaders = [("User-Agent", "HanHub/1.0 (+read-only)")]
         html = self.get("/login/index.php")
+        if not html:
+            raise RuntimeError("portal_unreachable")
         m = re.search(r'name="logintoken"\s+value="([^"]+)"', html or "")
-        if not m:
-            raise RuntimeError("no logintoken")
-        data = urllib.parse.urlencode({"logintoken": m.group(1), "username": user, "password": pw}).encode()
+        fields = {"username": user, "password": pw}
+        if m:
+            fields["logintoken"] = m.group(1)
+        data = urllib.parse.urlencode(fields).encode()
         try:
-            self.op.open(urllib.request.Request(base + "/login/index.php", data=data), timeout=25).read()
+            landed = self.op.open(urllib.request.Request(base + "/login/index.php", data=data),
+                                  timeout=25).read().decode("utf-8", "ignore")
         except Exception as e:
-            raise RuntimeError("login failed: " + str(e)[:80])
-        probe = self.get("/my/")
-        if "login/index.php" in probe[:4000] and "loginerrors" in probe:
-            raise RuntimeError("invalidlogin")
+            raise RuntimeError("login_post_failed:" + str(e)[:80])
+        if "loginerrors" in (landed or ""):
+            raise RuntimeError("bad_password")
+        if 'name="password"' in (landed or "") and "page-my-index" not in (landed or ""):
+            raise RuntimeError("bad_password")
+        probe = self.get("/my/") or self.get("/")
+        if not probe:
+            raise RuntimeError("portal_unreachable")
+        if "loginerrors" in probe:
+            raise RuntimeError("bad_password")
         if 'id="page-my-index"' not in probe and "Log out" not in probe and "logout" not in probe:
-            raise RuntimeError("invalidlogin")
+            raise RuntimeError("bad_password")
+        self.home = probe
 
     def get(self, path):
         try:
@@ -3845,16 +3909,26 @@ class _MoodleSession:
             return ""
 
     def ajax(self, method, args):
-        m = re.search(r'"sesskey":"([^"]+)"', self.get("/my/") or "")
-        if not m:
-            raise RuntimeError("no sesskey")
+        key = ""
+        for page in ("/my/", "/", "/calendar/view.php?view=upcoming"):
+            key = _sesskey_of(getattr(self, "home", "") if page == "/my/" else "") or _sesskey_of(self.get(page))
+            if key:
+                break
+        if not key:
+            raise RuntimeError("no_sesskey")
         body = json.dumps([{"index": 0, "methodname": method, "args": args}]).encode()
-        req = urllib.request.Request(self.base + "/lib/ajax/service.php?sesskey=" + urllib.parse.quote(m.group(1)),
+        req = urllib.request.Request(self.base + "/lib/ajax/service.php?sesskey=" + urllib.parse.quote(key),
                                      data=body, headers={"Content-Type": "application/json"})
-        r = self.op.open(req, timeout=25).read().decode("utf-8", "ignore")
-        j = json.loads(r)
+        try:
+            r = self.op.open(req, timeout=25).read().decode("utf-8", "ignore")
+        except Exception as e:
+            raise RuntimeError("ajax_refused:" + str(e)[:80])
+        try:
+            j = json.loads(r)
+        except Exception:
+            raise RuntimeError("ajax_not_json")
         if isinstance(j, list) and j and j[0].get("error"):
-            raise RuntimeError("ajax error")
+            raise RuntimeError("ajax_refused:" + str((j[0] or {}).get("exception") or (j[0] or {}).get("errorcode") or "")[:60])
         return (j[0].get("data") if isinstance(j, list) and j else {})
 
 
@@ -3886,21 +3960,31 @@ class _TableRows(HTMLParser):
 
 
 def _moodle_events_cookie(sess):
-    """Upcoming deadlines through the site's own calendar AJAX (read-only)."""
+    """Upcoming deadlines: calendar AJAX first, then the upcoming-events page."""
     from datetime import datetime, timezone
     now = int(datetime.now(timezone.utc).timestamp())
-    data = sess.ajax("core_calendar_get_action_events_by_timesort",
-                     {"limitnum": 20, "timesortfrom": now - 7 * 86400})
-    out = []
-    for ev in (data.get("events") or []):
-        out.append({
-            "name": (ev.get("name") or "")[:120],
-            "course": ((ev.get("course") or {}).get("fullname") or "")[:80],
-            "due": ev.get("timesort") or ev.get("timestart"),
-            "url": (ev.get("url") or ""),
-            "type": (ev.get("modulename") or ev.get("eventtype") or ""),
-        })
-    return out
+    err = ""
+    try:
+        data = sess.ajax("core_calendar_get_action_events_by_timesort",
+                         {"limitnum": 20, "timesortfrom": now - 7 * 86400})
+        out = []
+        for ev in (data.get("events") or []):
+            out.append({
+                "name": (ev.get("name") or "")[:120],
+                "course": ((ev.get("course") or {}).get("fullname") or "")[:80],
+                "due": ev.get("timesort") or ev.get("timestart"),
+                "url": (ev.get("url") or ""),
+                "type": (ev.get("modulename") or ev.get("eventtype") or ""),
+            })
+        if out:
+            return out
+        err = "no_events"
+    except Exception as e:
+        err = str(e)[:120]
+    page = _moodle_events_page(sess)
+    if page:
+        return page
+    raise RuntimeError(err or "no_events")
 
 
 def _moodle_events_ws(base, token, courses):
@@ -4083,6 +4167,17 @@ def moodle_connect(b: dict = Body(...), request: Request = None):
     if any(k in ec for k in ("enablews", "servicenotavailable", "webservice", "disabled", "accessexception")):
         # No mobile web service on this portal. Keep the password encrypted and sign in
         # normally on each read, instead of refusing the student's own university.
+        # Check it now: storing a password the portal rejects only shows up later as a
+        # vague read failure, which is exactly what the student cannot act on.
+        try:
+            _MoodleSession(base, user, pw_keep)
+        except Exception as _ve:
+            _vmsg = str(_ve)[:120]
+            if _vmsg.startswith("bad_password") or "invalidlogin" in _vmsg:
+                return JSONResponse({"ok": False, "error": "bad_password",
+                                     "hint": "بوابة الجامعة رفضت الباسورد ده. اتأكد منه (كابيتال/سمول وأرقام) وجرب تاني."},
+                                    status_code=400)
+            LASTERR.append("moodle_connect_check: " + _vmsg)
         enc = pw_enc(pw_keep)
         pw_keep = ""
         if not enc:
@@ -4147,11 +4242,15 @@ def moodle_assignments(b: dict = Body(...)):
             token = vault_dec(acc.get("enc_secret"))
             courses = _moodle_courses(acc, base)
             return {"ok": True, "mode": "token", "events": _moodle_events_ws(base, token, courses)}
-        sess = _MoodleSession(base, acc.get("email") or "", vault_dec(acc.get("enc_secret")))
+        sess = _MoodleSession(base, acc.get("email") or "", pw_dec(acc.get("enc_secret")))
         return {"ok": True, "mode": "cookie", "events": _moodle_events_cookie(sess)}
     except Exception as e:
-        LASTERR.append("moodle_assign: " + str(e)[:150])
-        return JSONResponse({"ok": False, "error": "fetch_failed"}, status_code=502)
+        _msg = str(e)[:150]
+        LASTERR.append("moodle_assign: " + _msg)
+        _code = _moodle_err_code(_msg)
+        return JSONResponse({"ok": False, "error": _code,
+                             "hint": _MOODLE_ERR_HINT.get(_code, "مقدرتش أقرا من البوابة دلوقتي. جرب تاني.")},
+                            status_code=502)
 
 
 @app.post("/moodle/grades")
@@ -4174,11 +4273,15 @@ def moodle_grades(b: dict = Body(...)):
             token = vault_dec(acc.get("enc_secret"))
             courses = _moodle_courses(acc, base)
             return {"ok": True, "mode": "token", "courses": _moodle_grades_ws(base, token, courses)}
-        sess = _MoodleSession(base, acc.get("email") or "", vault_dec(acc.get("enc_secret")))
+        sess = _MoodleSession(base, acc.get("email") or "", pw_dec(acc.get("enc_secret")))
         return {"ok": True, "mode": "cookie", "courses": _moodle_grades_cookie(sess, _moodle_courses_cookie(sess))}
     except Exception as e:
-        LASTERR.append("moodle_grades: " + str(e)[:150])
-        return JSONResponse({"ok": False, "error": "fetch_failed"}, status_code=502)
+        _msg = str(e)[:150]
+        LASTERR.append("moodle_grades: " + _msg)
+        _code = _moodle_err_code(_msg)
+        return JSONResponse({"ok": False, "error": _code,
+                             "hint": _MOODLE_ERR_HINT.get(_code, "مقدرتش أقرا من البوابة دلوقتي. جرب تاني.")},
+                            status_code=502)
 
 
 @app.post("/moodle/disconnect")
