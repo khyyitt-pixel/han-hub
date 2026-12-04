@@ -134,6 +134,7 @@ header,#log,form,#chip{position:relative;z-index:2}
 /* desktop column */
 @media(min-width:900px){
   #log{max-width:720px!important;max-height:calc(100vh - 210px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+  #dr .dp{top:12px!important;right:12px!important;bottom:12px!important;border-radius:16px!important;overflow:hidden;box-shadow:0 14px 44px rgba(0,0,0,.55)}
   .u .m,.b .m{max-width:560px}
   #log::-webkit-scrollbar{width:9px}
   #log::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:9px}
@@ -769,6 +770,9 @@ function mshow(){mb.textContent=(localStorage.getItem("mode")==="voice")?"🎙�
 mb.onclick=()=>{const nv=(localStorage.getItem("mode")==="voice")?"text":"voice";localStorage.setItem("mode",nv);mode=nv;mshow();add(nv==="text"?"تمام، هرد عليك بالكتابة من دلوقتي ✍️":"تمام، هرد عليك بريكورد 🎙️ وهفضل كده لحد ما تقول رد بكتابة","a")};
 mshow();box.after(mb);
 window.setPersona=k=>{if(k)localStorage.setItem("pmode",k);else localStorage.removeItem("pmode");show()};setInterval(()=>{window.__modeBar=1;__attach()},900)})();
+
+// tools row: every tool/feature button gets a guaranteed home outside the modes grid
+window.__put=(function(){let row=null;function getRow(){try{if(row&&row.isConnected)return row;row=document.getElementById("toolsRow");if(row)return row;row=document.createElement("div");row.id="toolsRow";row.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid #2a2418;max-width:100%";const h=document.createElement("div");h.textContent="\u{1F9F0} \u0623\u062f\u0648\u0627\u062a";h.style.cssText="width:100%;font-size:11.5px;color:#9a8f6f;margin-bottom:2px";row.appendChild(h);const grid=document.querySelector("div.kb")||document.getElementById("cl")||document.querySelector(".dp")||document.body;if(grid&&grid.parentElement){grid.after(row)}else{document.body.appendChild(row)}return row}catch(e){return null}}return function(el){try{if(!el)return el;const r=getRow();if(r&&!el.isConnected){r.appendChild(el)}return el}catch(e){return el}}})();
 // email connectors: self-service connect card
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function toast(t){try{add(t,"a")}catch(e){}}
@@ -936,7 +940,7 @@ const nb2=document.createElement("button");nb2.style.cssText="padding:7px 9px;bo
 nb2.onclick=()=>apply(localStorage.getItem("night")!=="1");
 apply(localStorage.getItem("night")==="1");
 const cbtn2=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("ملاحظاتي"));
-if(cbtn2)cbtn2.after(nb2)})();
+__put(nb2)})();
 // daily challenges + streak
 (function(){const CH=["اسألني سؤال كنت مأجل تسأله من زمان","اطلب مني ملخص لأي مقال او لينك عندك","جرب وضع التركيز واشتغل 25 دقيقة متواصلة","اكتبلي 3 حاجات ممتن ليها النهاردة","جرب تكلمني بصوتك بدل الكتابة","اطلب مني خطة ليومك بكرة","ارفع صورة او ملف مهم واسألني عنه","جرب وضع تعلم لغة لمدة 5 دقايق","سألني عن معلومة في مجال بعيد عن مجالك","خليني اظبطلك سي في او حسّن الموجود","اطلب مني فكرة مشروع صغيرة تبدأها","اكتبلي هدفك للاسبوع الجاي وخليني اقسمهولك خطوات","جرب وضع القرارات في حاجة محيراك","اطلب وصفة باللي موجود في البيت","اضف ملاحظة او قايمة في صفحة ملاحظاتي"];
 function dayKey(){const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()}
@@ -958,7 +962,7 @@ function crender(){cpan.innerHTML="";let s={c:0};try{s=JSON.parse(localStorage.g
  const tip=document.createElement("div");tip.style.cssText="font-size:11.5px;color:#9a8f6f;margin-top:8px";tip.textContent="كل يوم فيه تحديات جديدة. ابعتلي اي رسالة يوميا عشان سلسلتك تكمل.";cpan.appendChild(tip)}
 cbtn3.onclick=()=>{const vis=cpan.style.display!=="none";cpan.style.display=vis?"none":"block";if(!vis)crender()};
 const nb3=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("وضع الليل")||b.textContent.includes("وضع النهار"));
-if(nb3)nb3.after(cbtn3);cbtn3.after(cpan)})();
+__put(cbtn3);cbtn3.after(cpan)})();
 // share chat as a public read-only link
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 const sb2=document.createElement("button");sb2.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";sb2.textContent="📤 شارك المحادثة";
@@ -972,7 +976,7 @@ sb2.onclick=async()=>{
    add("اتفضل لينك المشاركة (اتحفظ في الحافظة). خد بالك: اي حد معاه اللينك يقدر يشوف المحادثة دي:<br><a href='"+d.url+"' target='_blank' style='color:var(--gold)'>"+url+"</a>","b");try{scroll()}catch(e){}}
   else add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}catch(e){add("حصلت مشكلة في تجهيز اللينك، جرب تاني.","b")}};
 const nb4=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("تحدياتي"));
-if(nb4)nb4.after(sb2)})();
+__put(sb2)})();
 // projects board: cards move between todo / doing / done, synced
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function pel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
@@ -1015,7 +1019,7 @@ pab.onclick=async()=>{if(!pt.value.trim())return;
  await papi("/notes","POST",{user_id:uid(),kind:"project",title:pt.value.trim(),body:"",items:[]});pt.value="";pload()};
 pb.onclick=()=>{const vis=ppan.style.display!=="none";ppan.style.display=vis?"none":"block";if(!vis)pload()};
 const nb5=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("شارك المحادثة"));
-if(nb5)nb5.after(pb);pb.after(ppan)})();
+__put(pb);pb.after(ppan)})();
 // today panel: upcoming reminders, synced from the server
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function tel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
@@ -1040,7 +1044,7 @@ async function tload(){tlist.innerHTML="";const d=await tapi("/reminders?user_id
   row.appendChild(del);tlist.appendChild(row)})}
 tb.onclick=()=>{const vis=tpan.style.display!=="none";tpan.style.display=vis?"none":"block";if(!vis)tload()};
 const nb6=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("مشاريعي"));
-if(nb6)nb6.after(tb);tb.after(tpan)})();
+__put(tb);tb.after(tpan)})();
 // collage: merge 2-4 images into one card, fully client-side
 (function(){function cel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
 const BTN4="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
@@ -1083,7 +1087,7 @@ go.onclick=async()=>{const files=[...fi.files].slice(0,4);
  }catch(e){st4.textContent=(e&&e.msg)||"حصلت مشكلة في قراية الصور، جرب صور تانية."}};
 cb4.onclick=()=>{cpan4.style.display=cpan4.style.display==="none"?"block":"none"};
 const nb7=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("يومي"));
-if(nb7)nb7.after(cb4);cb4.after(cpan4)})();
+__put(cb4);cb4.after(cpan4)})();
 // form filler: paste a form link, review fields, confirm, it fills
 (function(){function cel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
 const BTN5="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
@@ -1132,7 +1136,7 @@ scan.onclick=async()=>{const u=urlIn.value.trim();if(!u){st5.textContent="حط �
  }catch(e){st5.textContent="مقدرتش أوصل للصفحة."}};
 fb.onclick=()=>{fp.style.display=fp.style.display==="none"?"block":"none"};
 const nb8=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("ادمج صور"));
-if(nb8&&nb8.nextSibling){nb8.nextSibling.after(fb)}else if(nb8){nb8.after(fb)}
+__put(fb)
 fb.after(fp)})();
 
 // OCR: read text from images, fully on-device (Tesseract.js, no upload)
@@ -1170,7 +1174,7 @@ toChat.onclick=()=>{const inp=[...document.querySelectorAll("textarea,input")].f
  if(inp){inp.value="ده نص استخرجته من صورة، اشوفه وساعدني فيه: \n"+out6.value.slice(0,3000);inp.dispatchEvent(new Event("input",{bubbles:true}));inp.focus();st6.textContent="النص اتحط في الشات — راجعه وابعته لما تحب."}};
 ob.onclick=()=>{op.style.display=op.style.display==="none"?"block":"none"};
 const nb9=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("املأ فورم"));
-if(nb9&&nb9.nextSibling){nb9.nextSibling.after(ob)}else if(nb9){nb9.after(ob)}
+__put(ob)
 ob.after(op)})();
 
 // UX fix pack: sticky primary actions, collapsible tools grid, chat-intent tool openers
@@ -1291,7 +1295,7 @@ go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textCont
  go5.disabled=false};
 vb.onclick=()=>{vpan.style.display=vpan.style.display==="none"?"block":"none"};
 const nb8=[...document.querySelectorAll("button")].find(b=>b.textContent.includes("ادمج صور"));
-if(nb8)nb8.after(vb);vb.after(vpan)})();
+__put(vb);vb.after(vpan)})();
 // notes & lists: synced per user across devices
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function nel(t,s,txt){const e=document.createElement(t);if(s)e.style.cssText=s;if(txt!=null)e.textContent=txt;return e}
