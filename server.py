@@ -3359,7 +3359,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-04:55"
+APP_VER = "2026-12-04-05:10"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
@@ -3376,6 +3376,22 @@ MOODLE_WS_ALLOW = (
     "gradereport_user_get_grade_items",
 )
 
+
+_MOODLE_TRIES = {}
+
+def _moodle_rate_ok(ip):
+    """Max 5 connection attempts per IP per 10 minutes: stops password guessing and hammering."""
+    try:
+        now = time.time()
+        lst = [t for t in _MOODLE_TRIES.get(ip, []) if now - t < 600]
+        if len(lst) >= 5:
+            _MOODLE_TRIES[ip] = lst
+            return False
+        lst.append(now)
+        _MOODLE_TRIES[ip] = lst
+        return True
+    except Exception:
+        return True
 
 def _moodle_gate():
     if not MOODLE_CONNECT_OPEN:
@@ -3712,10 +3728,14 @@ def moodle_probe(b: dict = Body(...)):
 
 
 @app.post("/moodle/connect")
-def moodle_connect(b: dict = Body(...)):
+def moodle_connect(b: dict = Body(...), request: Request = None):
     gate = _moodle_gate()
     if gate:
         return gate
+    _ip = (request.client.host if (request is not None and request.client) else "?")
+    if not _moodle_rate_ok(_ip):
+        return JSONResponse({"ok": False, "error": "too_many_tries",
+                             "hint": "جربت كتير في وقت قصير. استنى ١٠ دقايق وجرب تاني."}, status_code=429)
     base, berr = _moodle_valid_base(b.get("base") or MOODLE_BASE_DEFAULT)
     if berr:
         hints = {"missing_base": "اكتب رابط بوابة الجامعة الأول.",
