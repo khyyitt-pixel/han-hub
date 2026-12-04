@@ -3381,7 +3381,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-05:32"
+APP_VER = "2026-12-04-06:15"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
@@ -3404,16 +3404,36 @@ MOODLE_WS_ALLOW = (
 
 _MOODLE_TRIES = {}
 
-def _moodle_rate_ok(ip):
-    """Max 5 connection attempts per IP per 10 minutes: stops password guessing and hammering."""
+def _moodle_rate_ok(ip, limit=5, window=600):
+    """Sliding window per IP: stops password guessing and hammering the probe."""
     try:
         now = time.time()
-        lst = [t for t in _MOODLE_TRIES.get(ip, []) if now - t < 600]
-        if len(lst) >= 5:
+        lst = [t for t in _MOODLE_TRIES.get(ip, []) if now - t < window]
+        if len(lst) >= limit:
             _MOODLE_TRIES[ip] = lst
             return False
         lst.append(now)
         _MOODLE_TRIES[ip] = lst
+        return True
+    except Exception:
+        return True
+
+
+_MOODLE_POLL = {}
+
+
+def _moodle_poll_ok(account_id, limit=30, window=3600):
+    """Per connected account: polling cap so one account cannot hammer the university portal."""
+    try:
+        if not account_id:
+            return False
+        now = time.time()
+        lst = [t for t in _MOODLE_POLL.get(account_id, []) if now - t < window]
+        if len(lst) >= limit:
+            _MOODLE_POLL[account_id] = lst
+            return False
+        lst.append(now)
+        _MOODLE_POLL[account_id] = lst
         return True
     except Exception:
         return True
@@ -3744,9 +3764,15 @@ def _moodle_courses(acc, base):
 
 
 @app.post("/moodle/probe")
-def moodle_probe(b: dict = Body(...)):
+def moodle_probe(b: dict = Body(...), request: Request = None):
     """Is this URL a Moodle portal, and how does it let people in? No credentials sent."""
     gate = _moodle_gate(b.get("user_id") or "")
+    if gate:
+        return gate
+    _ip = (request.client.host if (request is not None and request.client) else "?")
+    if not _moodle_rate_ok("probe:" + _ip, 10, 600):
+        return JSONResponse({"ok": False, "error": "too_many_tries",
+                             "hint": "جربت كتير في وقت قصير. استنى ١٠ دقايق وجرب تاني."}, status_code=429)
     if gate:
         return gate
     base, err = _moodle_valid_base(b.get("base") or "")
@@ -3851,6 +3877,9 @@ def moodle_assignments(b: dict = Body(...)):
     acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
     if not acc:
         return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    if not _moodle_poll_ok(acc.get("id")):
+        return JSONResponse({"ok": False, "error": "too_many_polls",
+                             "hint": "بلشت كتير على البوابة في وقت قصير. استنى شوية وجرب تاني."}, status_code=429)
     base = _moodle_base(acc.get("scopes"))
     if not base:
         return JSONResponse({"ok": False, "error": "no_base",
@@ -3875,6 +3904,9 @@ def moodle_grades(b: dict = Body(...)):
     acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
     if not acc:
         return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    if not _moodle_poll_ok(acc.get("id")):
+        return JSONResponse({"ok": False, "error": "too_many_polls",
+                             "hint": "بلشت كتير على البوابة في وقت قصير. استنى شوية وجرب تاني."}, status_code=429)
     base = _moodle_base(acc.get("scopes"))
     if not base:
         return JSONResponse({"ok": False, "error": "no_base",
