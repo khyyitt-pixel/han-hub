@@ -1358,6 +1358,12 @@ class PushSub(BaseModel):
 @app.post("/push-sub")
 def push_sub(p: PushSub):
     try:
+        _ep = (p.sub or {}).get("endpoint", "")
+        if _ep:
+            try:
+                sb_req("DELETE", "push_subs?endpoint=eq." + urllib.parse.quote(_ep, safe=""))
+            except Exception:
+                pass
         sb_req("POST", "push_subs", {"user_id": p.user_id[:80], "sub": p.sub})
         return {"ok": True}
     except Exception as e:
@@ -1388,6 +1394,27 @@ class Rem(BaseModel):
     minutes: int = 5
     txt: str = ""
 
+def _store_rem(user_id, at, txt, recur=""):
+    """Save one reminder row. True only if Supabase really accepted it."""
+    if not (user_id and SB_URL and SB_KEY):
+        LASTERR.append("remstore: no db or user")
+        return False
+    try:
+        try:
+            subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(user_id) + "&select=sub&order=id.desc&limit=1") or []
+        except Exception:
+            subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(user_id) + "&select=sub") or []
+        row = {"user_id": user_id[:80], "at": int(at), "txt": (txt or "")[:200],
+               "sub": (subs[0]["sub"] if subs else None), "done": False}
+        if recur:
+            row["recur"] = recur
+        res = sb_req("POST", "rems", row)
+        return res is not None
+    except Exception as e:
+        LASTERR.append("remstore: " + str(e)[:150])
+        return False
+
+
 @app.post("/remind")
 def remind(r: Rem, request: Request):
     if not _nk_ok((r.user_id or "").strip(), request.headers.get("x-nk", "")):
@@ -1404,7 +1431,11 @@ def remind(r: Rem, request: Request):
 
 @app.get("/tick")
 def tick(secret: str = ""):
-    if not SB_KEY or secret != SB_KEY[-12:]:
+    _ts = os.environ.get("TICK_SECRET", "")
+    _new_ok = bool(_ts) and len(_ts) >= 24 and secrets.compare_digest(secret or "", _ts)
+    # legacy secret (tail of the DB key) stays valid until TICK_LEGACY_OFF=1 is set
+    _old_ok = (not os.environ.get("TICK_LEGACY_OFF")) and bool(SB_KEY) and secret == SB_KEY[-12:]
+    if not (_new_ok or _old_ok):
         return JSONResponse({"ok": False}, status_code=403)
     sent = 0
     try:
@@ -1617,11 +1648,14 @@ def post_process(reply, settings, m):
             pass
     if rm:
         out["remind"] = {"min": int(rm.group(1)), "text": rm.group(2).strip()[:200]}
+        _rem_failed = True
         if m.user_id:
-            try:
-                remind(Rem(user_id=m.user_id, minutes=int(rm.group(1)), txt=rm.group(2).strip()[:200]))
-            except Exception:
-                pass
+            _mins = max(1, min(int(rm.group(1)), 10080))
+            if _store_rem(m.user_id, int(time.time()) + _mins * 60, rm.group(2).strip()[:200]):
+                _rem_failed = False
+        if _rem_failed:
+            out.pop("remind", None)
+            out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
     if rma and m.user_id:
         try:
             from zoneinfo import ZoneInfo
@@ -1630,14 +1664,16 @@ def post_process(reply, settings, m):
             at = int(dt.timestamp())
             txt = rma.group(3).strip()[:200]
             if at > int(time.time()) - 120 and txt:
-                subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(m.user_id) + "&select=sub") or []
-                sub = subs[0]["sub"] if subs else None
-                sb_req("POST", "rems", {"user_id": m.user_id[:80], "at": at, "txt": txt, "sub": sub, "done": False})
-                out["remind"] = {"at": at, "text": txt}
+                if _store_rem(m.user_id, at, txt):
+                    out["remind"] = {"at": at, "text": txt}
+                else:
+                    out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
             else:
                 LASTERR.append("remind_at: past or empty " + str(at))
+                out["reply"] = "المعاد ده عدّى أو التذكير فاضي، قولي المعاد تاني."
         except Exception as e:
             LASTERR.append("remind_at: " + str(e)[:150])
+            out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
     if rme and m.user_id:
         try:
             from zoneinfo import ZoneInfo
@@ -1657,12 +1693,13 @@ def post_process(reply, settings, m):
                 if cand <= now:
                     cand += timedelta(days=7)
             txt = rme.group(3).strip()[:200]
-            subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(m.user_id) + "&select=sub") or []
-            sub = subs[0]["sub"] if subs else None
-            sb_req("POST", "rems", {"user_id": m.user_id[:80], "at": int(cand.timestamp()), "txt": txt, "sub": sub, "done": False, "recur": recur})
-            out["remind"] = {"at": int(cand.timestamp()), "text": txt, "every": recur}
+            if _store_rem(m.user_id, int(cand.timestamp()), txt, recur):
+                out["remind"] = {"at": int(cand.timestamp()), "text": txt, "every": recur}
+            else:
+                out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
         except Exception as e:
             LASTERR.append("remind_every: " + str(e)[:150])
+            out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
     if img:
         out["image_prompt"] = img.group(1).strip()
         out["use_last"] = use_last
@@ -2254,11 +2291,10 @@ def chat(m: Msg, request: Request):
             try:
                 at, rtxt, recur = pr
                 rtxt = rtxt or "اللي طلبته"
-                subs = db_exec(lambda: sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(m.user_id) + "&select=sub"), "remsub") or []
-                row = {"user_id": m.user_id[:80], "at": at, "txt": rtxt[:200], "sub": (subs[0]["sub"] if subs else None), "done": False}
-                if recur:
-                    row["recur"] = recur
-                db_exec(lambda: sb_req("POST", "rems", row), "remsave")
+                if not _store_rem(m.user_id, at, rtxt, recur or ""):
+                    _out = {"reply": "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية.", "settings": {}, "remember": []}
+                    db_save_msg(m.user_id, "model", _out["reply"])
+                    return _out
                 every = (" " + (RECUR_AR.get(recur) or ("كل " + recur[6:] + " ساعات" if recur.startswith("hours:") else ""))) if recur else ""
                 _out = {"reply": "تمام ⏰ هفكرك " + fmt_when(at) + every + " بـ«" + rtxt[:80] + "»", "settings": {}, "remember": []}
                 db_save_msg(m.user_id, "model", _out["reply"])
@@ -3613,7 +3649,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-12:52"
+APP_VER = "2026-12-04-13:10"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
