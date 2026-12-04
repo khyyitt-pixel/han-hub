@@ -523,7 +523,7 @@ async function startRec(){
 tr.onclick=()=>{if(mr){cancelled=true;mr.stop()}};
 act.onclick=()=>{if(mr){mr.stop();return}if(uploading)return;if(t.value.trim()||pends.length){doSend();return}startRec()};
 act.addEventListener("pointerdown",e=>{if(t.value.trim()||pends.length)e.preventDefault()});
-function doSend(){if(uploading)return;const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);
+function doSend(){if(uploading)return;if(window.__sending){toast("استنى الرد ⏳");return}const v=t.value.trim(),fl=pends;if(!v&&!fl.length)return;t.value="";setPend([]);
 if(!fl.length&&/^\s*(شوف|اعرض|اقرا|اقرأ)?\s*(ال)?(إيميلات|ايميلات|إيميل|ايميل|ميلات|بريد)/.test(v)){mailCmd();return}
 if(!fl.length&&/لخص\s*(ال)?(إيميلات|ايميلات|ميلات)/.test(v)&&window.__mails){window.__rp="دي أحدث إيميلات المستخدم من Gmail (قراءة فقط): "+window.__mails.map((x,i)=>(i+1)+") من "+x.from+" | عنوان: "+x.subj+" | مقتطف: "+x.snip).join(" || ");send("لخص الإيميلات دول باختصار وقولي لو في حاجة مهمة محتاجة رد سريع 📬",[],null);return}
 if(!fl.length&&/(الواجبات|كلاسروم|الكلاس|الكورسات)/.test(v)){classCmd();return}
