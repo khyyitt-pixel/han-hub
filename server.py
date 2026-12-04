@@ -3705,10 +3705,19 @@ def _moodle_base(sc):
 
 
 def _moodle_token(base, user, pw):
-    """Exchange a username/password for a web-service token. Returns (token, error)."""
+    """Exchange a username/password for a web-service token. Returns (token, error).
+
+    The credentials go in the POST body: current Moodle refuses them in the query
+    string with "Username and password can only be sent via POST parameters", which
+    used to look like a wrong password."""
     try:
-        q = urllib.parse.urlencode({"username": user, "password": pw, "service": "moodle_mobile_app"})
-        j = http_json(base + "/login/token.php?" + q)
+        body = urllib.parse.urlencode({"username": user, "password": pw,
+                                       "service": "moodle_mobile_app"}).encode()
+        hdrs = dict(UA)
+        hdrs["Content-Type"] = "application/x-www-form-urlencoded"
+        req = urllib.request.Request(base + "/login/token.php", data=body, headers=hdrs)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            j = json.loads(r.read().decode("utf-8", "ignore"))
     except Exception as e:
         return "", "unreachable:" + str(e)[:80]
     if isinstance(j, dict) and j.get("token"):
@@ -4107,7 +4116,7 @@ def moodle_status(uid: str = ""):
     own = _moodle_owner(uid)
     return {"open": bool(MOODLE_CONNECT_OPEN or own), "owner": own, "base": MOODLE_BASE_DEFAULT,
             "needs_base": not bool(MOODLE_BASE_DEFAULT),
-            "mode": "token-only (no password stored)"}
+            "mode": "token, or stored encrypted password when the portal has no mobile web service"}
 
 
 @app.post("/feedback")
