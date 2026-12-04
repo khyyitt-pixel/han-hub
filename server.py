@@ -68,6 +68,34 @@ def rotate_key():
 def get_key():
     return next_key()
 
+def _is_quota(err):
+    t = str(err)
+    return any(x in t for x in ("429", "RESOURCE_EXHAUSTED", "quota", "Quota"))
+
+def _drop_client():
+    global _client
+    _client = None
+
+def _fresh_key(used):
+    """Move to the next Gemini key that this request has not tried yet; "" when none is left.
+
+    This is what makes the extra key real: a 429 on key 1 retries the same model on
+    key 2 inside the same request, instead of burning every model on the exhausted
+    key and handing the chat to a smaller fallback model."""
+    if USER_KEY.get():
+        return ""
+    ks = get_keys()
+    if len(ks) < 2:
+        return ""
+    for _ in range(len(ks)):
+        rotate_key()
+        k = next_key()
+        if k and k not in used:
+            used.add(k)
+            _drop_client()
+            return k
+    return ""
+
 _client = None
 USER_KEY = contextvars.ContextVar("user_key", default="")
 def client():
@@ -819,8 +847,10 @@ def provider_chain():
 def provider_status():
     want = requested_provider()
     p = primary_provider()
+    _ks = get_keys()
     return {"requested": want, "active": p.name, "fell_back": p.name != want,
             "models": list(p.models), "chain": [x.name for x in provider_chain()],
+            "keys": len(_ks), "key_i": (_KEY_I[0] % len(_ks)) + 1 if _ks else 0,
             "known": sorted(PROVIDERS), "errs": LASTERR[-6:]}
 
 
@@ -860,20 +890,30 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None):
     except Exception:
         cfg = types.GenerateContentConfig(system_instruction=sysi)
     last = None
+    used = set()
+    _k = next_key()
+    if _k:
+        used.add(_k)
+    attempts = max(2, len(get_keys()) + 1)
     for model in MODELS:
-        try:
+        for attempt in range(attempts):
             got = False
-            for ch in client().models.generate_content_stream(model=model, contents=contents, config=cfg):
-                t = ch.text or ""
-                if t:
-                    got = True
-                    yield t
-            if got:
-                return
-            last = "empty"
-        except Exception as e:
-            last = e
-            LASTERR.append("stream " + model + ": " + str(e)[:150])
+            try:
+                for ch in client().models.generate_content_stream(model=model, contents=contents, config=cfg):
+                    t = ch.text or ""
+                    if t:
+                        got = True
+                        yield t
+                if got:
+                    return
+                last = "empty"
+                break
+            except Exception as e:
+                last = e
+                LASTERR.append("stream " + model + ": " + str(e)[:150])
+                if not got and _is_quota(e) and _fresh_key(used):
+                    continue
+                break
     raise last if last else Exception("no model")
 
 def pool_call(turns, voice=False, extra="", mem="", atts=None):
@@ -969,8 +1009,13 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     ntxt = turns[-1]["text"]
     smart = need_search or bool(extra) or bool(att) or len(ntxt) > 160 or bool(re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم", ntxt, re.I))
     order = MODELS
+    used = set()
+    _k = next_key()
+    if _k:
+        used.add(_k)
+    attempts = max(2, len(get_keys()) + 1)
     for model in order:
-        for attempt in range(2):
+        for attempt in range(attempts):
             try:
                 r = client().models.generate_content(model=model, contents=contents, config=cfg)
                 if r.text:
@@ -979,12 +1024,20 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
                 break
             except Exception as e:
                 last = str(e)
-                if cfg is cfg_search and ("INVALID_ARGUMENT" in last or "400" in last or "tool" in last.lower() or "429" in last):
+                if _is_quota(last):
+                    if _fresh_key(used):
+                        continue
+                    if cfg is cfg_search:
+                        cfg = cfg_plain
+                        continue
+                    time.sleep(1.0 * (attempt + 1))
+                    continue
+                if cfg is cfg_search and ("INVALID_ARGUMENT" in last or "400" in last or "tool" in last.lower()):
                     cfg = cfg_plain
                     continue
                 if "404" in last or "NOT_FOUND" in last:
                     break
-                if any(x in last for x in ("503", "UNAVAILABLE", "429", "overloaded")):
+                if any(x in last for x in ("503", "UNAVAILABLE", "overloaded")):
                     time.sleep(1.2 * (attempt + 1))
                     continue
                 break
@@ -2326,7 +2379,7 @@ def provider_info():
     return provider_status()
 
 @app.get("/provider/test")
-def provider_test():
+def provider_test(keys: int = 0):
     out = {}
     for nm in ("groq", "openrouter", "cerebras", "mistral"):
         p = PROVIDERS.get(nm)
@@ -2338,6 +2391,16 @@ def provider_test():
             out[nm] = "ok: " + (t or "")[:40]
         except Exception as e:
             out[nm] = "err: " + str(e)[:140]
+    if keys:
+        for i, k in enumerate(get_keys(), 1):
+            try:
+                cl = genai.Client(api_key=k, http_options=types.HttpOptions(api_version="v1beta"))
+                r = cl.models.generate_content(model=MODELS[0],
+                                               contents=[types.Content(role="user", parts=[types.Part(text="قل تمام بس")])],
+                                               config=types.GenerateContentConfig(max_output_tokens=64))
+                out["gemini_" + str(i)] = "ok: " + ((r.text or "")[:20] or "empty")
+            except Exception as e:
+                out["gemini_" + str(i)] = "err: " + str(e)[:120]
     return out
 
 @app.post("/tts")
