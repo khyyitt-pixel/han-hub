@@ -1389,7 +1389,9 @@ class Rem(BaseModel):
     txt: str = ""
 
 @app.post("/remind")
-def remind(r: Rem):
+def remind(r: Rem, request: Request):
+    if not _nk_ok((r.user_id or "").strip(), request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
     try:
         subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(r.user_id) + "&select=sub") or []
         sub = subs[0]["sub"] if subs else None
@@ -2156,9 +2158,11 @@ def sweep_generate(p, user_id):
     return add_sources(post_process(reply, settings, Msg(user_id=user_id, text=text, voice=bool(p.get("voice")))), sources)
 
 @app.get("/sync")
-def sync(user_id: str = "", after: int = 0, limit: int = 100):
+def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
     if not user_id or not SB_URL:
         return {"messages": [], "now": int(time.time())}
+    if not _nk_ok(user_id, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
     rows = db_exec(lambda: sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(user_id) + "&id=gt." + str(after) + "&order=id.asc&limit=" + str(min(max(limit, 1), 200)) + "&select=id,role,txt,ts"), "sync") or []
     return {"messages": rows, "now": int(time.time())}
 
@@ -3421,9 +3425,11 @@ def quran_audio(name: str = ""):
 
 # ================= reminders list/manage (for the اليوم panel) =================
 @app.get("/reminders")
-def reminders_list(user_id: str = ""):
+def reminders_list(request: Request, user_id: str = ""):
     if not user_id:
         return {"rems": []}
+    if not _nk_ok(user_id, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
     try:
         rows = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(user_id) + "&done=eq.false&select=id,at,txt,recur&order=at.asc&limit=50") or []
     except Exception as e:
@@ -3432,11 +3438,13 @@ def reminders_list(user_id: str = ""):
     return {"rems": rows}
 
 @app.post("/reminders/delete")
-def reminders_delete(b: dict = Body(...)):
+def reminders_delete(request: Request, b: dict = Body(...)):
     user_id = (b.get("user_id") or "").strip()
     rid = str(b.get("id") or "").strip()
     if not (user_id and rid):
         return JSONResponse({"ok": False}, status_code=400)
+    if not _nk_ok(user_id, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
     db_exec(lambda: sb_req("DELETE", "rems?id=eq." + rid + "&user_id=eq." + urllib.parse.quote(user_id)), "rems_del")
     return {"ok": True}
 
