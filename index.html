@@ -133,7 +133,7 @@ header,#log,form,#chip{position:relative;z-index:2}
 .pbar button{border:1px solid rgba(255,255,255,.16);background:transparent;color:#e0b3b3;border-radius:14px;padding:3px 10px;font-size:11.5px;cursor:pointer}
 /* desktop column */
 @media(min-width:900px){
-  #log{max-width:720px}
+  #log{max-width:720px!important;max-height:calc(100vh - 210px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
   .u .m,.b .m{max-width:560px}
   #log::-webkit-scrollbar{width:9px}
   #log::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:9px}
