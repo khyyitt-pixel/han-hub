@@ -1841,6 +1841,9 @@ FEATURES_LIST = """ده كل اللي اقدر اعمله، مرتب بالمج�
 
 def build_grounding_extra(text, persona, skip_know=False):
     extra = " الوقت الحالي بتوقيت القاهرة: " + cairo_now() + ". "
+    if persona == "nafsy":
+        # emotional replies stay fast and human: no web grounding, no source line
+        return extra, None, []
     nt = norm(text)
     early = None
     sources = []
