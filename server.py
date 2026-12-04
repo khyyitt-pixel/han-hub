@@ -794,7 +794,7 @@ def provider_status():
     p = primary_provider()
     return {"requested": want, "active": p.name, "fell_back": p.name != want,
             "models": list(p.models), "chain": [x.name for x in provider_chain()],
-            "known": sorted(PROVIDERS)}
+            "known": sorted(PROVIDERS), "errs": LASTERR[-6:]}
 
 
 def call_model_stream(turns, voice=False, extra="", mem="", att=None):
@@ -3294,7 +3294,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-04:30"
+APP_VER = "2026-12-04-04:33"
 
 # ================= Moodle (university portal) connector =================
 # Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
