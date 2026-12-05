@@ -750,6 +750,7 @@ class Msg(BaseModel):
     file: Att | None = None
     files: list[Att] = []
     voice: bool = False
+    voice_aid: str = ""
     has_last: bool = False
     memory: list[str] = []
     persona: str = ""
@@ -1336,6 +1337,43 @@ def db_save_msg(user_id, role, txt):
     if not user_id or not SB_URL or not txt:
         return
     db_exec(lambda: sb_req("POST", "messages", {"user_id": user_id[:80], "role": role, "txt": txt[:3900], "ts": int(time.time())}), "savemsg")
+
+def _voice_title(uid, aid):
+    return "voice:" + str(uid) + ":" + str(aid)
+
+
+def _voice_store(uid, aid, b64, mime):
+    if not (uid and aid and b64) or len(b64) > 3000000:
+        return False
+    t = _voice_title(uid, aid)
+    try:
+        rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote(t) + "&select=id&limit=1") or []
+        if rows:
+            return True
+        sb_req("POST", "notes", {"user_id": "public", "kind": "voice", "title": t,
+                                 "body": json.dumps({"mime": mime or "audio/wav", "b64": b64}), "items": [], "status": None})
+        return True
+    except Exception as e:
+        LASTERR.append("voice_store: " + str(e)[:120])
+        return False
+
+
+@app.get("/voice")
+def voice_get(request: Request, user_id: str = "", aid: str = ""):
+    uid = (user_id or "").strip()
+    if not uid or not aid or not _nk_ok(uid, request.headers.get("x-nk", "")):
+        return JSONResponse({"ok": False}, status_code=403)
+    rows = db_exec(lambda: sb_req("GET", "notes?title=eq." + urllib.parse.quote(_voice_title(uid, aid)) + "&select=body&limit=1"), "voice_get") or []
+    if not rows:
+        return JSONResponse({"ok": False}, status_code=404)
+    try:
+        d = json.loads(rows[0].get("body") or "{}")
+    except Exception:
+        d = {}
+    if not isinstance(d, dict) or not d.get("b64"):
+        return JSONResponse({"ok": False}, status_code=404)
+    return {"ok": True, "mime": d.get("mime") or "audio/wav", "b64": d.get("b64")}
+
 
 def db_save_mem(user_id, facts):
     if not user_id or not SB_URL:
@@ -2290,6 +2328,7 @@ def chat(m: Msg, request: Request):
     TV_UID.set((m.user_id or "").strip()[:64])
     text = m.text.strip()[:4000]
     atts = []
+    _vaudio = None
     csv_parts = []
     extracted_docs = []
     for f in ([m.file] if m.file else []) + list(m.files):
@@ -2301,6 +2340,8 @@ def chat(m: Msg, request: Request):
             return JSONResponse({"reply": "الملف مش واضح، جرب تاني."})
         if len(raw) > MAX_BYTES:
             return JSONResponse({"reply": "الملف كبير (الحد 3 ميجا). جرب ملف أصغر."})
+        if f.mime.startswith("audio/") and not _vaudio:
+            _vaudio = (f.data, (f.mime or "audio/wav").split(";")[0])
         if f.mime in ("text/csv", "application/vnd.ms-excel") or (f.name or "").lower().endswith(".csv"):
             cs = csv_summary(raw)
             if cs:
@@ -2313,6 +2354,8 @@ def chat(m: Msg, request: Request):
                 text = (text + "\n\n[محتوى الملف «" + (f.name or "ملف") + "»]:\n" + ftxt.strip()[:6000]).strip()
                 continue
         atts.append(types.Part.from_bytes(data=raw, mime_type=f.mime))
+    if _vaudio and m.user_id and m.voice_aid:
+        _voice_store(m.user_id, m.voice_aid, _vaudio[0], _vaudio[1])
     if atts and not text:
         text = "اسمع/اقرا المرفق ده وجاوب عليه. لو ملف لخصه، لو صورة اوصفها، لو صوت رد على كلامه."
     if not text:
@@ -2333,6 +2376,8 @@ def chat(m: Msg, request: Request):
         _shown = (m.text or "").strip()[:3900]
         if not _shown:
             _shown = "🎤 رسالة صوتية" if _atts_have_audio(atts) else ("📎 مرفق" if (atts or m.files or m.file) else "")
+            if _shown.startswith("🎤") and m.voice_aid:
+                _shown = _shown + " [" + str(m.voice_aid)[:40] + "]"
         elif atts and not (m.text or "").strip():
             _shown = "📎 مرفق"
         db_save_msg(m.user_id, "user", _shown or text)
@@ -3141,6 +3186,24 @@ def visit(b: dict = Body(...)):
     uid = (b.get("user_id") or "").strip()[:64]
     if not uid:
         return {"ok": False}
+    _bld = str(b.get("build") or "")[:40]
+    if _bld and re.fullmatch(r"[A-Za-z0-9_-]{12,64}", uid):
+        try:
+            _r0 = sb_req("GET", "notes?title=eq." + urllib.parse.quote("user:" + uid) + "&select=id,body&limit=1") or []
+            if _r0:
+                _inf = {}
+                try:
+                    _inf = json.loads(_r0[0].get("body") or "{}") or {}
+                except Exception:
+                    _inf = {}
+                if not isinstance(_inf, dict):
+                    _inf = {}
+                if _inf.get("build") != _bld:
+                    _inf["build"] = _bld
+                    _inf["build_at"] = int(time.time())
+                    sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(_r0[0].get("id") or "")), {"body": json.dumps(_inf, ensure_ascii=False)})
+        except Exception as e:
+            LASTERR.append("visit_build: " + str(e)[:120])
     key = "visit:" + uid
     try:
         rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote(key) + "&select=id&limit=1") or []
@@ -3163,7 +3226,7 @@ def owner_count(request: Request, user_id: str = ""):
     return {"ok": True, "count": _user_count(), "since": ""}
 
 @app.get("/owner/users")
-def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0):
+def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0, drop: str = ""):
     """Per-app-id visitor list for the owner only: env key, or his own uid plus browser token. Never public."""
     _key = k or request.headers.get("x-owner-key", "")
     _envk = (os.environ.get("OWNER_LIST_KEY", "") or os.environ.get("TICK_SECRET", "")).strip()
@@ -3192,7 +3255,7 @@ def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0
             info = {}
         if not isinstance(info, dict):
             info = {}
-        out.append({"uid": u, "rid": str(r.get("id") or ""), "first_seen": str(r.get("updated_at") or ""), "ua": str(info.get("ua") or "")[:80], "first": str(info.get("first") or "")[:80], "msgs": 0, "last": ""})
+        out.append({"uid": u, "rid": str(r.get("id") or ""), "first_seen": str(r.get("updated_at") or ""), "ua": str(info.get("ua") or "")[:80], "first": str(info.get("first") or "")[:80], "msgs": 0, "last": "", "build": str(info.get("build") or ""), "build_at": int(info.get("build_at") or 0)})
         if not out[-1]["first"] and len(rows) <= 300:
             try:
                 f1 = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(u) + "&select=txt&order=ts.asc&limit=1") or []
@@ -3222,6 +3285,17 @@ def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0
     out = list(uniq.values())
     out.sort(key=lambda x: str(x.get("first_seen") or ""))
     _removed = 0
+    _drop = (drop or "").strip()
+    if _drop and re.fullmatch(r"[A-Za-z0-9_-]{4,64}", _drop):
+        for r in rows:
+            if str(r.get("title") or "") == "user:" + _drop:
+                try:
+                    sb_req("DELETE", "notes?id=eq." + urllib.parse.quote(str(r.get("id") or "")))
+                    _removed += 1
+                except Exception:
+                    pass
+        db_exec(lambda: sb_req("DELETE", "messages?user_id=eq." + urllib.parse.quote(_drop)), "drop_msgs")
+        out = [o for o in out if o["uid"] != _drop]
     if clean:
         _keep = {}
         for o in out:
@@ -3241,10 +3315,13 @@ def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0
     return {"ok": True, "count": len(real), "rows": len(rows) - _removed, "removed": _removed, "users": out}
 
 @app.get("/owner/err")
-def owner_err(request: Request, user_id: str = ""):
+def owner_err(request: Request, user_id: str = "", k: str = ""):
     """Last server-side error lines, owner only (uid AND browser token). Never contains keys: sb_req logs status + body only."""
+    _envk = (os.environ.get("OWNER_LIST_KEY", "") or os.environ.get("TICK_SECRET", "")).strip()
+    _kkey = k or request.headers.get("x-owner-key", "")
+    _kok = bool(_envk) and len(_envk) >= 16 and secrets.compare_digest(_kkey or "", _envk)
     uid = (user_id or "").strip()
-    if not OWNER_UID or uid != OWNER_UID or not _nk_ok(uid, request.headers.get("x-nk", "")):
+    if not _kok and (not OWNER_UID or uid != OWNER_UID or not _nk_ok(uid, request.headers.get("x-nk", ""))):
         return JSONResponse({"ok": False}, status_code=403)
     return {"ok": True, "err": [str(x)[:220] for x in list(LASTERR)[-25:]]}
 
@@ -3546,15 +3623,20 @@ NOTES_DENIED = {"ok": False, "error": "forbidden"}
 def clear_chat(request: Request, b: dict = Body(...)):
     uid = str(b.get("user_id") or "")[:80]
     if not uid:
-        return {"ok": False}
+        return {"ok": False, "left": -1}
     if not _nk_ok(uid, request.headers.get("x-nk", "")):
         return JSONResponse(NOTES_DENIED, status_code=403)
-    try:
-        sb_req("DELETE", "messages?user_id=eq." + urllib.parse.quote(uid))
-        return {"ok": True}
-    except Exception as e:
-        LASTERR.append("clear: " + str(e)[:150])
-        return {"ok": False}
+    left = -1
+    for _try in range(3):
+        db_exec(lambda: sb_req("DELETE", "messages?user_id=eq." + urllib.parse.quote(uid)), "clear")
+        rows = db_exec(lambda: sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) + "&select=id&limit=5"), "clear_chk")
+        if rows is None:
+            left = -1
+            continue
+        left = len(rows)
+        if left == 0:
+            break
+    return {"ok": left == 0, "left": left}
 
 @app.get("/notes")
 def notes_list(request: Request, user_id: str = ""):
@@ -3953,16 +4035,15 @@ def i192():
 def i512():
     return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
-SW = """const C='hanhub-v10';
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.allSettled(['/','/icon-192.png','/icon-512.png','/manifest.json'].map(u=>c.add(u)))))});
+SW = """const C='hanhub-v11';
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
-self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
-e.respondWith(fetch(r).then(x=>{if(r.mode==='navigate'){const y=x.clone();caches.open(C).then(c=>c.put('/',y))}return x}).catch(()=>caches.match(r.mode==='navigate'?'/':r)))});
+
 self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على رسالتك',url:'/'};try{d=e.data.json()}catch(x){}e.waitUntil(self.registration.showNotification(d.title||'HanHub',{body:d.body||'',icon:'/icon-192.png',dir:'rtl',lang:'ar',data:{url:d.url||'/'}}))});
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-14:55"
+APP_VER = "2026-12-05-16:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -4863,8 +4944,9 @@ def version():
 
 @app.get("/sw.js")
 def sw():
-    return Response(SW, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+    return Response(SW, media_type="application/javascript", headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache", "Expires": "0"})
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return (BASE / "index.html").read_text(encoding="utf-8")
+    html = (BASE / "index.html").read_text(encoding="utf-8").replace("__HH_BUILD__", APP_VER)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache", "Expires": "0"})
