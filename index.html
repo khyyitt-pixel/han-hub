@@ -690,10 +690,10 @@ async function speak(w,text){
   const _dn=+(localStorage.getItem("ttsDown")||0);
   if(_dn&&Date.now()-_dn<1800000){voiceFallback(w,text);return null}
   w.textContent="🎙️ بسجل رد صوتي...";w.classList.add("typing");
-  try{let tj=null;const _ac=new AbortController();const _to=setTimeout(()=>{try{_ac.abort()}catch(e){}},6000);
+  try{let tj=null;const _ac=new AbortController();let _aborted=false;const _to=setTimeout(()=>{_aborted=true;try{_ac.abort()}catch(e){}},25000);
     try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text,voice:vsel}),signal:_ac.signal});tj=await tr.json()}catch(e){tj=null}
     clearTimeout(_to);
-    if(!tj||!tj.audio){try{localStorage.setItem("ttsDown",String(Date.now()))}catch(e){}}
+    if(!_aborted&&(!tj||!tj.audio)){try{localStorage.setItem("ttsDown",String(Date.now()))}catch(e){}}
     if(tj&&tj.audio){const x=await wavPeaksFromB64(tj.audio);const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));const row=w.closest(".row");const bl=new Blob([bytes],{type:"audio/wav"});const aid="a"+Date.now()+"b";await idbPut(aid,bl);addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);row.remove();return {type:"voice",aid:aid,dur:x.dur,peaks:x.peaks}}
     else{voiceFallback(w,text)}}catch(e){voiceFallback(w,text)}return null}
 async function send(v,fl,voice){
