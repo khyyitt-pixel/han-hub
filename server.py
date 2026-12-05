@@ -1069,7 +1069,7 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     if att:
         contents[-1].parts.extend(att)
     _simple = (not att) and (not voice) and (not extra) and len((turns[-1].get("text") or "").strip()) <= 60
-    sysi = (SYSTEM + STYLE) if _simple else (SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra)
+    sysi = (STYLE + GROUND + TAGS) if _simple else (SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra)
     need_search = (not _simple) and bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price|عدد السكان|التعداد|سكان|إحصائي|احصائي|كم عدد|كام عدد|population|statistics|سعر الصرف|الدولار|اليورو|منحنى|وفيات|إصابات|اصابات", norm(turns[-1]["text"]) + " " + turns[-1]["text"], re.I))
     try:
         fast = types.GenerateContentConfig(system_instruction=sysi, thinking_config=types.ThinkingConfig(thinking_level="low"),
@@ -1083,7 +1083,7 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     ntxt = turns[-1]["text"]
     smart = need_search or bool(extra) or bool(att) or len(ntxt) > 160 or bool(re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم", ntxt, re.I))
     _short = (not att) and (not voice) and (not extra) and len((turns[-1].get("text") or "").strip()) <= 60
-    order = [MODELS[0]] if _short else model_order(ntxt, bool(att), extra)
+    order = (["gemini-2.5-flash-lite"] + [MODELS[0], MODELS[1]]) if _short else model_order(ntxt, bool(att), extra)
     used = set()
     _k = next_key()
     if _k:
@@ -1094,6 +1094,8 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
         for attempt in range(attempts):
             if time.time() - started > MODEL_DEADLINE:
                 raise RuntimeError(last or "model deadline")
+            if _short and time.time() - started > 6:
+                break
             try:
                 r = client().models.generate_content(model=model, contents=contents, config=cfg)
                 if r.text:
@@ -3855,7 +3857,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-14:30"
+APP_VER = "2026-12-05-14:45"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
