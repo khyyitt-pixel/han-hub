@@ -10,7 +10,7 @@ from google.genai import types
 
 BASE = Path(__file__).parent
 MAX_TURNS = 4
-MODELS = ["gemini-3-flash-preview", "gemini-flash-latest"]
+MODELS = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]
 SYSTEM = ("انت بتقدر تفتح اللينكات: أي لينك بيبعته المستخدم بيتحمل محتواه تلقائي في السيرفر وبيظهرلك، فممنوع منعا باتا تقول \"مش قادر أفتح روابط\" أو تديله خطوات يعملها بنفسه ببرامج خارجية. لو محتوى لينك معين ماتحمّلش هيتقالك في الرسالة، ساعتها وضح ده في سطر واحد بس. "
     "انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. اسمك انت HanHub بس، وده مش اسم المستخدم ابدا: ممنوع تنادي المستخدم بـ (HanHub) او (هان هاب) في اي رد. لو مش عارف اسم المستخدم ناديه (يا صاحبي) او (يا باشمهندس). بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
           "ممنوع نهائيا أي حرف صيني أو ياباني أو كوري أو أي حرف من لغة تالتة وسط الرد العربي؛ الرد عربي خالص أو إنجليزي خالص على حسب لغة المستخدم. "
@@ -47,7 +47,7 @@ def _clean_key(raw):
 
 def get_keys():
     ks = []
-    for env in ("GEMINI_API_KEY", "GEMINI_API_KEY_2", "GEMINI_API_KEY_3"):
+    for env in ("GEMINI_API_KEY",) + tuple("GEMINI_API_KEY_%d" % i for i in range(2, 11)):
         k = _clean_key(os.environ.get(env, ""))
         if k and k not in ks:
             ks.append(k)
@@ -111,6 +111,12 @@ def _fresh_key(used):
     key 2 inside the same request, instead of burning every model on the exhausted
     key and handing the chat to a smaller fallback model."""
     if USER_KEY.get():
+        USER_KEY.set("")
+        _drop_client()
+        k0 = next_key()
+        if k0:
+            used.add(k0)
+            return k0
         return ""
     ks = get_keys()
     if len(ks) < 2:
@@ -130,11 +136,11 @@ USER_KEY = contextvars.ContextVar("user_key", default="")
 def client():
     uk = USER_KEY.get()
     if uk:
-        return genai.Client(api_key=uk, http_options=types.HttpOptions(api_version="v1beta"))
+        return genai.Client(api_key=uk, http_options=types.HttpOptions(api_version="v1beta", timeout=15000))
     k = next_key()
     global _client
     if _client is None or getattr(_client, "_hkey", None) != k:
-        _client = genai.Client(api_key=k, http_options=types.HttpOptions(api_version="v1beta"))
+        _client = genai.Client(api_key=k, http_options=types.HttpOptions(api_version="v1beta", timeout=15000))
         try:
             _client._hkey = k
         except Exception:
@@ -184,7 +190,7 @@ LASTERR = []
 TAVILY_KEY = os.environ.get("TAVILY_API_KEY", "")
 
 TV_UID = contextvars.ContextVar("tv_uid", default="")
-TV_DAILY_CAP = 30  # Tavily calls per browser per UTC day; over the cap the Bing fallback answers instead
+TV_DAILY_CAP = 30
 TV_DIAG = {"calls": 0, "nouid": 0, "nosb": 0, "capped": 0, "allowed": 0, "errors": 0, "last_error": ""}
 
 def _tavily_allowed():
@@ -302,7 +308,7 @@ DOSE_RX = re.compile(r"جرعه|جرعة|كم حبة|كام حبة|كل كام �
 SELFHARM_RX = re.compile(r"انتحار|اقتل نفسي|أذي نفسي|اوذي نفسي|انهي حياتي|أنهي حياتي|مش عايز اعيش|مش عايزة اعيش|عايز اموت|عايزة اموت|نفسي اموت|الموت احسن|إيذاء النفس|ايذاء النفس|suicide|kill myself|end my life|self.?harm")
 KNOW_RX = re.compile(r"عاصمه|عدد سكان|سكان مدينه|سكان دوله|عمله|لغه رسميه|تاريخ|امتي (تاسست|انشات|اتفتحت|مات|اتولد|بدا)|مين (هو|هي|اول|مؤسس|مخترع|كاتب|رئيس)|من (هو|هي|اول|مؤسس|مخترع)|معلومه عن|معلومات عن|عرفني (علي|ب)|كوكب|مجره|محيط|نهر|جبل|صحراء|مخترع|فيلسوف|روايه|رواية|مؤلف|شركه|شركة|مؤسس|رئيس دوله|ملك|سلطان|حرب|معركه|ثوره|اكبر|اصغر|اطول|اعمق|اعلي|اسرع|اقدم")
 TRAVEL_RX = re.compile(r"طيران|حجز طياره|حجز طيران|رحله طيران|رحلة طيران|قطار|قطارات|حجز قطار|اتوبيس|اوتوبيس|جو باص|go\s*bus|egyptair|مصر للطيران|سكاي|skyscanner|حجز فندق|فنادق|تذكره|تذكرة|سفر|رحله ل|رحلة ل|اجازه في|اجازة في")
-TRAVEL_LINKS = " روابط رسمية مؤكدة للسفر (استخدم منها المناسب للطلب فقط ومتخترعش أي رابط تاني، ومتعملش أي حجز أو دفع - المستخدم هو اللي يحجز ويدفع بنفسه من الموقع الرسمي): مصر للطيران: https://www.egyptair.com | حجز قطارات مصر (هيئة السكك الحديدية): https://enr.gov.eg | Go Bus: https://go-bus.com | Google Flights لمقارنة أسعار الطيران: https://www.google.com/travel/flights | Skyscanner: https://www.skyscanner.com | Booking للفنادق: https://www.booking.com | Uber: https://www.uber.com/eg/en/ "
+TRAVEL_LINKS = " روابط رسمية مؤكدة للسفر (استخدم منها المناسب للطلب فقط ومتخترعش أي رابط تاني، ومتعملش أي حجز أو دفع - المستخدم هو اللي يحجز ويدفع بنفسه من الموقع الرسمي): مصر للطيران: https://www.egyptair.com | حجز قطارات مصر (هيئة السكك الحديدية، الحجز بيحتاج حساب على الموقع ومفيش مواعيد ولا أسعار ظاهرة من غير تسجيل دخول، فماتقولش إنك شايف مواعيد أو أسعار): https://enr.gov.eg | تذاكر المباريات (تذكرتي، الموقع الرسمي لبيع تذاكر المباريات في مصر): https://tazkarti.com | Go Bus: https://go-bus.com | Google Flights لمقارنة أسعار الطيران: https://www.google.com/travel/flights | Skyscanner: https://www.skyscanner.com | Booking للفنادق: https://www.booking.com | Uber: https://www.uber.com/eg/en/ "
 MED_RX = re.compile(r"وجع|بيوجعني|صداع|سخونيه|دواء|ادويه|علاج|مرض|امراض|اعراض|ضغط دم|سكري|السكر|قلبي|معدتي|كحه|سعال|زكام|انفلونزا|فيتامين|حبوب|صحه|صحتي|طبي|طبيب|دكتور|مستشفي|تحليل|اشعه|التهاب|سرطان|اكتئاب|حساسيه|دوخه|غثيان|اسهال|جرعه|مضاد حيوي|مسكن|حامل|حمل|تطعيم|لقاح|ضغطي|قولون|ربو|كبد|كلى|مفاصل|ظهري|اسناني|ألم|الام ")
 REL_RX = re.compile(r"قران|ايه كريمه|آيه|تفسير|سوره|حديث|الرسول|النبي|صلي الله|صلى الله|فتوي|فتوى|حلال|حرام|حكم شرعي|الصلاة|الصلا|الصيام|الزكاه|الحج|العمره|الوضوء|ديننا|اسلام|مذهب|البخاري|صحيح مسلم|ركوع|سجود")
 _TAFSIR_ID = [None]
@@ -756,13 +762,6 @@ MAX_BYTES = 3_000_000
 
 OR_MODELS = ["openrouter/free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"]
 
-# ---------------------------------------------------------------------------
-# model providers: one interface, swappable by MODEL_PROVIDER
-# ---------------------------------------------------------------------------
-# MODEL_PROVIDER picks the provider that answers chats. Unset means Gemini, which
-# is exactly what the app did before this layer existed. Any other value is used
-# only when its key is present; otherwise we quietly stay on Gemini so a stranger
-# never meets an error or a key screen. Gemini stays the fallback in every case.
 
 def _sys_prompt(voice=False, extra="", mem="", full=False):
     return SYSTEM + STYLE + (TONE if full else "") + GROUND + mem + (TAGS if full else "") + (VOICE_NOTE if voice else "") + extra
@@ -849,7 +848,7 @@ class OpenAICompatProvider(Provider):
                 hdrs.update(self.headers)
                 req = urllib.request.Request(self._url(),
                     data=json.dumps({"model": mdl, "messages": msgs, "max_tokens": 1500}).encode(), headers=hdrs)
-                d = json.loads(urllib.request.urlopen(req, timeout=40).read())
+                d = json.loads(urllib.request.urlopen(req, timeout=18).read())
                 txt = d["choices"][0]["message"]["content"]
                 if txt and txt.strip():
                     return txt
@@ -875,7 +874,6 @@ PROVIDERS = {
                                        "CF_API_TOKEN", ["@cf/meta/llama-3.3-70b-instruct-fp8-fast"],
                                        account_env="CF_ACCOUNT_ID", base_env="CF_BASE_URL"),
 }
-# Order asked for: Groq first, Gemini as the fallback, OpenRouter free last.
 CHAIN_ORDER = {
     "gemini": ["gemini", "groq", "openrouter"],
     "groq": ["groq", "gemini", "openrouter"],
@@ -947,7 +945,7 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None):
             LASTERR.append("live-fetch: " + str(_e)[:100])
     need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price", ntxt))
     if "[وضع دعم نفسي]" in (extra or "") or "[وضع دعم نفسي]" in (mem or ""):
-        need_search = False  # emotional replies must be fast and warm, not a search round-trip
+        need_search = False
     try:
         cfg = types.GenerateContentConfig(system_instruction=sysi, thinking_config=types.ThinkingConfig(thinking_level="low"),
                                           tools=[types.Tool(google_search=types.GoogleSearch())] if need_search else None)
@@ -959,8 +957,11 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None):
     if _k:
         used.add(_k)
     attempts = max(2, len(get_keys()) + 1)
-    for model in MODELS:
+    started = time.time()
+    for model in model_order(turns[-1]["text"], bool(att), extra):
         for attempt in range(attempts):
+            if time.time() - started > MODEL_DEADLINE:
+                raise last if last else Exception("model deadline")
             got = False
             try:
                 for ch in client().models.generate_content_stream(model=model, contents=contents, config=cfg):
@@ -1008,8 +1009,6 @@ def _atts_have_audio(atts):
 
 def gen_reply(turns, atts, voice, extra, mem):
     """Primary provider answers when MODEL_PROVIDER names one; Gemini races the pool otherwise."""
-    # a voice note goes straight to Gemini: the pool models are text-only, and sending them audio
-    # is what made a clear voice message come back as "I did not understand".
     if _atts_have_audio(atts):
         try:
             return call_model(turns, atts, voice, extra, mem)
@@ -1028,8 +1027,10 @@ def gen_reply(turns, atts, voice, extra, mem):
             LASTERR.append("chain " + prov.name + ": " + str(e)[:150])
     import threading
     res = {}
+    _uk_t = USER_KEY.get()
     def run_gem():
         try:
+            USER_KEY.set(_uk_t)
             res["r"] = call_model(turns, atts, voice, extra, mem)
         except Exception as e:
             res["e1"] = e
@@ -1055,6 +1056,14 @@ def gen_reply(turns, atts, voice, extra, mem):
         time.sleep(0.3)
     raise TimeoutError("gen_reply timeout")
 
+MODEL_DEADLINE = 20
+
+def model_order(text, has_att=False, extra=""):
+    """Cheap model for simple chat, stronger flash for harder asks; each model has its own quota, so the rest follow as fallbacks."""
+    hard = bool(has_att or extra or len(text or "") > 160 or re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم|حل |معادل|اثبت|خطة", text or "", re.I))
+    lite, flash, latest = MODELS[0], MODELS[1], MODELS[2]
+    return [flash, latest, lite] if hard else [lite, flash, latest]
+
 def call_model(turns, att=None, voice=False, extra="", mem=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     if att:
@@ -1072,14 +1081,17 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     last = None
     ntxt = turns[-1]["text"]
     smart = need_search or bool(extra) or bool(att) or len(ntxt) > 160 or bool(re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم", ntxt, re.I))
-    order = MODELS
+    order = model_order(ntxt, bool(att), extra)
     used = set()
     _k = next_key()
     if _k:
         used.add(_k)
     attempts = max(2, len(get_keys()) + 1)
+    started = time.time()
     for model in order:
         for attempt in range(attempts):
+            if time.time() - started > MODEL_DEADLINE:
+                raise RuntimeError(last or "model deadline")
             try:
                 r = client().models.generate_content(model=model, contents=contents, config=cfg)
                 if r.text:
@@ -1091,11 +1103,7 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
                 if _is_quota(last):
                     if _fresh_key(used):
                         continue
-                    if cfg is cfg_search:
-                        cfg = cfg_plain
-                        continue
-                    time.sleep(1.0 * (attempt + 1))
-                    continue
+                    break
                 if cfg is cfg_search and ("INVALID_ARGUMENT" in last or "400" in last or "tool" in last.lower()):
                     cfg = cfg_plain
                     continue
@@ -1289,7 +1297,6 @@ def rules(text):
     return s
 
 
-# ---- web push + server-side reminders (free: VAPID + Supabase REST + external cron hits /tick) ----
 SB_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SB_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 VAPID_PRIV = os.environ.get("VAPID_PRIVATE", "")
@@ -1416,7 +1423,7 @@ class Rem(BaseModel):
 def _store_rem(user_id, at, txt, recur=""):
     """Save one reminder row. True only if Supabase really accepted it."""
     if not (user_id and SB_URL and SB_KEY):
-        LASTERR.append("remstore: no db or user")
+        LASTERR.append("remstore: no db or user (user_id empty=%s, nk rejected?)" % (not user_id))
         return False
     try:
         try:
@@ -1427,7 +1434,12 @@ def _store_rem(user_id, at, txt, recur=""):
                "sub": (subs[0]["sub"] if subs else None), "done": False}
         if recur:
             row["recur"] = recur
-        res = sb_req("POST", "rems", row)
+        try:
+            res = sb_req("POST", "rems", row)
+        except Exception as e1:
+            LASTERR.append("remstore first try: " + str(e1)[:150])
+            row.pop("sub", None)
+            res = sb_req("POST", "rems", row)
         return res is not None
     except Exception as e:
         LASTERR.append("remstore: " + str(e)[:150])
@@ -1453,7 +1465,6 @@ def tick(request: Request, secret: str = ""):
     secret = secret or request.headers.get("x-tick-secret", "")
     _ts = os.environ.get("TICK_SECRET", "")
     _new_ok = bool(_ts) and len(_ts) >= 24 and secrets.compare_digest(secret or "", _ts)
-    # legacy secret (tail of the DB key) stays valid until TICK_LEGACY_OFF=1 is set
     _old_ok = (not os.environ.get("TICK_LEGACY_OFF")) and bool(SB_KEY) and secret == SB_KEY[-12:]
     if not (_new_ok or _old_ok):
         return JSONResponse({"ok": False}, status_code=403)
@@ -1484,10 +1495,8 @@ def tick(request: Request, secret: str = ""):
                 sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"done": True})
     except Exception as e:
         LASTERR.append("tick: " + str(e)[:150])
-    # ---- standing email watch: one shared scheduler for every connected mailbox ----
     mailed = 0
     try:
-        # the mailbox watch only runs while real credential entry is open
         waccs = (sb_req("GET", "conn_accounts?status=eq.active&select=id,user_id,provider,email,enc_secret&limit=20") if MAIL_CONNECT_OPEN else []) or []
         for wacc in waccs:
             try:
@@ -1567,7 +1576,7 @@ def push_reply(user_id, preview):
         LASTERR.append("push-reply: " + str(e)[:150])
 
 def last_resort():
-    return "مش قادر أجاوب دلوقتي، جرب تاني بعد دقيقة."
+    return "الحصة المجانية للنهاردة خلصت على كل الخدمات دلوقتي، ومش هألّف إجابة. بترجع تلقائي، جرب بعد شوية. أو ضيف مفتاح Gemini الخاص بيك من الزر اللي فوق وكمّل علطول."
 
 def _strip_foreign_scripts(text):
     """Drop stray CJK / kana / hangul characters from an otherwise Arabic reply."""
@@ -1676,6 +1685,8 @@ def post_process(reply, settings, m):
         if _rem_failed:
             out.pop("remind", None)
             out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
+    if not (rm or rma) and "remind" not in out and REMIND_INTENT_RX.search(norm(getattr(m, "text", "") or "")) and re.search(r"هفكرك|هذكرك|سأذكرك|سأذكّرك|هنبهك|ضبط|ظبط|تم تسجيل|هفكر", norm(out.get("reply", "")) if isinstance(out.get("reply"), str) else ""):
+        out["reply"] = "مسجلتش التذكير ⚠️ ماقدرتش أفهم المعاد. قولي مثلا: «ذكرني بعد 5 دقايق» أو «ذكرني الساعة 9 م» وأنا أسجله."
     if rma and m.user_id:
         try:
             from zoneinfo import ZoneInfo
@@ -1865,8 +1876,15 @@ RECUR_N = {"يوم": "daily", "جمعة": "fri", "جمعه": "fri", "سبت": "s
 RECUR_AR = {"daily": "كل يوم", "weekly": "كل أسبوع", "hourly": "كل ساعة", "minutely": "كل دقيقة", "mon": "كل اتنين", "tue": "كل تلاتاء", "wed": "كل اربعاء", "thu": "كل خميس", "fri": "كل جمعة", "sat": "كل سبت", "sun": "كل حد"}
 MONTHS_N = {"يناير": 1, "فبراير": 2, "مارس": 3, "ابريل": 4, "مايو": 5, "يونيو": 6, "يوليو": 7, "اغسطس": 8, "سبتمبر": 9, "اكتوبر": 10, "نوفمبر": 11, "ديسمبر": 12}
 
+_NUMW_ORIG = {"عشرة": "10", "عشره": "10", "عشر": "10", "تسعة": "9", "تسعه": "9", "تسع": "9", "ثمانية": "8", "تمانية": "8", "ثمان": "8", "سبعة": "7", "سبعه": "7", "سبع": "7",
+              "ستة": "6", "سته": "6", "ست": "6", "خمسة": "5", "خمسه": "5", "خمس": "5", "اربعة": "4", "أربعة": "4", "اربع": "4", "أربع": "4",
+              "ثلاثة": "3", "تلاتة": "3", "ثلاث": "3", "تلات": "3", "واحد": "1", "عشرين": "20", "ثلاثين": "30", "تلاتين": "30", "اربعين": "40", "أربعين": "40", "خمسين": "50"}
+
 def clean_rem_txt(orig):
-    t = re.sub(r"(ممكن|لو سمحت|يا هان|فكرني|فاكرني|ذكرني|ذكّرني|خطرني|نبهني|قومني|صحيني|افتكرني|فتكرني)", " ", orig)
+    orig = orig.replace("دقائق", "دقايق")
+    orig = re.sub(r"(بعد|كمان)\s+(" + "|".join(sorted(_NUMW_ORIG, key=len, reverse=True)) + r")(?=\s+(?:ثانية|ثانيه|ثواني|ثوان|دقيقة|دقيقه|دقايق|ساعة|ساعه|ساعات|يوم|ايام))", lambda mo: mo.group(1) + " " + _NUMW_ORIG[mo.group(2)], orig)
+    orig = re.sub(r"كما\s+(?=ت[ذف]كر)", "", orig)
+    t = re.sub(r"(ممكن|لو سمحت|يا هان|تذكرني|تفكرني|فكرني|فاكرني|ذكرني|ذكّرني|خطرني|نبهني|قومني|صحيني|افتكرني|فتكرني)", " ", orig)
     t = re.sub(r"(بعد|كمان)\s*([0-9٠-٩]+|ربع|تلت|تولت|نص|نصف)?\s*(ثانية|ثانيه|ثانيتين|ثواني|ثوان|دقيقة|دقايق|دقيقه|دقيقتين|دقيتين|ساعة|ساعه|ساعتين|ساعات|يوم|يومين|ايام|أيام)(\s*و\s*(نص|نصف|ربع|تلت|تولت))?", " ", t)
     t = re.sub(r"الساع[هة]\s*[0-9٠-٩]{1,2}([:\.][0-9٠-٩]{2})?\s*(ص|م|مساء|مساءً|الصبح|صباحا|صباحاً|بالليل|الليل|الظهر|الضهر|العصر|عصرا|المغرب)?", " ", t)
     t = re.sub(r"(بكرة|بكره|النهارده|النهاردة)", " ", t)
@@ -1878,11 +1896,33 @@ def clean_rem_txt(orig):
     t = re.sub(r"^(ان|إن|اني|إني|انو|انه|إنو|إنه|ب|بـ|بأن|بإن)\s+", "", t)
     return t.strip()
 
+STORE_INTENT_RX = re.compile(r"اشتري|اشتر|شراء|دورلي|ابحثلي|عايز|عاوز|محتاج|هات|اطلب|سعر|عروض|بكام|افتح|امازون|نون|جوميا|amazon|noon|jumia", re.I)
+STORE_NAME_RX = re.compile(r"امازون|أمازون|amazon|نون|noon|جوميا|jumia|اي باي|ebay|علي اكسبريس|aliexpress|shein|شي ان", re.I)
+STORE_FILLER_RX = re.compile(r"(عايز|عاوز|عايزه|محتاج|اشتري|اشتر|شراء|دورلي|ابحثلي|دور|ابحث|هات|اطلب|افتحلي|افتح|لي|ليا|على|علي|من|في|ف|موقع|سعر|عروض|بكام|بسعر|مناسب|ميزانيتي|ميزانيه|ميزانية|حدود|جنيه|مصر|امازون|أمازون|amazon|نون|noon|جوميا|jumia|ebay|aliexpress|shein)", re.I)
+
+def store_links_reply(text):
+    q = re.sub(r"(?<![\w])" + STORE_FILLER_RX.pattern + r"(?![\w])", " ", text, flags=re.I)
+    q = re.sub(r"[0-9]+", " ", q)
+    q = re.sub(r"\s+", " ", q).strip()
+    if not q:
+        return "ده لينك المتاجر، اكتب اسم المنتج في البحث جوه الموقع:\n- أمازون مصر: https://www.amazon.eg\n- نون: https://www.noon.com/egypt-ar/\n- جوميا: https://www.jumia.com.eg\nأنا مش بجيب الأسعار والعروض من هنا، بس أساعدك تختار وتقارن المواصفات لو قلتلي عايز إيه."
+    k = urllib.parse.quote(q)
+    return ("دي نتايج البحث المباشرة عن «" + q + "» في المتاجر:\n"
+            "- أمازون مصر: https://www.amazon.eg/s?k=" + k + "\n"
+            "- نون: https://www.noon.com/egypt-ar/search/?q=" + k + "\n"
+            "- جوميا: https://www.jumia.com.eg/catalog/?q=" + k + "\n\n"
+            "الأسعار والعروض بتتغير، فشوفها من صفحة المتجر نفسها. قولي ميزانيتك وهتستخدمه في إيه وأرشحلك المواصفات اللي تدور عليها.")
+
 def parse_reminder(text):
     try:
         from zoneinfo import ZoneInfo
         from datetime import datetime, timedelta
         t = norm(text).translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+        t = t.replace("دقائق", "دقايق").replace("دقائقه", "دقايق")
+        _nw = {"عشره": "10", "عشر": "10", "تسعه": "9", "تسع": "9", "ثمانيه": "8", "تمانيه": "8", "ثمان": "8", "سبعه": "7", "سبع": "7", "سته": "6", "ست": "6",
+               "خمسه": "5", "خمس": "5", "خمسة": "5", "اربعه": "4", "اربع": "4", "ثلاثه": "3", "تلاته": "3", "ثلاث": "3", "تلات": "3", "واحد": "1",
+               "عشرين": "20", "ثلاثين": "30", "تلاتين": "30", "اربعين": "40", "خمسين": "50", "دقيقه واحده": "1 دقيقه"}
+        t = re.sub(r"(?:بعد|كمان)\s+(" + "|".join(sorted(_nw, key=len, reverse=True)) + r")(?=\s+(?:ثانيه|ثواني|ثوان|دقيقه|دقايق|ساعه|ساعات|يوم|ايام))", lambda mo: "بعد " + _nw[mo.group(1)], t)
         now = datetime.now(ZoneInfo("Africa/Cairo"))
         hm = re.search(r"الساعه (\d{1,2})(?:[:\.](\d{2}))?\s*(ص|م|مساء|الصبح|صباحا|بالليل|الليل|الظهر|الضهر|العصر|عصرا|المغرب)?", t)
         def hour_from(hm):
@@ -2090,7 +2130,6 @@ FEATURES_LIST = """ده كل اللي اقدر اعمله، مرتب بالمج�
 def build_grounding_extra(text, persona, skip_know=False):
     extra = " الوقت الحالي بتوقيت القاهرة: " + cairo_now() + ". "
     if persona == "nafsy":
-        # emotional replies stay fast and human: no web grounding, no source line
         return extra, None, []
     nt = norm(text)
     early = None
@@ -2226,10 +2265,16 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
 @app.post("/chat")
 def chat(m: Msg, request: Request):
     uk = request.headers.get("x-gemini-key", "").strip()
-    if 20 < len(uk) < 120 and re.fullmatch(r"[\w-]+", uk):
+    if 20 < len(uk) < 120 and re.fullmatch(r"[\w.-]+", uk):
         USER_KEY.set(uk)
     if (m.user_id or "").strip() and not _nk_ok((m.user_id or "").strip(), request.headers.get("x-nk", "")):
-        m.user_id = ""  # no valid browser token: answer, but save nothing under that id
+        LASTERR.append("chat: x-nk rejected for uid " + (m.user_id or "")[:6] + "...")
+        m.user_id = ""
+    if not USER_KEY.get() and m.user_id:
+        _sk = _ukey_load(m.user_id)
+        if _sk:
+            USER_KEY.set(_sk)
+    _uk_ctx = USER_KEY.get()
     TV_UID.set((m.user_id or "").strip()[:64])
     text = m.text.strip()[:4000]
     atts = []
@@ -2272,8 +2317,13 @@ def chat(m: Msg, request: Request):
         turns.pop()
     if m.reply_to.strip():
         text = "[المستخدم بيرد على الرسالة دي من المحادثة: «" + m.reply_to.strip()[:600] + "»] " + text
-    if m.user_id and not atts:
-        db_save_msg(m.user_id, "user", text)
+    if m.user_id:
+        _shown = (m.text or "").strip()[:3900]
+        if not _shown:
+            _shown = "🎤 رسالة صوتية" if _atts_have_audio(atts) else ("📎 مرفق" if (atts or m.files or m.file) else "")
+        elif atts and not (m.text or "").strip():
+            _shown = "📎 مرفق"
+        db_save_msg(m.user_id, "user", _shown or text)
     nq0 = norm(text)
     if SELFHARM_RX.search(nq0):
         _out = {"reply": "حشتني، وأنا معاك اسمعك لأي حاجة. اللي بتحس بيه ده صعب فعلا، ومحدش يستاهل يحمله لوحده. لو سمحت اعمل حاجتين دلوقتي: كلم حد قريب منك تثق فيه حالا ومتفضلش لوحدك، ولو الأفكار دي قوية أو في خطر قريب اتصل بالإسعاف فورا على 123. كمان في خط ساخن للصحة النفسية في مصر شغال 24 ساعة: 08008880700، ورقم تاني 0220816831 (المصدر: منظمة الصحة العالمية - المكتب الإقليمي لشرق المتوسط). أنا فاضيلك تحكيلي، بس دي خطوة تستاهل تعملها لنفسك.", "settings": {}, "remember": []}
@@ -2307,6 +2357,10 @@ def chat(m: Msg, request: Request):
         _out = {"reply": "تمام، هرد عليك بالكتابة من دلوقتي ✍️" if settings["mode"] == "text" else "تمام، هرد عليك بريكورد من دلوقتي 🎙️ وهفضل كده لحد ما تقولي رد بكتابة.", "settings": settings, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
         return _out
+    if not atts and STORE_INTENT_RX.search(nq) and STORE_NAME_RX.search(nq):
+        _out = {"reply": store_links_reply(text), "settings": {}, "remember": []}
+        db_save_msg(m.user_id, "model", _out["reply"])
+        return _out
     if m.user_id and SB_URL and not atts and REMIND_INTENT_RX.search(nq):
         pr = parse_reminder(text)
         if pr:
@@ -2318,7 +2372,13 @@ def chat(m: Msg, request: Request):
                     db_save_msg(m.user_id, "model", _out["reply"])
                     return _out
                 every = (" " + (RECUR_AR.get(recur) or ("كل " + recur[6:] + " ساعات" if recur.startswith("hours:") else ""))) if recur else ""
-                _out = {"reply": "تمام ⏰ هفكرك " + fmt_when(at) + every + " بـ«" + rtxt[:80] + "»", "settings": {}, "remember": []}
+                _nosub = ""
+                try:
+                    if not (sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(m.user_id) + "&select=id&limit=1") or []):
+                        _nosub = "\n\n⚠️ مفيش جهاز مسجّل للإشعارات عندي. التذكير اتسجّل بس مش هيوصلك كإشعار لحد ما تفعّل الإشعارات من القائمة على الجهاز ده."
+                except Exception:
+                    pass
+                _out = {"reply": "تمام ⏰ هفكرك " + fmt_when(at) + every + " بـ«" + rtxt[:80] + "»" + _nosub, "settings": {}, "remember": []}
                 db_save_msg(m.user_id, "model", _out["reply"])
                 return _out
             except Exception as e:
@@ -2353,6 +2413,8 @@ def chat(m: Msg, request: Request):
         if (m.stream or request.query_params.get("stream")) and not atts and not pdf_intent:
             def gen():
                 full = ""
+                if _uk_ctx:
+                    USER_KEY.set(_uk_ctx)
                 try:
                     for chunk in call_model_stream(turns, m.voice, extra, mem):
                         full += chunk
@@ -2364,7 +2426,6 @@ def chat(m: Msg, request: Request):
                         _pool = pool_call(turns, m.voice, extra, mem)
                     except Exception as e2:
                         LASTERR.append("pool: " + str(e2)[:200])
-                    # what the user already watched arrive wins over a second, smaller answer
                     if not full.strip() or _is_filler(full):
                         full = _pool if (_pool and not _is_filler(_pool)) else full
                 if _is_filler(full):
@@ -2442,7 +2503,7 @@ _tc = None
 def tts_client():
     global _tc
     if _tc is None:
-        _tc = genai.Client(api_key=get_key(), http_options=types.HttpOptions(api_version="v1beta"))
+        _tc = genai.Client(api_key=get_key(), http_options=types.HttpOptions(api_version="v1beta", timeout=15000))
     return _tc
 
 TTS_MODELS = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
@@ -2524,7 +2585,7 @@ def provider_test(keys: int = 0):
     if keys:
         for i, k in enumerate(get_keys(), 1):
             try:
-                cl = genai.Client(api_key=k, http_options=types.HttpOptions(api_version="v1beta"))
+                cl = genai.Client(api_key=k, http_options=types.HttpOptions(api_version="v1beta", timeout=15000))
                 r = cl.models.generate_content(model=MODELS[0],
                                                contents=[types.Content(role="user", parts=[types.Part(text="قل تمام بس")])],
                                                config=types.GenerateContentConfig(max_output_tokens=64))
@@ -2620,8 +2681,6 @@ def image(r: ImgReq):
         msg = "موديل الصور مش متاح على المفتاح المجاني ده."
     return JSONResponse({"message": msg, "error": last[:1200]}, status_code=502)
 
-# ================= short animation: stills generated here, played client-side =================
-# No video encoding on the server, no GPU: we only produce a few stills, the browser animates them.
 CF_IMAGE_MODEL = os.environ.get("CF_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
 CF_ACCOUNT_ID = os.environ.get("CF_ACCOUNT_ID", "")
 CF_API_TOKEN = os.environ.get("CF_API_TOKEN", "")
@@ -2729,16 +2788,12 @@ def image_sources():
             "pollinations": {"configured": True, "limit": "one image per 45s per IP"}}
 
 
-# ================= email connectors =================
-# self-service email connect: Google + Microsoft OAuth (no passwords), IMAP/app-password
-# vault fallback. Secrets are AES-GCM encrypted per-account and never returned by any route.
 CONNECT_VAULT_KEY = os.environ.get("CONNECT_VAULT_KEY", "")
 GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
 GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
 MS_OAUTH_CLIENT_ID = os.environ.get("MS_OAUTH_CLIENT_ID", "")
 MS_OAUTH_CLIENT_SECRET = os.environ.get("MS_OAUTH_CLIENT_SECRET", "")
 CONNECT_REDIRECT_BASE = os.environ.get("CONNECT_REDIRECT_BASE", "https://han-hub-omega.vercel.app")
-# real mailbox credentials stay closed to the public build until the owner gate is verified
 MAIL_CONNECT_OPEN = os.environ.get("MAIL_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
 GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly"
 MS_SCOPES = "offline_access Mail.Read"
@@ -2882,7 +2937,6 @@ def _conn_upsert(user_id, provider, email, secret, scopes, key_hash=""):
     try:
         _try_write()
     except Exception as e:
-        # a schema mismatch on the optional scopes column must not kill the connect flow
         LASTERR.append("conn_upsert retry: " + str(e)[:150])
         row.pop("scopes", None)
         _try_write()
@@ -3037,7 +3091,27 @@ def visit(b: dict = Body(...)):
             db_exec(lambda: sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": key, "body": "", "items": [], "status": None}), "visit_ins")
     except Exception as e:
         LASTERR.append("visit: " + str(e)[:120])
-    return {"ok": True, "count": _visit_count()}
+    return {"ok": True}
+
+
+OWNER_UID = (os.environ.get("OWNER_UID", "") or os.environ.get("MOODLE_OWNER_UID", "")).strip()
+
+
+@app.get("/owner/count")
+def owner_count(request: Request, user_id: str = ""):
+    """Visitor count for the owner only: his app uid AND his browser token. Anyone else gets 403, no number."""
+    uid = (user_id or "").strip()
+    if not OWNER_UID or uid != OWNER_UID or not _nk_ok(uid, request.headers.get("x-nk", "")):
+        return JSONResponse({"ok": False}, status_code=403)
+    return {"ok": True, "count": _visit_count(), "since": "05/12"}
+
+@app.get("/owner/err")
+def owner_err(request: Request, user_id: str = ""):
+    """Last server-side error lines, owner only (uid AND browser token). Never contains keys: sb_req logs status + body only."""
+    uid = (user_id or "").strip()
+    if not OWNER_UID or uid != OWNER_UID or not _nk_ok(uid, request.headers.get("x-nk", "")):
+        return JSONResponse({"ok": False}, status_code=403)
+    return {"ok": True, "err": [str(x)[:220] for x in list(LASTERR)[-25:]]}
 
 @app.get("/diag/tavily")
 def diag_tavily():
@@ -3046,7 +3120,7 @@ def diag_tavily():
 
 @app.get("/stats")
 def stats():
-    return {"visitors": _visit_count(), "tavily": bool(TAVILY_KEY)}
+    return {"tavily": bool(TAVILY_KEY)}
 
 @app.post("/connect/accounts")
 def connect_accounts(b: dict = Body(...)):
@@ -3061,7 +3135,6 @@ def connect_accounts(b: dict = Body(...)):
 
 @app.get("/connect/list")
 def connect_list(user_id: str = ""):
-    # retired: mailbox accounts are only reachable with the key issued at connect time
     return JSONResponse({"error": "use_account_keys"}, status_code=410)
 
 @app.post("/connect/disconnect")
@@ -3316,8 +3389,6 @@ def mail_send(b: dict = Body(...)):
         LASTERR.append("mail_send: " + str(e)[:200])
         return JSONResponse({"ok": False, "error": "send_failed"}, status_code=502)
 
-# ================= notes & lists (synced across devices) =================
-# ---- notes privacy: a browser proves it owns its notes with a secret token (stored hashed, first use binds it) ----
 def _nk_ok(user_id, tok):
     """True only if this request's x-nk token belongs to user_id. Fails closed. Reserved ids ('public', short ids) never pass."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", user_id or "") or not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", tok or ""):
@@ -3348,6 +3419,59 @@ def notes_list(request: Request, user_id: str = ""):
         LASTERR.append("notes_list: " + str(e)[:150])
         rows = []
     return {"notes": rows}
+
+def _ukey_title(uid):
+    return "ukey:" + uid
+
+def _ukey_load(uid):
+    """The user's own Gemini key, decrypted. "" when none. Only called after _nk_ok passed."""
+    try:
+        rows = sb_req("GET", "notes?user_id=eq.public&title=eq." + urllib.parse.quote(_ukey_title(uid)) + "&select=body&limit=1") or []
+        if rows:
+            k = pw_dec(rows[0].get("body") or "") or ""
+            if 20 < len(k) < 120 and re.fullmatch(r"[\w.-]+", k):
+                return k
+    except Exception as e:
+        LASTERR.append("ukey-load: " + str(e)[:100])
+    return ""
+
+class UKeyIn(BaseModel):
+    user_id: str = ""
+    key: str = ""
+
+@app.post("/ukey")
+def ukey_set(b: UKeyIn, request: Request):
+    uid = (b.user_id or "").strip()
+    if not _nk_ok(uid, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    k = (b.key or "").strip()
+    t = urllib.parse.quote(_ukey_title(uid))
+    try:
+        rows = sb_req("GET", "notes?user_id=eq.public&title=eq." + t + "&select=id&limit=1") or []
+        if not k:
+            if rows:
+                sb_req("DELETE", "notes?id=eq." + str(rows[0]["id"]))
+            return {"ok": True, "has": False}
+        if not (20 < len(k) < 120 and re.fullmatch(r"[\w.-]+", k)):
+            return {"ok": False, "error": "bad key"}
+        enc = pw_enc(k)
+        if not enc:
+            return {"ok": False, "error": "no storage key"}
+        if rows:
+            sb_req("PATCH", "notes?id=eq." + str(rows[0]["id"]), {"body": enc})
+        else:
+            sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": _ukey_title(uid), "body": enc, "items": [], "status": None})
+        return {"ok": True, "has": True}
+    except Exception as e:
+        LASTERR.append("ukey-set: " + str(e)[:120])
+        return {"ok": False, "error": "store failed"}
+
+@app.get("/ukey")
+def ukey_has(request: Request, user_id: str = ""):
+    if not _nk_ok(user_id, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    return {"ok": True, "has": bool(_ukey_load(user_id))}
+
 
 @app.post("/notes")
 def notes_create(request: Request, b: dict = Body(...)):
@@ -3397,7 +3521,6 @@ def notes_delete(request: Request, b: dict = Body(...)):
     db_exec(lambda: sb_req("DELETE", "notes?id=eq." + nid + "&user_id=eq." + urllib.parse.quote(user_id)), "notes_del")
     return {"ok": True}
 
-# ================= share a chat as a read-only public link =================
 @app.post("/share")
 def share_create(b: dict = Body(...)):
     user_id = (b.get("user_id") or "").strip()
@@ -3453,7 +3576,6 @@ def share_page(sid: str):
             "</div></body></html>")
     return HTMLResponse(page)
 
-# ================= quran recitation player (free source, no music) =================
 SURAH_LIST = None
 
 @app.get("/quran-audio")
@@ -3485,7 +3607,6 @@ def quran_audio(name: str = ""):
         LASTERR.append("quran: " + str(e)[:150])
         return JSONResponse({"ok": False, "error": "source_down"}, status_code=502)
 
-# ================= reminders list/manage (for the اليوم panel) =================
 @app.get("/reminders")
 def reminders_list(request: Request, user_id: str = ""):
     if not user_id:
@@ -3510,7 +3631,6 @@ def reminders_delete(request: Request, b: dict = Body(...)):
     db_exec(lambda: sb_req("DELETE", "rems?id=eq." + rid + "&user_id=eq." + urllib.parse.quote(user_id)), "rems_del")
     return {"ok": True}
 
-# ================= form filling assistant (user-confirmed, sensitive values never in chat) =================
 def _ssrf_ok(url):
     try:
         u = urllib.parse.urlparse(url)
@@ -3693,15 +3813,10 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-04-14:30"
+APP_VER = "2026-12-05-13:40"
 
-# ================= Moodle (university portal) connector =================
-# Read-only: new assignments (due dates) and grades. No writes, no submissions, no messages.
-# Default off: with MOODLE_CONNECT_OPEN unset, every /moodle/* route refuses and nothing polls.
-MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")  # optional; the portal URL is an input now
+MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
-# Owner-only mode: the portal sign-in flow answers for this app user id only (his account).
-# Empty by default, so with MOODLE_CONNECT_OPEN unset nobody gets the credential form.
 MOODLE_OWNER_UID = os.environ.get("MOODLE_OWNER_UID", "").strip()
 MOODLE_WS_ALLOW = (
     "core_webservice_get_site_info",
@@ -4310,8 +4425,6 @@ def moodle_connect(b: dict = Body(...), request: Request = None):
                       "&provider=eq.moodle&email=eq." + urllib.parse.quote(user) + "&select=id&limit=1") or []
         return {"ok": True, "mode": "token", "account_id": (rows[0]["id"] if rows else ""), "moodle_key": key,
                 "hint": "اتربط بالتوكن بس — الباسورد ماتخزنش."}
-    # No cookie fallback: the password is never stored, so a portal without the mobile
-    # web service simply cannot be connected. Say so plainly instead of keeping the password.
     pw_keep = pw
     pw = ""
     ec = (err or "").lower()
@@ -4319,10 +4432,6 @@ def moodle_connect(b: dict = Body(...), request: Request = None):
         return JSONResponse({"ok": False, "error": "unreachable",
                              "hint": "مش قادر أوصل لبوابة الجامعة دلوقتي. اتأكد من الرابط وجرب تاني."}, status_code=400)
     if any(k in ec for k in ("enablews", "servicenotavailable", "webservice", "disabled", "accessexception")):
-        # No mobile web service on this portal. Keep the password encrypted and sign in
-        # normally on each read, instead of refusing the student's own university.
-        # Check it now: storing a password the portal rejects only shows up later as a
-        # vague read failure, which is exactly what the student cannot act on.
         try:
             _MoodleSession(base, user, pw_keep)
         except Exception as _ve:
