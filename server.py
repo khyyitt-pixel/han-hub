@@ -3100,6 +3100,10 @@ TEST_UIDS = set()
 
 def _mark_user(uid, ua="", first=""):
     uid = (uid or "").strip()[:64]
+    _ua = str(ua or "")
+    if "HeadlessChrome" in _ua or "headless" in _ua.lower():
+        TEST_UIDS.add(uid)
+        return
     if not uid or uid in _USER_MARK or uid == OWNER_UID or uid in TEST_UIDS:
         return
     _USER_MARK.add(uid)
