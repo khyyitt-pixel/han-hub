@@ -514,7 +514,7 @@ fi.onchange=async()=>{if(uploading)return;const fs=[...fi.files].slice(0,3);fi.v
           out.push({mime:f.type,data:b64(await f.arrayBuffer()),name:f.name});ok=true;continue}
       }
       if(f.size>2900000){add("الملف "+f.name+" كبير، الحد 3 ميجا.","b");failed=true;continue}
-      out.push({mime:f.type||"text/plain",data:b64(await f.arrayBuffer()),name:f.name});ok=true
+      out.push({mime:f.type||((/\.pdf$/i.test(f.name)&&"application/pdf")||"text/plain"),data:b64(await f.arrayBuffer()),name:f.name});ok=true
     }catch(e){}
     if(!ok&&!failed&&!out.some(o=>o.name===f.name)){add("مقدرتش أجهز الملف "+f.name+" — جرب تاني أو ملف مختلف.","b");failed=true}
   }
