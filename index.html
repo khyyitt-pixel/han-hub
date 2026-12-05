@@ -285,6 +285,7 @@ setInterval(()=>localStorage.setItem("lastAct",Date.now()),30000);document.addEv
 let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
 function saveChats(){localStorage.setItem("lastAct",Date.now());cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
 const cp=(s,n)=>Array.from(s).slice(0,n).join("");
+window.__HH_BUILD="__HH_BUILD__";try{console.log("HanHub build "+window.__HH_BUILD)}catch(e){}
 function hdrs(){let cid=localStorage.getItem("cid");if(!cid){cid=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now());localStorage.setItem("cid",cid)}const o={"Content-Type":"application/json","X-Client-Id":cid};const k=localStorage.getItem("ukey");if(k&&k!=="server")o["X-Gemini-Key"]=k;try{o["x-nk"]=window.hhnk()}catch(e){}return o}
 const SB_URL="https://jbshqneilsfkgfunheoe.supabase.co",SB_KEY="sb_publishable_NCZdYIS8l3u32HLzYqvf5g_upy7eBi4";
 let sb=null,user=null;
@@ -479,7 +480,7 @@ async function showChat(){const my=++sc;freeAudioUrls();stopAnims();log.innerHTM
     try{
       if(e.imgs&&e.imgs.length){const srcs=[];for(const k of e.imgs){const bl=await idbGet(k);if(my!==sc)return;if(bl)srcs.push(URL.createObjectURL(bl))}const cap=(e.text&&!/^📎/.test(e.text))?e.text:"";addImageCap(c,srcs,cap,e.t);_tagQ(e,hi2);continue}
       if(e.img){const bl=await idbGet(e.img);if(my!==sc)return;if(bl){addImage(c,URL.createObjectURL(bl),e.t);_tagQ(e,hi2);continue}}
-      if(e.type==="voice"&&e.aid){const bl=await idbGet(e.aid);if(my!==sc)return;if(bl){const bb=(bl.type?bl:new Blob([bl],{type:"audio/webm"}));addVoice(c,URL.createObjectURL(bb),e.peaks||[],e.dur||0,e.t,c==="b"?e.text:null);_tagQ(e,hi2);continue}add("🎙️ "+(e.text||"رسالة صوتية"),c,e.t);_tagQ(e,hi2);continue}
+      if(e.type==="voice"&&e.aid){let bl=await idbGet(e.aid);if(my!==sc)return;if(!bl&&navigator.onLine){try{const vr=await fetch("/voice?user_id="+encodeURIComponent(localStorage.getItem("uid")||"")+"&aid="+encodeURIComponent(e.aid),{headers:{"x-nk":window.hhnk()}});if(vr.ok){const vj=await vr.json();if(vj&&vj.b64){const vb=Uint8Array.from(atob(vj.b64),function(ch){return ch.charCodeAt(0)});bl=new Blob([vb],{type:vj.mime||"audio/wav"});idbPut(e.aid,bl)}}}catch(x){}}if(my!==sc)return;if(bl){const bb=(bl.type?bl:new Blob([bl],{type:"audio/webm"}));addVoice(c,URL.createObjectURL(bb),e.peaks||[],e.dur||0,e.t,c==="b"?e.text:null);_tagQ(e,hi2);continue}add("🎙️ "+(e.text||"رسالة صوتية"),c,e.t);_tagQ(e,hi2);continue}
       if(e.anim){const bl=await idbGet(e.anim);if(my!==sc)return;if(bl){try{addAnim(c,JSON.parse(bl),e.text||"",e.t)}catch(x){}}_tagQ(e,hi2);continue}
     }catch(x){}
     add(e.text,c,(e.pend&&c==="u")?((e.t||"")+" ⏳"):e.t);_tagQ(e,hi2)}}
@@ -736,7 +737,7 @@ async function sendInner(v,fl,voice){
   try{
     if(window.__rpimgP){const ri=await window.__rpimgP;window.__rpimgP=null;if(ri)fl=(fl||[]).concat([ri])}
     if(window.__rpimg){fl=(fl||[]).concat([window.__rpimg]);window.__rpimg=null}
-    const body=JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice,has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||"",reply_to:window.__rp||"",user_id:localStorage.getItem("uid")||"",stream:true});window.__rp="";window.__rpbar&&window.__rpbar();
+    const body=JSON.stringify({text:v,history:hist.slice(-40).map(x=>({role:x.role,text:x.text})),files:fl,voice:!!voice,voice_aid:(uExtra.aid||""),has_last:!!lastImg,memory:mem,persona:localStorage.getItem("pmode")||"",reply_to:window.__rp||"",user_id:localStorage.getItem("uid")||"",stream:true});window.__rp="";window.__rpbar&&window.__rpbar();
     const pk="pd"+Date.now()+Math.random().toString(36).slice(2,6);
     try{await idbPut(pk,JSON.stringify({v:v,fl:fl,voice:(voice&&uExtra.aid)?{aid:uExtra.aid,dur:uExtra.dur,peaks:uExtra.peaks}:null}))}catch(e){}
     const uE=Object.assign({role:"user",text:label,t:time,pend:1,pk:pk},uExtra);if(window.__rt){uE.tries=window.__rt;window.__rt=0}
@@ -811,7 +812,7 @@ I.oninput=function(){var q=I.value.trim().toLowerCase();R.innerHTML="";if(q.leng
   var b=document.createElement("div");b.style.cssText="font-size:13px;color:#e8dfc8;line-height:1.6";var s=Math.max(0,p-30);b.textContent=(s>0?"…":"")+tx.slice(s,s+140).replace(/\s+/g," ")+(tx.length>s+140?"…":"");
   d.appendChild(a);d.appendChild(b);(function(ix){d.onclick=function(){go(ix)}})(i);R.appendChild(d)}
  if(!n){var z=document.createElement("div");z.style.cssText="font-size:13px;color:#98a0aa;padding:6px";z.textContent="مفيش نتايج.";R.appendChild(z)}}})();
-document.getElementById("nc").onclick=()=>{if(!confirm("تمسح المحادثة كلها؟ هفضل فاكر اللي اتكلمنا فيه."))return;try{var dg=hist.slice(-30).filter(function(m){return m.text}).map(function(m){return (m.role==="user"?"هو: ":"انا: ")+(m.text||"").replace(/\s+/g," ").slice(0,140)}).join(" | ");if(dg){mem=mem.filter(function(x){return x.indexOf("ملخص محادثة قديمة")!==0});mem.push("ملخص محادثة قديمة: "+dg.slice(0,1500));mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}}catch(e){}cur().msgs=[];hist=cur().msgs;showChat();saveChats();try{localStorage.setItem("syncId","0")}catch(e){}try{fetch("/clear",{method:"POST",headers:hdrs(),body:JSON.stringify({user_id:localStorage.getItem("uid")||""})}).then(function(r){return r.json()}).then(function(j){if(j&&j.ok)localStorage.setItem("syncId","0")}).catch(function(){})}catch(e){}dr.classList.remove("on")};
+document.getElementById("nc").onclick=()=>{if(!confirm("تمسح المحادثة كلها؟ هفضل فاكر اللي اتكلمنا فيه."))return;try{var dg=hist.slice(-30).filter(function(m){return m.text}).map(function(m){return (m.role==="user"?"هو: ":"انا: ")+(m.text||"").replace(/\s+/g," ").slice(0,140)}).join(" | ");if(dg){mem=mem.filter(function(x){return x.indexOf("ملخص محادثة قديمة")!==0});mem.push("ملخص محادثة قديمة: "+dg.slice(0,1500));mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}}catch(e){}cur().msgs=[];hist=cur().msgs;showChat();saveChats();try{localStorage.setItem("syncId","0")}catch(e){}try{(function clr(n){var u0=localStorage.getItem("uid")||"";fetch("/clear",{method:"POST",headers:hdrs(),body:JSON.stringify({user_id:u0})}).then(function(r){return r.json()}).then(function(j){if(j&&j.ok){localStorage.setItem("syncId","0");return}return fetch("/sync?user_id="+encodeURIComponent(u0)+"&after=0",{headers:{"x-nk":window.hhnk()}}).then(function(r){return r.json()}).then(function(s){if(s&&(s.messages||[]).length){if(n<3)return setTimeout(function(){clr(n+1)},1500);add("الرسائل لسه متخزنة على السيرفر، بجرب أمسحها تاني.","b")}})}).catch(function(){if(n<3)setTimeout(function(){clr(n+1)},1500)})})(0)}catch(e){}dr.classList.remove("on")};
 
 const acc=document.getElementById("acc");
 function renderAcc(){acc.innerHTML="";
@@ -1014,7 +1015,7 @@ cb.onclick=function(){if(panel){panel.remove();panel=null;return}
  cb.after(panel)};
 document.getElementById("cl").after(cb)})();
 (function(){
- (async function(){try{await fetch("/visit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:localStorage.getItem("uid")||""})})}catch(e){}})();
+ (async function(){try{await fetch("/visit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:localStorage.getItem("uid")||"",build:window.__HH_BUILD||""})})}catch(e){}})();
  var strip=null,span=null;
  async function load(){try{
   const uid=localStorage.getItem("uid")||"";if(!uid||!window.hhnk)return;
@@ -1514,9 +1515,9 @@ async function resumePending(){
 setTimeout(resumePending,7000);
 setInterval(()=>{if(navigator.onLine)resumePending()},90000);
 let lastSyncId=+(localStorage.getItem("syncId")||0);
-function cleanU(t){return String(t||"").replace(/^\[المستخدم بيرد على الرسالة دي من المحادثة: «[^»]*»\]\s*/,"").replace(/\n\n\[محتوى الملف[\s\S]*$/,"").trim()}
+function cleanU(t){return String(t||"").replace(/^\[المستخدم بيرد على الرسالة دي من المحادثة: «[^»]*»\]\s*/,"").replace(/\n\n\[محتوى الملف[\s\S]*$/,"").replace(/^(🎤 رسالة صوتية)\s*\[[A-Za-z0-9]{4,40}\]$/u,"$1").trim()}
 function mergeHist(local,rows){const key=(r,t)=>r+"|"+String(t||"").slice(0,120);
- const srv=rows.filter(m=>(m.role==="user"||m.role==="model")).map(m=>({role:m.role,text:m.role==="user"?cleanU(m.txt):(m.txt||""),t:hm(new Date(m.ts*1000))})).filter(x=>x.text).filter((x,i,a)=>{const j=i-2;if(j>=0&&a[j].role===x.role&&a[j].text===x.text&&a[j].t===x.t&&i>=3&&a[i-1].text===a[i-3].text&&a[i-1].role===a[i-3].role)return false;return true});
+ const srv=rows.filter(m=>(m.role==="user"||m.role==="model")).map(function(m){const o={role:m.role,text:m.role==="user"?cleanU(m.txt):(m.txt||""),t:hm(new Date(m.ts*1000))};const vm=/🎤 رسالة صوتية\s*\[([A-Za-z0-9]{4,40})\]/.exec(m.txt||"");if(vm&&m.role==="user"){o.type="voice";o.aid=vm[1];o.text="🎤 رسالة صوتية"}return o}).filter(x=>x.text).filter((x,i,a)=>{const j=i-2;if(j>=0&&a[j].role===x.role&&a[j].text===x.text&&a[j].t===x.t&&i>=3&&a[i-1].text===a[i-3].text&&a[i-1].role===a[i-3].role)return false;return true});
  const pool=new Map();local.forEach((x,i)=>{const k=key(x.role,x.text);if(!pool.has(k))pool.set(k,[]);pool.get(k).push(i)});
  const used=new Set(),out=[],after={};let lastSrvOut=-1;
  srv.forEach(s=>{const k=key(s.role,s.text);const q=pool.get(k);let li=-1;if(q&&q.length){li=q.shift();used.add(li)}out.push(li>=0?local[li]:s)});
