@@ -2201,7 +2201,7 @@ def build_grounding_extra(text, persona, skip_know=False):
             early = {"reply": "ملقتش القصيدة أو الأبيات دي في مصادري الموثقة دلوقتي، ومش هكتب أبيات من ذاكرتي. جرب تقولي اسم القصيدة أو الشاعر أو أول بيت، وأنا أدورلك عليها في الديوان."}
     if TRAVEL_RX.search(nt):
         extra += TRAVEL_LINKS
-    if KNOW_RX.search(nt) and not skip_know and not (MED_RX.search(nt) or REL_RX.search(nt)):
+    if KNOW_RX.search(nt) and not skip_know and len(nt) >= 40 and not (MED_RX.search(nt) or REL_RX.search(nt)):
         g = cached("kn:" + nt[:60], ground_knowledge, text)
         collect(g)
         extra += (" معلومات معرفية مؤكدة من مصادر (جاوب منها فقط واذكر المصدر والرابط لكل معلومة):" + g) if g else " سؤال معرفي وملقتش مصدر مؤكد دلوقتي، قول للمستخدم بصراحة إنك ملقتش وماتخترعش معلومات."
@@ -3850,7 +3850,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-14:05"
+APP_VER = "2026-12-05-14:15"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
