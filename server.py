@@ -2399,7 +2399,7 @@ def chat(m: Msg, request: Request):
         elif atts and not (m.text or "").strip():
             _shown = "📎 مرفق"
         db_save_msg(m.user_id, "user", _shown or text)
-        _mark_user(m.user_id, request.headers.get("user-agent", ""), (_shown or text))
+        _mark_user(m.user_id, request.headers.get("user-agent", ""), bool(request.headers.get("x-hh-test")))
     nq0 = norm(text)
     if SELFHARM_RX.search(nq0):
         _out = {"reply": "حشتني، وأنا معاك اسمعك لأي حاجة. اللي بتحس بيه ده صعب فعلا، ومحدش يستاهل يحمله لوحده. لو سمحت اعمل حاجتين دلوقتي: كلم حد قريب منك تثق فيه حالا ومتفضلش لوحدك، ولو الأفكار دي قوية أو في خطر قريب اتصل بالإسعاف فورا على 123. كمان في خط ساخن للصحة النفسية في مصر شغال 24 ساعة: 08008880700، ورقم تاني 0220816831 (المصدر: منظمة الصحة العالمية - المكتب الإقليمي لشرق المتوسط). أنا فاضيلك تحكيلي، بس دي خطوة تستاهل تعملها لنفسك.", "settings": {}, "remember": []}
@@ -3161,22 +3161,34 @@ def _acct_for_key(account_id, key):
 _USER_MARK = set()
 TEST_UIDS = set()
 
-def _mark_user(uid, ua="", first=""):
+def _mark_user(uid, ua="", test=False):
+    """Record that a visitor id exists. Counts only: nothing the visitor typed is stored or read."""
     uid = (uid or "").strip()[:64]
-    _ua = str(ua or "")
-    if "HeadlessChrome" in _ua or "headless" in _ua.lower():
-        TEST_UIDS.add(uid)
+    if not uid or uid == OWNER_UID:
         return
-    if not uid or uid in _USER_MARK or uid == OWNER_UID or uid in TEST_UIDS:
+    _ua = str(ua or "")
+    _test = bool(test) or ("headless" in _ua.lower())
+    if _test:
+        TEST_UIDS.add(uid)
+    if uid in _USER_MARK and not _test:
         return
     _USER_MARK.add(uid)
+    _meta = json.dumps({"ua": _ua[:120], "test": bool(_test)})
     try:
-        _meta = json.dumps({"ua": str(ua or "")[:120], "first": str(first or "")[:120]})
-    except Exception:
-        _meta = ""
-    try:
-        _had = sb_req("GET", "notes?user_id=eq.public&title=eq." + urllib.parse.quote("user:" + uid) + "&select=id&limit=1") or []
+        _had = sb_req("GET", "notes?user_id=eq.public&title=eq." + urllib.parse.quote("user:" + uid) + "&select=id,body&limit=1") or []
         if _had:
+            if _test:
+                _inf = {}
+                try:
+                    _inf = json.loads(_had[0].get("body") or "{}") or {}
+                except Exception:
+                    _inf = {}
+                if not isinstance(_inf, dict):
+                    _inf = {}
+                if not _inf.get("test"):
+                    _inf["test"] = True
+                    _inf.pop("first", None)
+                    sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(_had[0].get("id") or "")), {"body": json.dumps(_inf, ensure_ascii=False)})
             return
         sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": "user:" + uid, "body": _meta, "items": [], "status": None})
     except Exception as e:
@@ -3185,7 +3197,7 @@ def _mark_user(uid, ua="", first=""):
 
 def _user_count():
     try:
-        rows = sb_req("GET", "notes?title=like.user:*&select=title&limit=1000") or []
+        rows = sb_req("GET", "notes?title=like.user:*&select=title,body&limit=1000") or []
     except Exception:
         return None
     seen = set()
@@ -3195,6 +3207,8 @@ def _user_count():
             continue
         u = t[5:]
         if not u or u == OWNER_UID or u in TEST_UIDS:
+            continue
+        if '"test": true' in str(r.get("body") or ""):
             continue
         seen.add(u)
     return len(seen)
@@ -3244,7 +3258,7 @@ def owner_count(request: Request, user_id: str = ""):
     return {"ok": True, "count": _user_count(), "since": ""}
 
 @app.get("/owner/users")
-def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0, drop: str = ""):
+def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0, drop: str = "", scrub: int = 0):
     """Per-app-id visitor list for the owner only: env key, or his own uid plus browser token. Never public."""
     _key = k or request.headers.get("x-owner-key", "")
     _envk = (os.environ.get("OWNER_LIST_KEY", "") or os.environ.get("TICK_SECRET", "")).strip()
@@ -3273,14 +3287,7 @@ def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0
             info = {}
         if not isinstance(info, dict):
             info = {}
-        out.append({"uid": u, "rid": str(r.get("id") or ""), "first_seen": str(r.get("updated_at") or ""), "ua": str(info.get("ua") or "")[:80], "first": str(info.get("first") or "")[:80], "msgs": 0, "last": "", "build": str(info.get("build") or ""), "build_at": int(info.get("build_at") or 0)})
-        if not out[-1]["first"] and len(rows) <= 300:
-            try:
-                f1 = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(u) + "&select=txt&order=ts.asc&limit=1") or []
-                if f1:
-                    out[-1]["first"] = str(f1[0].get("txt") or "")[:80]
-            except Exception:
-                pass
+        out.append({"uid": u, "rid": str(r.get("id") or ""), "first_seen": str(r.get("updated_at") or ""), "ua": str(info.get("ua") or "")[:80], "test": bool(info.get("test")), "msgs": 0, "last": "", "build": str(info.get("build") or ""), "build_at": int(info.get("build_at") or 0)})
     if len(out) <= 300:
         for o in out:
             try:
@@ -3296,8 +3303,8 @@ def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0
             uniq[k] = o
             continue
         uniq[k]["msgs"] = max(int(uniq[k].get("msgs") or 0), int(o.get("msgs") or 0))
-        if not uniq[k].get("first") and o.get("first"):
-            uniq[k]["first"] = o["first"]
+        if o.get("test"):
+            uniq[k]["test"] = True
         if str(o.get("first_seen") or "") and str(o.get("first_seen")) < str(uniq[k].get("first_seen") or "9999"):
             uniq[k]["first_seen"] = o["first_seen"]
     out = list(uniq.values())
@@ -3327,10 +3334,28 @@ def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0
                     _removed += 1
                 except Exception:
                     pass
+    _scrubbed = 0
+    if scrub:
+        for r in rows:
+            if not str(r.get("title") or "").startswith("user:"):
+                continue
+            _inf = {}
+            try:
+                _inf = json.loads(r.get("body") or "{}") or {}
+            except Exception:
+                _inf = {}
+            if not isinstance(_inf, dict) or "first" not in _inf:
+                continue
+            _inf.pop("first", None)
+            try:
+                sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(r.get("id") or "")), {"body": json.dumps(_inf, ensure_ascii=False)})
+                _scrubbed += 1
+            except Exception:
+                pass
     for o in out:
         o.pop("rid", None)
-    real = [o for o in out if o["uid"] not in TEST_UIDS and o["uid"] != OWNER_UID]
-    return {"ok": True, "count": len(real), "rows": len(rows) - _removed, "removed": _removed, "users": out}
+    real = [o for o in out if not o.get("test") and o["uid"] not in TEST_UIDS and o["uid"] != OWNER_UID]
+    return {"ok": True, "count": len(real), "rows": len(rows) - _removed, "removed": _removed, "scrubbed": _scrubbed, "users": out}
 
 @app.get("/owner/err")
 def owner_err(request: Request, user_id: str = "", k: str = ""):
@@ -3654,6 +3679,10 @@ def clear_chat(request: Request, b: dict = Body(...)):
         left = len(rows)
         if left == 0:
             break
+    try:
+        sb_req("DELETE", "notes?title=like." + urllib.parse.quote("voice:" + uid + ":*", safe="*"))
+    except Exception as e:
+        LASTERR.append("clear_voice: " + str(e)[:120])
     return {"ok": left == 0, "left": left}
 
 @app.get("/notes")
@@ -4061,7 +4090,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-17:35"
+APP_VER = "2026-12-05-20:40"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
