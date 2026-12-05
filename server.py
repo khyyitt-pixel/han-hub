@@ -958,7 +958,9 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None):
         used.add(_k)
     attempts = max(2, len(get_keys()) + 1)
     started = time.time()
-    for model in model_order(turns[-1]["text"], bool(att), extra):
+    _t_last = (turns[-1].get("text") or "").strip()
+    _fastq = (not att) and (not extra) and len(_t_last) <= 60
+    for model in (([MODELS[0], MODELS[1]]) if _fastq else model_order(turns[-1]["text"], bool(att), extra)):
         for attempt in range(attempts):
             if time.time() - started > MODEL_DEADLINE:
                 raise last if last else Exception("model deadline")
@@ -3857,7 +3859,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-14:45"
+APP_VER = "2026-12-05-14:55"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
