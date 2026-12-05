@@ -850,6 +850,10 @@ setInterval(verCheck,60000);document.addEventListener("visibilitychange",()=>{if
 const b=document.createElement("button");b.className="kb";b.textContent="📲 ثبّت التطبيق على موبايلك";
 b.onclick=async()=>{if(dp){dp.prompt();dp=null;return}
   const ua=navigator.userAgent,ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/android/i.test(ua),edge=/edg\//i.test(ua),ff=/firefox|fxios/i.test(ua),chr=/chrome|crios/i.test(ua)&&!edge;
+  const inapp=/whatsapp|fban|fbav|instagram|line\/|telegram|twitter|micromessenger|snapchat/i.test(ua);
+  if(inapp){
+    if(and){try{location.href="intent://"+location.host+location.pathname+"#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url="+encodeURIComponent(location.href)+";end";return}catch(e){}}
+    alert(and?"انت فاتح اللينك جوه تطبيق تاني (واتساب مثلا) ومينفعش يتثبت من هنا. اضغط ⋮ فوق واختار «فتح في المتصفح» او «Open in Chrome»، وبعدين من Chrome اختار «تثبيت التطبيق».":"انت فاتح اللينك جوه تطبيق تاني ومينفعش يتثبت من هنا. افتحه في Safari او Chrome الاول، وبعدين اضغط زر المشاركة واختار «إضافة إلى الشاشة الرئيسية».");return}
   let t;if(ios){t=(/crios|fxios|edgios/i.test(ua))?"على الايفون لازم تفتح اللينك في Safari الاول، بعدين اضغط زر المشاركة (المربع والسهم) واختار «إضافة إلى الشاشة الرئيسية».":"على الايفون والايباد: اضغط زر المشاركة (المربع والسهم تحت) واختار «إضافة إلى الشاشة الرئيسية» وبعدين «إضافة».";}
   else if(and){t=ff?"على الاندرويد افتح اللينك في Chrome، بعدين اضغط ⋮ واختار «تثبيت التطبيق».":"على الاندرويد: اضغط ⋮ فوق على اليمين واختار «تثبيت التطبيق» او «إضافة إلى الشاشة الرئيسية».";}
   else if(ff){t="Firefox على الكمبيوتر مبيدعمش تثبيت التطبيق. افتح اللينك في Chrome او Edge وهتلاقي زر التثبيت.";}
@@ -1505,14 +1509,15 @@ async function resumePending(){
   const raw=await idbGet(p.pk);if(!raw){delete p.pend;delete p.pk;delete p.tries;localStorage.setItem("chats2",JSON.stringify(chats));return}
   const pay=JSON.parse(raw);
   if(window.__sending){__resuming=false;return}
-  c.msgs=c.msgs.filter(m=>m!==p);c.ts=Date.now();
+  const _pi=Math.max(0,c.msgs.indexOf(p));c.msgs=c.msgs.filter(m=>m!==p);c.ts=Date.now();
   if(curId!==c.id){saveChats();curId=c.id;hist=c.msgs;localStorage.setItem("curChat",curId)}else{hist=c.msgs;localStorage.setItem("chats2",JSON.stringify(chats))}
   showChat();renderList();
   let voice=null;
   if(pay.voice&&pay.voice.aid){try{const bl=await idbGet(pay.voice.aid);if(bl)voice={src:URL.createObjectURL(bl),peaks:pay.voice.peaks||[],dur:pay.voice.dur||0}}catch(e){}}
   window.__rt=tries;
   await send(pay.v,pay.fl||[],voice)
- }catch(e){}
+  if(!(c.msgs||[]).some(m=>m.role==="user"&&(m.text||"")===p.text)){c.msgs.splice(Math.min(_pi,c.msgs.length),0,p);p.pend=1;p.tries=tries;localStorage.setItem("chats2",JSON.stringify(chats));if(c.id===curId){hist=c.msgs;showChat()}renderList()}
+ }catch(e){try{if(!(c.msgs||[]).some(m=>m.role==="user"&&(m.text||"")===p.text)){c.msgs.splice(Math.min(_pi,c.msgs.length),0,p);p.pend=1;p.tries=(p.tries||0)+1;localStorage.setItem("chats2",JSON.stringify(chats));if(c.id===curId){hist=c.msgs;showChat()}renderList()}}catch(x){}}
  __resuming=false;
  setTimeout(resumePending,4000)}
 setTimeout(resumePending,7000);
@@ -1540,6 +1545,7 @@ async function restoreFromServer(){const uid=localStorage.getItem("uid")||"";if(
 setTimeout(restoreFromServer,900);
 async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!navigator.onLine)return;
  try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+lastSyncId,{headers:{"x-nk":window.hhnk()}});const j=await r.json();
+  try{if(j&&j.due&&j.due.length){let _d=false;j.due.forEach(function(d){const tx="⏰ تذكير: "+((d&&d.txt)||"حاجة فاكرك بيها");add(tx,"b",hm(new Date()));hist.push({role:"model",text:tx,t:hm(new Date())});_d=true;try{if(window.Notification&&Notification.permission==="granted")new Notification("HanHub ⏰",{body:(d&&d.txt)||"تذكير"})}catch(e){}});if(_d){hist=hist.slice(-800);saveChats();scroll()}}}catch(e){}
   if(j.messages&&j.messages.length&&(mainChat()||{}).id!==curId){j.messages.forEach(m=>{lastSyncId=Math.max(lastSyncId,m.id)});localStorage.setItem("syncId",String(lastSyncId));return}
   if(!j.messages||!j.messages.length)return;
   const rt=[];try{chats.forEach(ch=>(ch.msgs||[]).slice(-60).forEach(x=>rt.push((x.text||"").slice(0,120))))}catch(e){}hist.slice(-20).forEach(x=>rt.push((x.text||"").slice(0,120)));let added=false;
