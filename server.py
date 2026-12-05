@@ -3201,9 +3201,21 @@ def owner_users(request: Request, k: str = "", user_id: str = ""):
                 o["last"] = str(mr[0].get("ts") or "") if mr else ""
             except Exception:
                 pass
+    uniq = {}
+    for o in out:
+        k = o["uid"]
+        if k not in uniq:
+            uniq[k] = o
+            continue
+        uniq[k]["msgs"] = max(int(uniq[k].get("msgs") or 0), int(o.get("msgs") or 0))
+        if not uniq[k].get("first") and o.get("first"):
+            uniq[k]["first"] = o["first"]
+        if str(o.get("first_seen") or "") and str(o.get("first_seen")) < str(uniq[k].get("first_seen") or "9999"):
+            uniq[k]["first_seen"] = o["first_seen"]
+    out = list(uniq.values())
     out.sort(key=lambda x: str(x.get("first_seen") or ""))
     real = [o for o in out if o["uid"] not in TEST_UIDS and o["uid"] != OWNER_UID]
-    return {"ok": True, "count": len(real), "users": out}
+    return {"ok": True, "count": len(real), "rows": len(rows), "users": out}
 
 @app.get("/owner/err")
 def owner_err(request: Request, user_id: str = ""):
