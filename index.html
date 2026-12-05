@@ -277,7 +277,7 @@ if(!chats){try{localStorage.removeItem("chats2");localStorage.removeItem("curCha
 let curId=chats[0].id;if(!__cold){try{var _cc=localStorage.getItem("curChat");if(_cc&&chats.some(function(x){return x.id===_cc}))curId=_cc;else curId=[...chats].sort(function(a,b){return b.ts-a.ts})[0].id}catch(e){}}
 const latest=()=>[...chats].sort((a,b)=>b.ts-a.ts)[0].id;localStorage.setItem("curChat",curId);
 const cur=()=>chats.find(c=>c.id===curId);
-if(chats.length>1){try{var _all=[...chats].sort(function(a,b){return a.ts-b.ts});var _one={id:_all[_all.length-1].id,title:"HanHub",msgs:[],ts:Date.now()};_all.forEach(function(c){_one.msgs=_one.msgs.concat(c.msgs||[])});_one.msgs=_one.msgs.slice(-800);chats=[_one];curId=_one.id;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId)}catch(e){}}
+const mainChat=()=>[...chats].sort((a,b)=>((b.msgs||[]).length-(a.msgs||[]).length))[0];
 chats.forEach(c=>{c.title=(c.title||"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"").trim()||"محادثة"});
 const _la=+localStorage.getItem("lastAct")||0;
 if(false){}
@@ -1500,12 +1500,15 @@ async function restoreFromServer(){const uid=localStorage.getItem("uid")||"";if(
  try{let after=0,rows=[];for(let i=0;i<30;i++){const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+after+"&limit=200",{headers:{"x-nk":window.hhnk()}});if(!r.ok)break;const j=await r.json();const ms=j.messages||[];if(!ms.length)break;rows=rows.concat(ms);after=ms[ms.length-1].id;if(ms.length<200)break}
   if(!rows.length)return;
   if(window.__sending)return;
-  const before=hist.length;const nh=mergeHist(hist,rows);
+  const _mc=mainChat()||cur();const _target=(_mc.id===curId)?hist:(_mc.msgs||[]);
+  const before=_target.length;const nh=mergeHist(_target,rows);
   if(nh.length===before)return;
-  hist=nh.slice(-800);cur().msgs=hist;lastSyncId=Math.max(lastSyncId,after);localStorage.setItem("syncId",String(lastSyncId));saveChats();showChat();renderList()}catch(e){}}
+  lastSyncId=Math.max(lastSyncId,after);localStorage.setItem("syncId",String(lastSyncId));
+  if(_mc.id===curId){hist=nh.slice(-800);cur().msgs=hist;saveChats();showChat();renderList()}else{_mc.msgs=nh.slice(-800);_mc.ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));renderList()}}catch(e){}}
 setTimeout(restoreFromServer,900);
 async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!navigator.onLine)return;
  try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+lastSyncId,{headers:{"x-nk":window.hhnk()}});const j=await r.json();
+  if(j.messages&&j.messages.length&&(mainChat()||{}).id!==curId){j.messages.forEach(m=>{lastSyncId=Math.max(lastSyncId,m.id)});localStorage.setItem("syncId",String(lastSyncId));return}
   if(!j.messages||!j.messages.length)return;
   const rt=[];try{chats.forEach(ch=>(ch.msgs||[]).slice(-60).forEach(x=>rt.push((x.text||"").slice(0,120))))}catch(e){}hist.slice(-20).forEach(x=>rt.push((x.text||"").slice(0,120)));let added=false;
   j.messages.forEach(m=>{lastSyncId=Math.max(lastSyncId,m.id);
