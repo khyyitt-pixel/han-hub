@@ -3453,6 +3453,20 @@ def _nk_ok(user_id, tok):
 
 NOTES_DENIED = {"ok": False, "error": "forbidden"}
 
+@app.post("/clear")
+def clear_chat(request: Request, b: dict = Body(...)):
+    uid = str(b.get("user_id") or "")[:80]
+    if not uid:
+        return {"ok": False}
+    if not _nk_ok(uid, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    try:
+        sb_req("DELETE", "messages?user_id=eq." + urllib.parse.quote(uid))
+        return {"ok": True}
+    except Exception as e:
+        LASTERR.append("clear: " + str(e)[:150])
+        return {"ok": False}
+
 @app.get("/notes")
 def notes_list(request: Request, user_id: str = ""):
     if not user_id:
