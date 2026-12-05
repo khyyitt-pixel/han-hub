@@ -3112,6 +3112,9 @@ def _mark_user(uid, ua="", first=""):
     except Exception:
         _meta = ""
     try:
+        _had = sb_req("GET", "notes?user_id=eq.public&title=eq." + urllib.parse.quote("user:" + uid) + "&select=id&limit=1") or []
+        if _had:
+            return
         sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": "user:" + uid, "body": _meta, "items": [], "status": None})
     except Exception as e:
         _USER_MARK.discard(uid)
@@ -3160,7 +3163,7 @@ def owner_count(request: Request, user_id: str = ""):
     return {"ok": True, "count": _user_count(), "since": ""}
 
 @app.get("/owner/users")
-def owner_users(request: Request, k: str = "", user_id: str = ""):
+def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0):
     """Per-app-id visitor list for the owner only: env key, or his own uid plus browser token. Never public."""
     _key = k or request.headers.get("x-owner-key", "")
     _envk = (os.environ.get("OWNER_LIST_KEY", "") or os.environ.get("TICK_SECRET", "")).strip()
@@ -3170,7 +3173,7 @@ def owner_users(request: Request, k: str = "", user_id: str = ""):
         if not OWNER_UID or _uid != OWNER_UID or not _nk_ok(_uid, request.headers.get("x-nk", "")):
             return JSONResponse({"ok": False}, status_code=403)
     try:
-        rows = sb_req("GET", "notes?title=like.user:*&select=title,updated_at,body&limit=1000") or []
+        rows = sb_req("GET", "notes?title=like.user:*&select=id,title,updated_at,body&limit=1000") or []
     except Exception as e:
         LASTERR.append("owner_users: " + str(e)[:150])
         return JSONResponse({"ok": False}, status_code=500)
@@ -3189,7 +3192,7 @@ def owner_users(request: Request, k: str = "", user_id: str = ""):
             info = {}
         if not isinstance(info, dict):
             info = {}
-        out.append({"uid": u, "first_seen": str(r.get("updated_at") or ""), "ua": str(info.get("ua") or "")[:80], "first": str(info.get("first") or "")[:80], "msgs": 0, "last": ""})
+        out.append({"uid": u, "rid": str(r.get("id") or ""), "first_seen": str(r.get("updated_at") or ""), "ua": str(info.get("ua") or "")[:80], "first": str(info.get("first") or "")[:80], "msgs": 0, "last": ""})
         if not out[-1]["first"] and len(rows) <= 300:
             try:
                 f1 = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(u) + "&select=txt&order=ts.asc&limit=1") or []
@@ -3218,8 +3221,24 @@ def owner_users(request: Request, k: str = "", user_id: str = ""):
             uniq[k]["first_seen"] = o["first_seen"]
     out = list(uniq.values())
     out.sort(key=lambda x: str(x.get("first_seen") or ""))
+    _removed = 0
+    if clean:
+        _keep = {}
+        for o in out:
+            _keep[o["uid"]] = o.get("rid") or ""
+        for r in rows:
+            _u = str(r.get("title") or "")[5:]
+            _rid = str(r.get("id") or "")
+            if _u and _rid and _keep.get(_u) and _rid != _keep[_u]:
+                try:
+                    sb_req("DELETE", "notes?id=eq." + urllib.parse.quote(_rid))
+                    _removed += 1
+                except Exception:
+                    pass
+    for o in out:
+        o.pop("rid", None)
     real = [o for o in out if o["uid"] not in TEST_UIDS and o["uid"] != OWNER_UID]
-    return {"ok": True, "count": len(real), "rows": len(rows), "users": out}
+    return {"ok": True, "count": len(real), "rows": len(rows) - _removed, "removed": _removed, "users": out}
 
 @app.get("/owner/err")
 def owner_err(request: Request, user_id: str = ""):
