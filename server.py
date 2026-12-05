@@ -2231,7 +2231,7 @@ def add_sources(out, sources):
             w = _site_word(u)
             if not w or u in seen:
                 continue
-            if w in low:
+            if w in low or w == "aldiwan" or u.startswith("الشاعر ") or "aldiwan.net" in u:
                 seen.add(u); kept.append(u)
         if kept:
             out["reply"] = reply + "\n\n📚 المصادر: " + " | ".join(kept[:3])
@@ -3819,7 +3819,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-13:45"
+APP_VER = "2026-12-05-13:50"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
