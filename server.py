@@ -2507,10 +2507,12 @@ def chat(m: Msg, request: Request):
     return out
 
 _tc = None
-def tts_client():
-    global _tc
-    if _tc is None:
-        _tc = genai.Client(api_key=get_key(), http_options=types.HttpOptions(api_version="v1beta", timeout=15000))
+_tc_key = None
+def tts_client(fresh=False):
+    global _tc, _tc_key
+    if _tc is None or fresh:
+        _tc_key = get_key()
+        _tc = genai.Client(api_key=_tc_key, http_options=types.HttpOptions(api_version="v1beta", timeout=15000))
     return _tc
 
 TTS_MODELS = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
@@ -2622,7 +2624,12 @@ def tts(r: TTSReq):
                 return {"audio": base64.b64encode(wav).decode(), "mime": "audio/wav", "voice": VOICE, "model": model}
             except Exception as e:
                 last = str(e)
-                if any(x in last for x in ("503", "UNAVAILABLE", "429")):
+                if any(x in last for x in ("429", "RESOURCE_EXHAUSTED", "quota")):
+                    _mark_dead(_tc_key)
+                    rotate_key()
+                    tts_client(fresh=True)
+                    continue
+                if any(x in last for x in ("503", "UNAVAILABLE")):
                     time.sleep(1.2); continue
                 break
     return JSONResponse({"error": last[:200] if last else "failed"}, status_code=502)
@@ -3843,7 +3850,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-14:00"
+APP_VER = "2026-12-05-14:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
