@@ -760,7 +760,7 @@ async function sendInner(v,fl,voice){
     await new Promise(z=>setTimeout(z,500+Math.random()*800));
     if(j.settings){if(j.settings.voice){vsel=j.settings.voice;localStorage.setItem("voice",vsel)}if(j.settings.mode&&localStorage.getItem("modeUser")!=="1"){mode=j.settings.mode;localStorage.setItem("mode",mode)}stat()}
     if(j.remember&&j.remember.length){j.remember.forEach(x=>{if(x&&!mem.includes(x))mem.push(x)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}
-    if(j.remind&&window.addRem){if(j.remind.min)window.addRem(j.remind.min,j.remind.text);try{var _ps=window.__pushState||"unknown";if(_ps!=="ok"&&_ps!=="unknown")setTimeout(function(){add("⚠️ الإشعارات مش شغالة على الجهاز ده ("+({denied:"انت رافضها من إعدادات المتصفح",default:"ماتفعلتش لسه",unsupported:"المتصفح ده مش بيدعمها، جرب تثبّت التطبيق على الشاشة الرئيسية",nosub:"الجهاز مش مسجّل للإشعارات",off:"السيرفر مقفلها"}[_ps]||"غير معروف")+") — التذكير اتسجل، بس مش هيوصلك وانت خارج التطبيق. شغّل الإشعارات وهو هيوصل.","b",hm(new Date()));scroll()},300)}catch(e){}}
+    if(j.remind&&window.addRem){if(j.remind.min)window.addRem(j.remind.min,j.remind.text);else if(j.remind.at&&window.addRemAt)window.addRemAt(j.remind.at*1000,j.remind.text);try{var _ps=window.__pushState||"unknown";if(_ps!=="ok"&&_ps!=="unknown")setTimeout(function(){add("⚠️ الإشعارات مش شغالة على الجهاز ده ("+({denied:"انت رافضها من إعدادات المتصفح",default:"ماتفعلتش لسه",unsupported:"المتصفح ده مش بيدعمها، جرب تثبّت التطبيق على الشاشة الرئيسية",nosub:"الجهاز مش مسجّل للإشعارات",off:"السيرفر مقفلها"}[_ps]||"غير معروف")+") — التذكير اتسجل، بس مش هيوصلك وانت خارج التطبيق. شغّل الإشعارات وهو هيوصل.","b",hm(new Date()));scroll()},300)}catch(e){}}
     const busy=(j.reply||"").startsWith("السيرفر مشغول");
     if(j.image_prompt){
       setw("🎨 بجهز الصورة...");w.classList.add("typing");
@@ -1431,6 +1431,7 @@ nb.onclick=()=>{const vis=pan.style.display!=="none";pan.style.display=vis?"none
 nb.after(pan)})();
 (function(){function get(){try{return JSON.parse(localStorage.getItem("rems")||"[]")}catch(e){return[]}}
 window.addRem=(min,txt)=>{const r=get();r.push({at:Date.now()+min*60000,txt:txt});localStorage.setItem("rems",JSON.stringify(r));if("Notification" in window&&Notification.permission==="default")Notification.requestPermission()};
+window.addRemAt=(ts,txt)=>{const r=get();r.push({at:+ts||Date.now(),txt:txt});localStorage.setItem("rems",JSON.stringify(r));if("Notification" in window&&Notification.permission==="default")Notification.requestPermission()};
 function tick(){const r=get(),now=Date.now(),keep=[];r.forEach(x=>{if(x.at<=now){const t="⏰ "+x.txt;try{if("Notification" in window&&Notification.permission==="granted")new Notification("HanHub",{body:x.txt,icon:"/icon-192.png"})}catch(e){}try{add(t,"b",hm(new Date()));scroll()}catch(e){}}else keep.push(x)});if(keep.length!==r.length)localStorage.setItem("rems",JSON.stringify(keep))}
 setInterval(tick,15000);tick()})();
 function poemActions(w,text){if(localStorage.getItem("pmode")!=="poet"||!text||text.length<30)return;const d=document.createElement("div");d.style.cssText="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap";
@@ -1524,6 +1525,7 @@ async function resumePending(){
  setTimeout(resumePending,4000)}
 setTimeout(resumePending,7000);
 setInterval(()=>{if(navigator.onLine)resumePending()},90000);
+setInterval(()=>{if(!document.hidden&&navigator.onLine)syncMsgs()},60000);
 let lastSyncId=+(localStorage.getItem("syncId")||0);
 function cleanU(t){return String(t||"").replace(/^\[المستخدم بيرد على الرسالة دي من المحادثة: «[^»]*»\]\s*/,"").replace(/\n\n\[محتوى الملف[\s\S]*$/,"").replace(/^(🎤 رسالة صوتية)\s*\[[A-Za-z0-9]{4,40}\]$/u,"$1").trim()}
 function mergeHist(local,rows){const key=(r,t)=>r+"|"+String(t||"").slice(0,120);
