@@ -1246,11 +1246,12 @@ def make_pdf(text, title="HanHub"):
 PDF_INTENT_RX = re.compile(r"(حول|حوّل|اعمل|اعملي|جهز|جهزلي|اطبع|احفظ|نزّل|نزل|صدّر|صدر|ابعت|اديني|عايز|عاوز|محتاج|ينفع|ممكن|تبعتهولي|ابعتهولي|هاته|هاتلي|طلعتلي|طلعلي|حمّلي|حملي)[^\n]{0,40}?(pdf|بي دي اف|بى دى اف|بيدياف)|^(pdf|بي دي اف)$", re.I)
 
 FILE_CLAIM_RX = re.compile(
-    r"(الملف|ملفك|المستند|pdf|الـ\s*pdf|بي دي اف)[^\n]{0,45}?(جاهز|اتفضل|نزل|هتلاقي|هيكون عندك|هيبقى عندك|هبعتهولك|هرفعهولك|للتحميل|تحميل|حمّل|ارفعهولك|أرفعهولك)"
-    r"|(ثواني|لحظة|لحظات)[^\n]{0,25}?(pdf|الملف)[^\n]{0,25}?(جاهز|هيكون|هيبقى)"
-    r"|(نسيت|مقدرتش|ماقدرتش)[^\n]{0,25}?(ارفعهولك|أرفعهولك|ارفعلك|أرفعلك|ارفعه|أرفعه)"
-    r"|(الملف نزل|نزل عندك|هتلاقي الملف|الملف عندك|الملف اترفع|اتفضل الملف)",
+    r"(الملف|ملفك|ملفي|المستند|ملف|pdf|الـ\\s*pdf|بي دي اف)[^\\n]{0,60}?(جاهز|اتفضل|تحميل|تحمله|تحملها|حمله|حمّله|نزله|نزّله|تنزيل|هتلاقي|هتلاقيه|هتلاقيها|هيكون عندك|هيبقى عندك|هبعتهولك|هرفعهولك|ارفعهولك|أرفعهولك|اتبعتلك|بعتلك|ارسلتلك|أرسلتلك|مرفق|تحت الرد|تحت الرسالة)"
+    r"|(جاهز|اتفضل|تحميل|تحمله|تحملها|نزله|هتلاقي|هتلاقيه)[^\\n]{0,60}?(الملف|pdf|بي دي اف)"
+    r"|(نسيت|مقدرتش|ماقدرتش)[^\\n]{0,25}?(ارفعهولك|أرفعهولك|ارفعلك|أرفعلك|ارفعه|أرفعه)",
     re.I)
+
+FILE_INTENT_RX = re.compile(r"(اعمل|اعملي|جهز|جهزلي|طلع|طلّع|حول|حوّل|صدّر|اطبع|نزّل|اكتبلي)[^\\n]{0,30}?(ملف|مستند|وورد|اكسل|word|excel|docx|xlsx)", re.I)
 
 FILE_HONEST = "مش بقدر أبعت ملفات من هنا، فخد المحتوى زي ما هو فوق."
 
@@ -2445,7 +2446,7 @@ def chat(m: Msg, request: Request):
     turns.append({"role": "user", "text": text})
     settings = rules(text)
     nq = norm(text)
-    pdf_intent = bool(PDF_INTENT_RX.search(nq or ""))
+    pdf_intent = bool(PDF_INTENT_RX.search(nq or "") or FILE_INTENT_RX.search(nq or ""))
     pdf_pick = ""
     if pdf_intent and len(nq) < 80 and re.search(r"ده|دي|اللي فوق|الملخص|الرد|الرسالة|الكلام|اللي قلته|اللي كتبته|البحث|النص", nq or ""):
         if m.reply_to.strip():
@@ -4111,7 +4112,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-00:25"
+APP_VER = "2026-12-06-00:30"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
