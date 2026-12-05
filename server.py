@@ -298,7 +298,7 @@ def yt_search(q, k=4):
     except Exception:
         return []
 
-POEM_RX = re.compile(r"قصيد|بيت شعر|ابيات|أبيات|شعر|معلقة|معلقه|ديوان|اقتباس|قال الشاعر|poem|verse|poetry")
+POEM_RX = re.compile(r"قصيد|بيت شعر|ابيات|أبيات|(?<![^\s])(?:ال)?شعر(?![^\s])|معلقة|معلقه|ديوان|اقتباس|قال الشاعر|poem|verse|poetry")
 LINK_RX = re.compile(r"ويكي|wikipedia|اخبار|news|صور|خريطة|اقرب|تطبيق|apk|pdf|كتاب|فيسبوك|انستجرام|تيك توك|ريديت|لينكدان|مين هو|مين هي|لينك|رابط|link|url|يوتيوب|youtube|فيديو|video|مقال|موقع|website|article")
 
 
@@ -2192,7 +2192,13 @@ def build_grounding_extra(text, persona, skip_know=False):
     elif POEM_RX.search(text) or POEM_RX.search(nt):
         g = ground_poem(text)
         collect(g)
-        extra += (" نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر):" + g) if g else " ملقتش نص مؤكد للقصيدة، قول كده بصراحة وماتكتبش ابيات."
+        if g:
+            extra += " نص مؤكد للاقتباس منه فقط (تقدر تقتبس حتى ١٢ بيت متتالية لو طلب اكتر، واذكر اسم الشاعر والرابط اللي في النص):" + g
+            for m in re.finditer(r"\[نص مؤكد من (https?://[^\s|]+) \| العنوان: ([^|\]]*)\| الشاعر: ([^\]]*)\]", g):
+                _who = (m.group(3) or "").strip()
+                sources.append((("الشاعر " + _who) if _who else (m.group(2) or "").strip()[:40]) + " - " + m.group(1))
+        else:
+            early = {"reply": "ملقتش القصيدة أو الأبيات دي في مصادري الموثقة دلوقتي، ومش هكتب أبيات من ذاكرتي. جرب تقولي اسم القصيدة أو الشاعر أو أول بيت، وأنا أدورلك عليها في الديوان."}
     if TRAVEL_RX.search(nt):
         extra += TRAVEL_LINKS
     if KNOW_RX.search(nt) and not skip_know and not (MED_RX.search(nt) or REL_RX.search(nt)):
@@ -3813,7 +3819,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-13:00"
+APP_VER = "2026-12-05-13:45"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
