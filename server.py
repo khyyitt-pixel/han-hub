@@ -2336,7 +2336,7 @@ def chat(m: Msg, request: Request):
         elif atts and not (m.text or "").strip():
             _shown = "📎 مرفق"
         db_save_msg(m.user_id, "user", _shown or text)
-        _mark_user(m.user_id)
+        _mark_user(m.user_id, request.headers.get("user-agent", ""), (_shown or text))
     nq0 = norm(text)
     if SELFHARM_RX.search(nq0):
         _out = {"reply": "حشتني، وأنا معاك اسمعك لأي حاجة. اللي بتحس بيه ده صعب فعلا، ومحدش يستاهل يحمله لوحده. لو سمحت اعمل حاجتين دلوقتي: كلم حد قريب منك تثق فيه حالا ومتفضلش لوحدك، ولو الأفكار دي قوية أو في خطر قريب اتصل بالإسعاف فورا على 123. كمان في خط ساخن للصحة النفسية في مصر شغال 24 ساعة: 08008880700، ورقم تاني 0220816831 (المصدر: منظمة الصحة العالمية - المكتب الإقليمي لشرق المتوسط). أنا فاضيلك تحكيلي، بس دي خطوة تستاهل تعملها لنفسك.", "settings": {}, "remember": []}
@@ -3098,13 +3098,17 @@ def _acct_for_key(account_id, key):
 _USER_MARK = set()
 TEST_UIDS = set()
 
-def _mark_user(uid):
+def _mark_user(uid, ua="", first=""):
     uid = (uid or "").strip()[:64]
     if not uid or uid in _USER_MARK or uid == OWNER_UID or uid in TEST_UIDS:
         return
     _USER_MARK.add(uid)
     try:
-        sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": "user:" + uid, "body": "", "items": [], "status": None})
+        _meta = json.dumps({"ua": str(ua or "")[:120], "first": str(first or "")[:120]})
+    except Exception:
+        _meta = ""
+    try:
+        sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": "user:" + uid, "body": _meta, "items": [], "status": None})
     except Exception as e:
         _USER_MARK.discard(uid)
         LASTERR.append("markuser: " + str(e)[:120])
@@ -3150,6 +3154,56 @@ def owner_count(request: Request, user_id: str = ""):
     if not OWNER_UID or uid != OWNER_UID or not _nk_ok(uid, request.headers.get("x-nk", "")):
         return JSONResponse({"ok": False}, status_code=403)
     return {"ok": True, "count": _user_count(), "since": ""}
+
+@app.get("/owner/users")
+def owner_users(request: Request, k: str = "", user_id: str = ""):
+    """Per-app-id visitor list for the owner only: env key, or his own uid plus browser token. Never public."""
+    _key = k or request.headers.get("x-owner-key", "")
+    _envk = (os.environ.get("OWNER_LIST_KEY", "") or os.environ.get("TICK_SECRET", "")).strip()
+    _ok = bool(_envk) and len(_envk) >= 16 and secrets.compare_digest(_key or "", _envk)
+    if not _ok:
+        _uid = (user_id or "").strip()
+        if not OWNER_UID or _uid != OWNER_UID or not _nk_ok(_uid, request.headers.get("x-nk", "")):
+            return JSONResponse({"ok": False}, status_code=403)
+    try:
+        rows = sb_req("GET", "notes?title=like.user:*&select=title,updated_at,body&limit=1000") or []
+    except Exception as e:
+        LASTERR.append("owner_users: " + str(e)[:150])
+        return JSONResponse({"ok": False}, status_code=500)
+    out = []
+    for r in rows:
+        t = str(r.get("title") or "")
+        if not t.startswith("user:"):
+            continue
+        u = t[5:]
+        if not u:
+            continue
+        info = {}
+        try:
+            info = json.loads(r.get("body") or "{}") or {}
+        except Exception:
+            info = {}
+        if not isinstance(info, dict):
+            info = {}
+        out.append({"uid": u, "first_seen": str(r.get("updated_at") or ""), "ua": str(info.get("ua") or "")[:80], "first": str(info.get("first") or "")[:80], "msgs": 0, "last": ""})
+        if not out[-1]["first"] and len(rows) <= 300:
+            try:
+                f1 = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(u) + "&select=txt&order=ts.asc&limit=1") or []
+                if f1:
+                    out[-1]["first"] = str(f1[0].get("txt") or "")[:80]
+            except Exception:
+                pass
+    if len(out) <= 300:
+        for o in out:
+            try:
+                mr = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(o["uid"]) + "&select=ts&order=ts.desc&limit=200") or []
+                o["msgs"] = len(mr)
+                o["last"] = str(mr[0].get("ts") or "") if mr else ""
+            except Exception:
+                pass
+    out.sort(key=lambda x: str(x.get("first_seen") or ""))
+    real = [o for o in out if o["uid"] not in TEST_UIDS and o["uid"] != OWNER_UID]
+    return {"ok": True, "count": len(real), "users": out}
 
 @app.get("/owner/err")
 def owner_err(request: Request, user_id: str = ""):
