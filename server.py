@@ -1896,9 +1896,9 @@ def clean_rem_txt(orig):
     t = re.sub(r"^(ان|إن|اني|إني|انو|انه|إنو|إنه|ب|بـ|بأن|بإن)\s+", "", t)
     return t.strip()
 
-STORE_INTENT_RX = re.compile(r"اشتري|اشتر|شراء|دورلي|ابحثلي|عايز|عاوز|محتاج|هات|اطلب|سعر|عروض|بكام|افتح|امازون|نون|جوميا|amazon|noon|jumia", re.I)
-STORE_NAME_RX = re.compile(r"امازون|أمازون|amazon|نون|noon|جوميا|jumia|اي باي|ebay|علي اكسبريس|aliexpress|shein|شي ان", re.I)
-STORE_FILLER_RX = re.compile(r"(عايز|عاوز|عايزه|محتاج|اشتري|اشتر|شراء|دورلي|ابحثلي|دور|ابحث|هات|اطلب|افتحلي|افتح|لي|ليا|على|علي|من|في|ف|موقع|سعر|عروض|بكام|بسعر|مناسب|ميزانيتي|ميزانيه|ميزانية|حدود|جنيه|مصر|امازون|أمازون|amazon|نون|noon|جوميا|jumia|ebay|aliexpress|shein)", re.I)
+STORE_INTENT_RX = re.compile(r"اشتري|اشتر|شراء|دورلي|ابحثلي|عايز|عاوز|محتاج|هات|اجيب|جيب|اطلب|سعر|عروض|بكام|افتح|amazon|noon|jumia", re.I)
+STORE_NAME_RX = re.compile(r"امازون|أمازون|amazon|(?<![\w])(?:من|على|علي|في|ع|عند|ب)\s+نون(?![\w])|(?<![\w])نون(?![\w])(?=\s*$)|noon|جوميا|jumia|اي باي|ebay|علي اكسبريس|aliexpress|shein|شي ان", re.I)
+STORE_FILLER_RX = re.compile(r"(عايز|عاوز|عايزه|محتاج|اجيب|اجيبلي|جيب|اشتري|اشتر|شراء|دورلي|ابحثلي|دور|ابحث|هات|اطلب|افتحلي|افتح|لي|ليا|على|علي|من|في|ف|موقع|سعر|عروض|بكام|بسعر|مناسب|ميزانيتي|ميزانيه|ميزانية|حدود|جنيه|مصر|امازون|أمازون|amazon|نون|noon|جوميا|jumia|ebay|aliexpress|shein)", re.I)
 
 def store_links_reply(text):
     q = re.sub(r"(?<![\w])" + STORE_FILLER_RX.pattern + r"(?![\w])", " ", text, flags=re.I)
@@ -2357,7 +2357,7 @@ def chat(m: Msg, request: Request):
         _out = {"reply": "تمام، هرد عليك بالكتابة من دلوقتي ✍️" if settings["mode"] == "text" else "تمام، هرد عليك بريكورد من دلوقتي 🎙️ وهفضل كده لحد ما تقولي رد بكتابة.", "settings": settings, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
         return _out
-    if not atts and STORE_INTENT_RX.search(nq) and STORE_NAME_RX.search(nq):
+    if not atts and ((STORE_INTENT_RX.search(nq) and STORE_NAME_RX.search(nq)) or re.fullmatch(r"(?:امازون|أمازون|نون|جوميا|amazon|noon|jumia)", nq.strip(), re.I)):
         _out = {"reply": store_links_reply(text), "settings": {}, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
         return _out
@@ -3813,7 +3813,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-13:40"
+APP_VER = "2026-12-05-13:00"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
