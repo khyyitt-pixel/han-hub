@@ -2042,6 +2042,11 @@ def parse_reminder(text):
                "خمسه": "5", "خمس": "5", "خمسة": "5", "اربعه": "4", "اربع": "4", "ثلاثه": "3", "تلاته": "3", "ثلاث": "3", "تلات": "3", "واحد": "1",
                "عشرين": "20", "ثلاثين": "30", "تلاتين": "30", "اربعين": "40", "خمسين": "50", "دقيقه واحده": "1 دقيقه"}
         t = re.sub(r"(?:بعد|كمان)\s+(" + "|".join(sorted(_nw, key=len, reverse=True)) + r")(?=\s+(?:ثانيه|ثواني|ثوان|دقيقه|دقايق|ساعه|ساعات|يوم|ايام))", lambda mo: "بعد " + _nw[mo.group(1)], t)
+        _hw = {"واحده": "1", "واحدة": "1", "واحد": "1", "اتنين": "2", "اثنين": "2", "تلاته": "3", "ثلاثه": "3", "ثلاثة": "3",
+               "اربعه": "4", "اربع": "4", "أربعة": "4", "خمسه": "5", "خمسة": "5", "سته": "6", "ستة": "6", "سبعه": "7", "سبعة": "7",
+               "تمانيه": "8", "ثمانيه": "8", "ثمانية": "8", "تسعه": "9", "تسعة": "9", "عشره": "10", "عشرة": "10",
+               "حداشر": "11", "احداشر": "11", "اتناشر": "12", "اثناشر": "12"}
+        t = re.sub(r"(الساع[هة])\s+(" + "|".join(sorted(_hw, key=len, reverse=True)) + r")(?![\w])", lambda mo: mo.group(1) + " " + _hw[mo.group(2)], t)
         now = datetime.now(ZoneInfo("Africa/Cairo"))
         hm = re.search(r"الساعه (\d{1,2})(?:[:\.](\d{2}))?\s*(ص|م|مساء|الصبح|صباحا|بالليل|الليل|الظهر|الضهر|العصر|عصرا|المغرب)?", t)
         def hour_from(hm):
@@ -2394,7 +2399,34 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
     if not _nk_ok(user_id, request.headers.get("x-nk", "")):
         return JSONResponse(NOTES_DENIED, status_code=403)
     rows = db_exec(lambda: sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(user_id) + "&id=gt." + str(after) + "&order=id.asc&limit=" + str(min(max(limit, 1), 200)) + "&select=id,role,txt,ts"), "sync") or []
-    return {"messages": rows, "now": int(time.time())}
+    due = []
+    try:
+        _now = int(time.time())
+        dr = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(user_id) + "&done=eq.false&at=lte." + str(_now) + "&select=id,txt,at,recur&limit=5") or []
+        for row in dr:
+            due.append({"id": row.get("id"), "txt": row.get("txt") or "", "at": row.get("at")})
+            rec = row.get("recur") or ""
+            step = 0
+            if rec == "daily":
+                step = 86400
+            elif rec in ("mon", "tue", "wed", "thu", "fri", "sat", "sun", "weekly"):
+                step = 7 * 86400
+            elif rec == "hourly":
+                step = 3600
+            elif rec == "minutely":
+                step = 60
+            elif rec.startswith("hours:") and rec[6:].isdigit():
+                step = int(rec[6:]) * 3600
+            if step:
+                nxt = int(row.get("at") or _now) + step
+                while nxt <= _now:
+                    nxt += step
+                sb_req("PATCH", "rems?id=eq." + str(row.get("id")), {"at": nxt})
+            else:
+                sb_req("PATCH", "rems?id=eq." + str(row.get("id")), {"done": True})
+    except Exception as e:
+        LASTERR.append("sync_due: " + str(e)[:120])
+    return {"messages": rows, "now": int(time.time()), "due": due}
 
 @app.post("/chat")
 def chat(m: Msg, request: Request):
@@ -2524,7 +2556,7 @@ def chat(m: Msg, request: Request):
                         _nosub = "\n\n⚠️ مفيش جهاز مسجّل للإشعارات عندي. التذكير اتسجّل بس مش هيوصلك كإشعار لحد ما تفعّل الإشعارات من القائمة على الجهاز ده."
                 except Exception:
                     pass
-                _out = {"reply": "تمام ⏰ هفكرك " + fmt_when(at) + every + " بـ«" + rtxt[:80] + "»" + _nosub, "settings": {}, "remember": []}
+                _out = {"reply": "تمام ⏰ هفكرك " + fmt_when(at) + every + " بـ«" + rtxt[:80] + "». التذكير محفوظ عندي وهيظهرلك جوه التطبيق في معاده أول ما تفتحه، ولو الإشعارات مفعّلة هيوصلك بره التطبيق كمان" + _nosub, "settings": {}, "remember": []}
                 db_save_msg(m.user_id, "model", _out["reply"])
                 return _out
             except Exception as e:
@@ -4142,15 +4174,16 @@ def i192():
 def i512():
     return Response(base64.b64decode(ICON512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
-SW = """const C='hanhub-v11';
+SW = """const C='hanhub-v12';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(fetch(e.request).catch(function(){return caches.match(e.request)}))});
 
 self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على رسالتك',url:'/'};try{d=e.data.json()}catch(x){}e.waitUntil(self.registration.showNotification(d.title||'HanHub',{body:d.body||'',icon:'/icon-192.png',dir:'rtl',lang:'ar',data:{url:d.url||'/'}}))});
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-01:15"
+APP_VER = "2026-12-06-01:45"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
