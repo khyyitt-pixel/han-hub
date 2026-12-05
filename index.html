@@ -267,7 +267,6 @@ a.hubcard{display:block;text-decoration:none;color:inherit}
 <div class="bx"><button type="button" id="clip" class="ic plus" title="ارفع ملف أو صورة" style="width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:#f3dca2;font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer">+</button><input id="t" class="t" placeholder="اكتب رسالة" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" data-lpignore="true" data-form-type="other" name="hhmsg"><button type="button" id="tr" class="ic" title="إلغاء" style="display:none;color:#ff8a80">🗑</button><div id="rt">0:00</div><button type="button" id="act" class="sd" title="إرسال"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21.5"/><line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/></svg></button></div>
 <input type="file" id="fi" multiple hidden accept="image/*,application/pdf,text/*,.txt,.md,.csv,.json">
 </form>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 const HA='<svg class="ha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="currentColor">HA</text></svg>';
 var __cold=false;
@@ -288,7 +287,11 @@ function saveChats(){localStorage.setItem("lastAct",Date.now());cur().msgs=hist;
 const cp=(s,n)=>Array.from(s).slice(0,n).join("");
 function hdrs(){let cid=localStorage.getItem("cid");if(!cid){cid=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now());localStorage.setItem("cid",cid)}const o={"Content-Type":"application/json","X-Client-Id":cid};const k=localStorage.getItem("ukey");if(k&&k!=="server")o["X-Gemini-Key"]=k;try{o["x-nk"]=window.hhnk()}catch(e){}return o}
 const SB_URL="https://jbshqneilsfkgfunheoe.supabase.co",SB_KEY="sb_publishable_NCZdYIS8l3u32HLzYqvf5g_upy7eBi4";
-let sb=null,user=null;try{sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){}
+let sb=null,user=null;
+window.__sbWaiters=[];
+function __sbReady(){try{sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){sb=null}window.__sbOK=!!sb;const q=window.__sbWaiters||[];window.__sbWaiters=[];q.forEach(function(f){try{f()}catch(e){}})}
+function __sbLoad(){if(window.supabase){__sbReady();return}const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js";sc.async=true;sc.onload=__sbReady;document.head.appendChild(sc)}
+if(document.readyState==="complete")setTimeout(__sbLoad,0);else window.addEventListener("load",function(){setTimeout(__sbLoad,0)});
 let pt=null;function pushSoon(){if(!sb||!user)return;clearTimeout(pt);pt=setTimeout(pushAll,1200)}
 async function pushAll(){if(!sb||!user)return;try{const rows=chats.filter(c=>c.msgs.length||c.id===curId).map(c=>({id:c.id,user_id:user.id,title:c.title,msgs:c.msgs,updated_at:new Date(c.ts).toISOString()}));if(rows.length)await sb.from("chats").upsert(rows);await sb.from("profiles").upsert({user_id:user.id,memory:mem})}catch(e){}}
 async function syncDown(){try{const p=await sb.from("profiles").select("memory").maybeSingle();if(p.data&&Array.isArray(p.data.memory)){p.data.memory.forEach(m=>{if(!mem.includes(m))mem.push(m)});mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}}catch(e){}}
@@ -824,9 +827,9 @@ function renderAcc(){acc.innerHTML="";
   const g=document.createElement("button");g.textContent="الدخول بحساب Google";g.onclick=async()=>{const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/",scopes:"https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly https://www.googleapis.com/auth/classroom.announcements.readonly",queryParams:{access_type:"offline",prompt:"consent"}}});if(r.error)msg.textContent="Google مش متفعل لسه"};acc.appendChild(g);g.style.display=GOOGLE_ON?"":"none";
   const msg=document.createElement("div");acc.appendChild(msg)}
 const GOOGLE_ON=false;
-if(sb){sb.auth.onAuthStateChange((ev,s)=>{if(s&&s.provider_token)sessionStorage.setItem("gtok",s.provider_token);const was=user;user=s?s.user:null;renderAcc();
+window.__sbWaiters.push(function(){if(!sb)return;sb.auth.onAuthStateChange((ev,s)=>{if(s&&s.provider_token)sessionStorage.setItem("gtok",s.provider_token);const was=user;user=s?s.user:null;renderAcc();
   if(ev==="SIGNED_OUT"){renderAcc();return}
-  if(user&&(!was||was.id!==user.id))syncDown()});sb.auth.getSession().then(r=>{if(r.data&&r.data.session){user=r.data.session.user;renderAcc();syncDown()}})}
+  if(user&&(!was||was.id!==user.id))syncDown()});sb.auth.getSession().then(r=>{if(r.data&&r.data.session){user=r.data.session.user;renderAcc();syncDown()}})});
 renderAcc();
 (function(){const k=document.createElement("button");k.className="kb";const upd=()=>{k.textContent=localStorage.getItem("ukey")?"مفتاح Gemini الخاص بيا: مفعّل (اضغط للتغيير)":"استخدم مفتاح Gemini الخاص بيا"};upd();
 const owner=()=>!!localStorage.getItem("ukey")||/[?&]owner=1/.test(location.search);
@@ -1438,7 +1441,7 @@ function gKey(){if(localStorage.getItem("keyd")){gclose();return}
  gate.querySelector("#gsk").onclick=()=>{localStorage.setItem("keyd","1");gclose()}}
 function gCheck(){if(!sb){return}if(user){if(!localStorage.getItem("keyd")){localStorage.setItem("keyd","1");gclose()}}else if(!localStorage.getItem("gate"))gLogin()}
 setTimeout(gCheck,900);
-if(sb)sb.auth.onAuthStateChange((ev)=>{if(ev==="SIGNED_IN"){localStorage.setItem("gate","1");if(!localStorage.getItem("keyd")){localStorage.setItem("keyd","1");gclose()}else gclose()}});
+window.__sbWaiters.push(function(){if(!sb)return;sb.auth.onAuthStateChange((ev)=>{if(ev==="SIGNED_IN"){localStorage.setItem("gate","1");if(!localStorage.getItem("keyd")){localStorage.setItem("keyd","1");gclose()}else gclose()}});});
 renderList();
 upd();
 
