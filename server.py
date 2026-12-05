@@ -2330,6 +2330,7 @@ def chat(m: Msg, request: Request):
         elif atts and not (m.text or "").strip():
             _shown = "📎 مرفق"
         db_save_msg(m.user_id, "user", _shown or text)
+        _mark_user(m.user_id)
     nq0 = norm(text)
     if SELFHARM_RX.search(nq0):
         _out = {"reply": "حشتني، وأنا معاك اسمعك لأي حاجة. اللي بتحس بيه ده صعب فعلا، ومحدش يستاهل يحمله لوحده. لو سمحت اعمل حاجتين دلوقتي: كلم حد قريب منك تثق فيه حالا ومتفضلش لوحدك، ولو الأفكار دي قوية أو في خطر قريب اتصل بالإسعاف فورا على 123. كمان في خط ساخن للصحة النفسية في مصر شغال 24 ساعة: 08008880700، ورقم تاني 0220816831 (المصدر: منظمة الصحة العالمية - المكتب الإقليمي لشرق المتوسط). أنا فاضيلك تحكيلي، بس دي خطوة تستاهل تعملها لنفسك.", "settings": {}, "remember": []}
@@ -3078,12 +3079,35 @@ def _acct_for_key(account_id, key):
         return None
     return rows[0]
 
-def _visit_count():
+_USER_MARK = set()
+TEST_UIDS = set()
+
+def _mark_user(uid):
+    uid = (uid or "").strip()[:64]
+    if not uid or uid in _USER_MARK or uid == OWNER_UID or uid in TEST_UIDS:
+        return
+    _USER_MARK.add(uid)
     try:
-        rows = sb_req("GET", "notes?title=like.visit:*&created_at=gte.2026-12-04T22:00:00Z&select=id&limit=1000") or []
-        return len(rows)
+        sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": "user:" + uid, "body": "", "items": [], "status": None})
+    except Exception as e:
+        _USER_MARK.discard(uid)
+        LASTERR.append("markuser: " + str(e)[:120])
+
+def _user_count():
+    try:
+        rows = sb_req("GET", "notes?title=like.user:*&select=title&limit=1000") or []
     except Exception:
         return None
+    seen = set()
+    for r in rows:
+        t = str(r.get("title") or "")
+        if not t.startswith("user:"):
+            continue
+        u = t[5:]
+        if not u or u == OWNER_UID or u in TEST_UIDS:
+            continue
+        seen.add(u)
+    return len(seen)
 
 @app.post("/visit")
 def visit(b: dict = Body(...)):
@@ -3109,7 +3133,7 @@ def owner_count(request: Request, user_id: str = ""):
     uid = (user_id or "").strip()
     if not OWNER_UID or uid != OWNER_UID or not _nk_ok(uid, request.headers.get("x-nk", "")):
         return JSONResponse({"ok": False}, status_code=403)
-    return {"ok": True, "count": _visit_count(), "since": "05/12"}
+    return {"ok": True, "count": _user_count(), "since": ""}
 
 @app.get("/owner/err")
 def owner_err(request: Request, user_id: str = ""):
@@ -3819,7 +3843,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-13:50"
+APP_VER = "2026-12-05-14:00"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
