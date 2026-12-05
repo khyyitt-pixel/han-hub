@@ -2778,8 +2778,8 @@ def tts(r: TTSReq):
     last = None
     _t0 = time.time()
     for model in TTS_MODELS[:1]:
-        for attempt in range(1):
-            if time.time() - _t0 > 8:
+        for attempt in range(2):
+            if time.time() - _t0 > 22:
                 break
             try:
                 resp = tts_client().models.generate_content(model=model, contents=prompt, config=cfg)
@@ -4183,7 +4183,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-01:45"
+APP_VER = "2026-12-06-02:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
