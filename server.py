@@ -1068,8 +1068,9 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     if att:
         contents[-1].parts.extend(att)
-    sysi = SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra
-    need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price|عدد السكان|التعداد|سكان|إحصائي|احصائي|كم عدد|كام عدد|population|statistics|سعر الصرف|الدولار|اليورو|منحنى|وفيات|إصابات|اصابات", norm(turns[-1]["text"]) + " " + turns[-1]["text"], re.I))
+    _simple = (not att) and (not voice) and (not extra) and len((turns[-1].get("text") or "").strip()) <= 60
+    sysi = (SYSTEM + STYLE) if _simple else (SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra)
+    need_search = (not _simple) and bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price|عدد السكان|التعداد|سكان|إحصائي|احصائي|كم عدد|كام عدد|population|statistics|سعر الصرف|الدولار|اليورو|منحنى|وفيات|إصابات|اصابات", norm(turns[-1]["text"]) + " " + turns[-1]["text"], re.I))
     try:
         fast = types.GenerateContentConfig(system_instruction=sysi, thinking_config=types.ThinkingConfig(thinking_level="low"),
                                            tools=[types.Tool(google_search=types.GoogleSearch())] if need_search else None)
@@ -1081,7 +1082,8 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
     last = None
     ntxt = turns[-1]["text"]
     smart = need_search or bool(extra) or bool(att) or len(ntxt) > 160 or bool(re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم", ntxt, re.I))
-    order = model_order(ntxt, bool(att), extra)
+    _short = (not att) and (not voice) and (not extra) and len((turns[-1].get("text") or "").strip()) <= 60
+    order = [MODELS[0]] if _short else model_order(ntxt, bool(att), extra)
     used = set()
     _k = next_key()
     if _k:
@@ -2615,8 +2617,11 @@ def tts(r: TTSReq):
         speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(
             prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=VOICE))))
     last = None
-    for model in TTS_MODELS:
-        for attempt in range(2):
+    _t0 = time.time()
+    for model in TTS_MODELS[:1]:
+        for attempt in range(1):
+            if time.time() - _t0 > 8:
+                break
             try:
                 resp = tts_client().models.generate_content(model=model, contents=prompt, config=cfg)
                 pcm = resp.candidates[0].content.parts[0].inline_data.data
@@ -3850,7 +3855,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-05-14:15"
+APP_VER = "2026-12-05-14:30"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
