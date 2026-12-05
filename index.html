@@ -513,10 +513,10 @@ async function startRec(){
     mr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());clearInterval(tm);rt.style.display="none";tr.style.display="none";clip.style.display="";t.style.display="";act.classList.remove("rec");mr=null;upd();if(cancelled)return;
       try{const ac=dac();const buf=await ac.decodeAudioData(await new Blob(chunks).arrayBuffer());
         const w=wav(buf);send("",[{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"}],{src:URL.createObjectURL(new Blob([w],{type:"audio/wav"})),peaks:peaksOf(buf),dur:buf.duration});}
-      catch(e){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}};
+      catch(e){try{const raw=await new Blob(chunks).arrayBuffer();const mt=((chunks[0]&&chunks[0].type)||"audio/webm").split(";")[0];send("",[{mime:mt.startsWith("audio/")?mt:"audio/webm",data:b64(raw),name:"رسالة صوتية"}],{src:URL.createObjectURL(new Blob([raw],{type:mt})),peaks:new Array(34).fill(0.35),dur:0})}catch(e2){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}}};
     mr.start();t0=Date.now();t.style.display="none";clip.style.display="none";tr.style.display="";rt.style.display="flex";rt.textContent="0:00";tm=setInterval(()=>rt.textContent=fmt((Date.now()-t0)/1000),250);
     act.classList.add("rec");act.innerHTML=SEND_SVG;act.title="ابعت"}
-  catch(e){add("محتاج تسمح للمايك من المتصفح.","b")}}
+  catch(e){const n=(e&&e.name)||"";add(n==="NotAllowedError"||n==="SecurityError"?"المايك مقفول في المتصفح. اضغط على أيقونة القفل جنب اللينك وفعّل الميكروفون، أو افتح اللينك من كروم أو سفاري نفسه.":n==="NotFoundError"?"مفيش ميكروفون ظاهر للمتصفح. اتأكد إن المايك شغال ومش موصول بسماعة تانية.":n==="NotReadableError"?"المايك مشغول بتطبيق تاني. اقفل التطبيق التاني وجرب تاني.":"محتاج تسمح للمايك من المتصفح.","b")}}
 tr.onclick=()=>{if(mr){cancelled=true;mr.stop()}};
 act.onclick=()=>{if(mr){mr.stop();return}if(uploading)return;if(t.value.trim()||pends.length){doSend();return}startRec()};
 act.addEventListener("pointerdown",e=>{if(t.value.trim()||pends.length)e.preventDefault()});
