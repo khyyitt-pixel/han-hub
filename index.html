@@ -367,8 +367,9 @@ function renderRich(w,text){
     }
   });
 }
+function mdx(t){try{return String(t==null?"":t).replace(/\*\*([^*]+)\*\*/g,"$1").replace(/__([^_]+)__/g,"$1").replace(/`([^`]+)`/g,"$1").replace(/^[ \t]*[*\u2022][ \t]+/gm,"\u2022 ").replace(/^#{1,6}[ \t]*/gm,"").replace(/\*{2,}/g,"")}catch(e){return String(t||"")}}
 function add(txt,c,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
-  m.innerHTML='<div class="tx"></div>'+meta(c,time||hm(new Date()),c==="u");m.firstChild.textContent=txt;r.appendChild(m);log.appendChild(r);scroll();return m.firstChild}
+  m.innerHTML='<div class="tx"></div>'+meta(c,time||hm(new Date()),c==="u");m.firstChild.textContent=mdx(txt);r.appendChild(m);log.appendChild(r);scroll();return m.firstChild}
 document.addEventListener("click",e=>{const b=e.target.closest(".dn");if(!b)return;
   const m=b.closest(".m");const row=b.closest(".row");const tx=m&&m.querySelector(".tx");
   const reply=tx?tx.textContent:"";
@@ -709,7 +710,7 @@ async function sendInner(v,fl,voice){
   if(srcs.length)urow=addImageCap("u",srcs,cap,time);else if(cap){const _tx=add(cap,"u",time);urow=_tx.closest(".row")}
   if(window.__rpq&&urow){const q=window.__rpq;const _m=urow.querySelector(".m");if(_m){const qb=buildQuote(q);_m.prepend(qb);attachThumb(qb,document.querySelector('.row[data-hi="'+q.rid+'"]'))}window.__qpend={t:q.t,c:q.c,rid:q.rid,img:q.img};window.__rpq=null}}
   try{window.__bumpStreak&&window.__bumpStreak()}catch(e){}
-  const w=add("...","b");w.classList.add("typing");const _wr=w.closest(".row");if(_wr)_wr.dataset.cid=c0;const setw=t=>{if(sameChat())w.textContent=t};
+  const w=add("...","b");w.classList.add("typing");const _wr=w.closest(".row");if(_wr)_wr.dataset.cid=c0;const setw=t=>{if(sameChat())w.textContent=mdx(t)};
   try{const pb=document.createElement("div");pb.className="pbar";const pt=document.createElement("span");pt.textContent="بفكر… 0ث";
     const px=document.createElement("button");px.type="button";px.textContent="إلغاء";
     pb.appendChild(pt);pb.appendChild(px);w.parentElement.appendChild(pb);
@@ -810,7 +811,7 @@ I.oninput=function(){var q=I.value.trim().toLowerCase();R.innerHTML="";if(q.leng
   var b=document.createElement("div");b.style.cssText="font-size:13px;color:#e8dfc8;line-height:1.6";var s=Math.max(0,p-30);b.textContent=(s>0?"…":"")+tx.slice(s,s+140).replace(/\s+/g," ")+(tx.length>s+140?"…":"");
   d.appendChild(a);d.appendChild(b);(function(ix){d.onclick=function(){go(ix)}})(i);R.appendChild(d)}
  if(!n){var z=document.createElement("div");z.style.cssText="font-size:13px;color:#98a0aa;padding:6px";z.textContent="مفيش نتايج.";R.appendChild(z)}}})();
-document.getElementById("nc").onclick=()=>{if(!confirm("تمسح المحادثة كلها؟ هفضل فاكر اللي اتكلمنا فيه."))return;try{var dg=hist.slice(-30).filter(function(m){return m.text}).map(function(m){return (m.role==="user"?"هو: ":"انا: ")+(m.text||"").replace(/\s+/g," ").slice(0,140)}).join(" | ");if(dg){mem=mem.filter(function(x){return x.indexOf("ملخص محادثة قديمة")!==0});mem.push("ملخص محادثة قديمة: "+dg.slice(0,1500));mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}}catch(e){}cur().msgs=[];hist=cur().msgs;showChat();saveChats();dr.classList.remove("on")};
+document.getElementById("nc").onclick=()=>{if(!confirm("تمسح المحادثة كلها؟ هفضل فاكر اللي اتكلمنا فيه."))return;try{var dg=hist.slice(-30).filter(function(m){return m.text}).map(function(m){return (m.role==="user"?"هو: ":"انا: ")+(m.text||"").replace(/\s+/g," ").slice(0,140)}).join(" | ");if(dg){mem=mem.filter(function(x){return x.indexOf("ملخص محادثة قديمة")!==0});mem.push("ملخص محادثة قديمة: "+dg.slice(0,1500));mem=mem.slice(-30);localStorage.setItem("mem",JSON.stringify(mem))}}catch(e){}cur().msgs=[];hist=cur().msgs;showChat();saveChats();try{localStorage.setItem("syncId","0")}catch(e){}try{fetch("/clear",{method:"POST",headers:hdrs(),body:JSON.stringify({user_id:localStorage.getItem("uid")||""})}).then(function(r){return r.json()}).then(function(j){if(j&&j.ok)localStorage.setItem("syncId","0")}).catch(function(){})}catch(e){}dr.classList.remove("on")};
 
 const acc=document.getElementById("acc");
 function renderAcc(){acc.innerHTML="";
