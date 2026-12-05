@@ -534,8 +534,8 @@ async function startRec(){
     mr.ondataavailable=e=>chunks.push(e.data);
     mr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());clearInterval(tm);rt.style.display="none";tr.style.display="none";clip.style.display="";t.style.display="";act.classList.remove("rec");mr=null;upd();if(cancelled)return;
       try{const ac=dac();const buf=await ac.decodeAudioData(await new Blob(chunks).arrayBuffer());
-        const w=wav(buf);send("",[{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"}],{src:URL.createObjectURL(new Blob([w],{type:"audio/wav"})),peaks:peaksOf(buf),dur:buf.duration});}
-      catch(e){try{const raw=await new Blob(chunks).arrayBuffer();const mt=((chunks[0]&&chunks[0].type)||"audio/webm").split(";")[0];send("",[{mime:mt.startsWith("audio/")?mt:"audio/webm",data:b64(raw),name:"رسالة صوتية"}],{src:URL.createObjectURL(new Blob([raw],{type:mt})),peaks:new Array(34).fill(0.35),dur:0})}catch(e2){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}}};
+        const w=wav(buf);const _wb=new Blob([w],{type:"audio/wav"});send("",[{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"}],{src:URL.createObjectURL(_wb),peaks:peaksOf(buf),dur:buf.duration,blob:_wb});}
+      catch(e){try{const raw=await new Blob(chunks).arrayBuffer();const mt=((chunks[0]&&chunks[0].type)||"audio/webm").split(";")[0];const _rb=new Blob([raw],{type:mt});send("",[{mime:mt.startsWith("audio/")?mt:"audio/webm",data:b64(raw),name:"رسالة صوتية"}],{src:URL.createObjectURL(_rb),peaks:new Array(34).fill(0.35),dur:0,blob:_rb})}catch(e2){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}}};
     mr.start();t0=Date.now();t.style.display="none";clip.style.display="none";tr.style.display="";rt.style.display="flex";rt.textContent="0:00";tm=setInterval(()=>rt.textContent=fmt((Date.now()-t0)/1000),250);
     act.classList.add("rec");act.innerHTML=SEND_SVG;act.title="ابعت"}
   catch(e){clearTimeout(_wd);const n=(e&&e.name)||"";add(n==="NotAllowedError"||n==="SecurityError"?"المايك مقفول في المتصفح. اضغط على أيقونة القفل جنب اللينك وفعّل الميكروفون، أو افتح اللينك من كروم أو سفاري نفسه.":n==="NotFoundError"?"مفيش ميكروفون ظاهر للمتصفح. اتأكد إن المايك شغال ومش موصول بسماعة تانية.":n==="NotReadableError"?"المايك مشغول بتطبيق تاني. اقفل التطبيق التاني وجرب تاني.":"محتاج تسمح للمايك من المتصفح.","b")}}
@@ -704,7 +704,7 @@ async function sendInner(v,fl,voice){
   window.__sending=true;
   const c0=curId;const C0=()=>chats.find(c=>c.id===c0)||cur();const sameChat=()=>curId===c0;
   const time=hm(new Date());let uExtra={},bExtra={};
-  if(voice){addVoice("u",voice.src,voice.peaks,voice.dur,time);try{const ub0=await (await fetch(voice.src)).blob();const ub=ub0.type?ub0:new Blob([ub0],{type:"audio/wav"});const ua="a"+Date.now()+"u";await idbPut(ua,ub);uExtra={type:"voice",aid:ua,dur:voice.dur,peaks:voice.peaks}}catch(e){}}
+  if(voice){addVoice("u",voice.src,voice.peaks,voice.dur,time);try{const ub0=voice.blob?voice.blob:await (await fetch(voice.src)).blob();const ub=ub0.type?ub0:new Blob([ub0],{type:"audio/wav"});const ua="a"+Date.now()+"u";await idbPut(ua,ub);uExtra={type:"voice",aid:ua,dur:voice.dur,peaks:voice.peaks}}catch(e){}}
   else{const srcs=fl.filter(f=>f.mime.startsWith("image/")).map(f=>"data:"+f.mime+";base64,"+f.data);const docs=fl.filter(f=>!f.mime.startsWith("image/"));const cap=[v,docs.length?"📎 "+docs.map(f=>f.name).join("، "):""].filter(Boolean).join("\n");
   let urow=null;
   if(srcs.length)urow=addImageCap("u",srcs,cap,time);else if(cap){const _tx=add(cap,"u",time);urow=_tx.closest(".row")}
