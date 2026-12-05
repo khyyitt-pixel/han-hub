@@ -662,12 +662,13 @@ function addAnim(c,frames,cap,time){
     }catch(e){dl.textContent="التسجيل مش متاح هنا";dl.disabled=false}
   };
   return r}
+function voiceFallback(w,text){try{w.dataset.vfallback="1";w.classList.remove("typing");w.textContent="🔇 خدمة الصوت مشغولة دلوقتي — الرد مكتوب:\n"+text;const u=new SpeechSynthesisUtterance(String(text||"").replace(/[*#`]/g,"").slice(0,400));u.lang="ar-EG";speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 async function speak(w,text){
   if(!w||w.dataset.spoken==="1")return null;w.dataset.spoken="1";
   w.textContent="🎙️ بسجل رد صوتي...";w.classList.add("typing");
   try{let tj=null;for(let attempt=0;attempt<2;attempt++){const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text,voice:vsel})});tj=await tr.json();if(tj&&tj.audio)break;await new Promise(r=>setTimeout(r,700))}
     if(tj&&tj.audio){const x=await wavPeaksFromB64(tj.audio);const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));const row=w.closest(".row");const bl=new Blob([bytes],{type:"audio/wav"});const aid="a"+Date.now()+"b";await idbPut(aid,bl);addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);row.remove();return {type:"voice",aid:aid,dur:x.dur,peaks:x.peaks}}
-    else{w.classList.remove("typing");w.textContent="🔇 الصوت مش متاح دلوقتي — الرد مكتوب:\n"+text}}catch(e){w.classList.remove("typing");w.textContent="🔇 الصوت مش متاح دلوقتي — الرد مكتوب:\n"+text}return null}
+    else{voiceFallback(w,text)}}catch(e){voiceFallback(w,text)}return null}
 async function send(v,fl,voice){
   if(window.__sending)return;
   window.__sending=true;
@@ -748,7 +749,7 @@ async function sendInner(v,fl,voice){
       const wantVoice=((localStorage.getItem("mode")||mode)==="voice"&&!busy&&j.reply&&sameChat());
       if(!wantVoice&&sameChat()){renderRich(w,j.reply);poemActions(w,j.reply)}
       if(j.pdf&&j.pdf.data){try{const pb=atob(j.pdf.data);const ba=new Uint8Array(pb.length);for(let i=0;i<pb.length;i++)ba[i]=pb.charCodeAt(i);const bl=new Blob([ba],{type:"application/pdf"});const a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download=j.pdf.name||"hanhub-document.pdf";a.className="pdfcard";a.textContent="📄 "+(j.pdf.name||"hanhub-document.pdf")+" — اضغط للتحميل";w.appendChild(document.createElement("br"));w.appendChild(a)}catch(pe){}}
-      if(wantVoice){const sp=await speak(w,j.reply);if(sp)bExtra=sp;else if(sameChat()){renderRich(w,j.reply);poemActions(w,j.reply)}}}
+      if(wantVoice){const sp=await speak(w,j.reply);if(sp)bExtra=sp;else if(sameChat()&&w.dataset.vfallback!=="1"){renderRich(w,j.reply);poemActions(w,j.reply)}}}
     {const tc=C0();const ui=tc.msgs.findIndex(x=>x.pk===pk);if(ui>=0){delete tc.msgs[ui].pend;delete tc.msgs[ui].pk;delete tc.msgs[ui].tries}
      if(!busy)tc.msgs.push(Object.assign({role:"model",text:j.reply||"🎨",t:hm(new Date())},bExtra));
      tc.msgs=tc.msgs.slice(-800);tc.ts=Date.now();if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
