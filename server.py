@@ -1483,7 +1483,8 @@ def send_push(sub, title, body, url="/"):
         LASTERR.append("push: " + str(e)[:150])
         if "410" in str(e) and SB_URL:
             try:
-                sb_req("DELETE", "push_subs?endpoint=eq." + urllib.parse.quote(sub.get("endpoint", ""), safe=""))
+                _ep = sub.get("endpoint", "")
+                sb_req("PATCH", "push_subs?endpoint=eq." + urllib.parse.quote(_ep, safe=""), {"sub": dict(sub, _dead=1)})
             except Exception:
                 pass
         return False
@@ -1501,6 +1502,12 @@ def push_sub(p: PushSub):
     try:
         _ep = (p.sub or {}).get("endpoint", "")
         if _ep:
+            try:
+                old = sb_req("GET", "push_subs?endpoint=eq." + urllib.parse.quote(_ep, safe="") + "&select=sub&limit=1") or []
+            except Exception:
+                old = []
+            if old and isinstance(old[0].get("sub"), dict) and old[0]["sub"].get("_dead"):
+                return {"ok": False, "dead": True}
             try:
                 sb_req("DELETE", "push_subs?endpoint=eq." + urllib.parse.quote(_ep, safe=""))
             except Exception:
@@ -1686,6 +1693,8 @@ def push_reply(user_id, preview):
     try:
         subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(user_id) + "&select=sub&limit=3") or []
         for row in subs:
+            if isinstance(row.get("sub"), dict) and row["sub"].get("_dead"):
+                continue
             send_push(row["sub"], "HanHub", "رديت على رسالتك: " + preview[:80])
     except Exception as e:
         LASTERR.append("push-reply: " + str(e)[:150])
@@ -3392,6 +3401,42 @@ def owner_count(request: Request, user_id: str = ""):
         return JSONResponse({"ok": False}, status_code=403)
     return {"ok": True, "count": _user_count(), "since": ""}
 
+@app.get("/owner/msgs")
+def owner_msgs(request: Request, k: str = "", uid: str = "", limit: int = 40):
+    _key = k or request.headers.get("x-owner-key", "")
+    _envk = (os.environ.get("OWNER_LIST_KEY", "") or os.environ.get("TICK_SECRET", "")).strip()
+    if not (_envk and len(_envk) >= 16 and secrets.compare_digest(_key or "", _envk)):
+        return JSONResponse({"ok": False}, status_code=403)
+    uid = (uid or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", uid):
+        return JSONResponse({"ok": False, "error": "bad uid"}, status_code=400)
+    try:
+        rows = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) + "&select=id,role,txt,ts&order=id.desc&limit=" + str(min(max(limit, 1), 120))) or []
+    except Exception as e:
+        LASTERR.append("owner_msgs: " + str(e)[:120])
+        return JSONResponse({"ok": False}, status_code=500)
+    return {"ok": True, "count": len(rows), "msgs": list(reversed(rows))}
+
+
+@app.get("/owner/push")
+def owner_push(request: Request, k: str = ""):
+    _key = k or request.headers.get("x-owner-key", "")
+    _envk = (os.environ.get("OWNER_LIST_KEY", "") or os.environ.get("TICK_SECRET", "")).strip()
+    if not (_envk and len(_envk) >= 16 and secrets.compare_digest(_key or "", _envk)):
+        return JSONResponse({"ok": False}, status_code=403)
+    try:
+        rows = sb_req("GET", "push_subs?select=user_id,sub&limit=300") or []
+    except Exception as e:
+        LASTERR.append("owner_push: " + str(e)[:120])
+        return JSONResponse({"ok": False}, status_code=500)
+    out = []
+    for r in rows:
+        sub = r.get("sub") if isinstance(r.get("sub"), dict) else {}
+        ep = str(sub.get("endpoint") or "")
+        out.append({"user_id": r.get("user_id"), "host": urllib.parse.urlparse(ep).netloc if ep else "", "dead": bool(sub.get("_dead"))})
+    return {"ok": True, "count": len(out), "vapid": VAPID_PUB[:14], "subs": out}
+
+
 @app.get("/owner/users")
 def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0, drop: str = "", scrub: int = 0):
     """Per-app-id visitor list for the owner only: env key, or his own uid plus browser token. Never public."""
@@ -4254,7 +4299,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-10:20"
+APP_VER = "2026-12-06-10:40"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
