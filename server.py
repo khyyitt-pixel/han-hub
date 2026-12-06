@@ -2559,9 +2559,12 @@ _GREETS = [
     "هلا يا صاحبي 🙌 أنا هنا، اسأل اللي تحبه.",
 ]
 
+_GREET_N = [int(time.time()) % len(_GREETS)]
+
 def _greet_reply():
     try:
-        return _GREETS[int(time.time()) % len(_GREETS)]
+        _GREET_N[0] = (_GREET_N[0] + 1) % len(_GREETS)
+        return _GREETS[_GREET_N[0]]
     except Exception:
         return _GREETS[0]
 
@@ -2744,7 +2747,7 @@ def chat(m: Msg, request: Request):
                 if _uk_ctx:
                     USER_KEY.set(_uk_ctx)
                 try:
-                    for chunk in call_model_stream(turns, m.voice, extra, mem):
+                    for chunk in call_model_stream(turns, m.voice, extra, mem, atts):
                         full += chunk
                         yield json.dumps({"t": chunk}, ensure_ascii=False) + "\n"
                 except Exception as e:
@@ -4391,7 +4394,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-11:00"
+APP_VER = "2026-12-06-11:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
