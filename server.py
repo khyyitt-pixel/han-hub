@@ -1555,7 +1555,9 @@ def send_push(sub, title, body, url="/"):
         if "410" in str(e) and SB_URL:
             try:
                 _ep = sub.get("endpoint", "")
-                sb_req("PATCH", "push_subs?endpoint=eq." + urllib.parse.quote(_ep, safe=""), {"sub": dict(sub, _dead=1)})
+                _row = sb_req("GET", "push_subs?sub->>endpoint=eq." + urllib.parse.quote(_ep, safe="") + "&select=id&limit=1") or []
+                if _row:
+                    sb_req("PATCH", "push_subs?id=eq." + urllib.parse.quote(str(_row[0].get("id")), safe=""), {"sub": dict(sub, _dead=1)})
             except Exception:
                 pass
         return False
@@ -1574,13 +1576,13 @@ def push_sub(p: PushSub):
         _ep = (p.sub or {}).get("endpoint", "")
         if _ep:
             try:
-                old = sb_req("GET", "push_subs?endpoint=eq." + urllib.parse.quote(_ep, safe="") + "&select=sub&limit=1") or []
+                old = sb_req("GET", "push_subs?sub->>endpoint=eq." + urllib.parse.quote(_ep, safe="") + "&select=id,sub&limit=1") or []
             except Exception:
                 old = []
             if old and isinstance(old[0].get("sub"), dict) and old[0]["sub"].get("_dead"):
                 return {"ok": False, "dead": True}
             try:
-                sb_req("DELETE", "push_subs?endpoint=eq." + urllib.parse.quote(_ep, safe=""))
+                sb_req("DELETE", "push_subs?sub->>endpoint=eq." + urllib.parse.quote(_ep, safe=""))
             except Exception:
                 pass
         sb_req("POST", "push_subs", {"user_id": p.user_id[:80], "sub": p.sub})
@@ -4395,7 +4397,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-11:20"
+APP_VER = "2026-12-06-12:00"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
