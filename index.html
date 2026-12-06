@@ -411,33 +411,46 @@ function renderRich(w,text){
 function poemPoster(b64,mime,reply){
   return new Promise(function(res){
     try{
-      const lines=String(reply||"").split("\n").map(function(x){return x.trim()}).filter(function(x){
-        return x.length>7 && /[\u0600-\u06FF]/.test(x) && !/المصدر|https?:|📚|اتفضل|تحت امرك|من عيوني/.test(x);
-      }).slice(0,8);
-      if(lines.length<1)return res(null);
-      const img=new Image();
+      var bad=/صورة|صوره|اللوغو|لوجو|بجهز|بجهّز|ثواني|ثانية|لحظة|لحظه|استنى|جاري|اتفضل|حاضر|تمام|من عيوني|المصادر|http|📚|🎨|📄|بعتتلك|تحت أمرك|اهو|أهو/;
+      var blocks=String(reply||"").split(/\n\s*\n/).map(function(b){
+        return b.split("\n").map(function(x){return x.trim()}).filter(function(x){
+          return x.length>5 && /[\u0600-\u06FF]/.test(x) && !bad.test(x) && !/^[*•#-]/.test(x);
+        });
+      }).filter(function(b){return b.length});
+      if(!blocks.length)return res(null);
+      blocks.sort(function(a,b){return b.length-a.length});
+      var lines=[];
+      blocks[0].slice(0,8).forEach(function(l){
+        if(l.length>45&&l.indexOf("،")>12){var i=l.indexOf("،");lines.push(l.slice(0,i+1).trim());lines.push(l.slice(i+1).trim())}
+        else lines.push(l);
+      });
+      lines=lines.slice(0,10);
+      if(!lines.length)return res(null);
+      var img=new Image();
       img.onload=function(){
         try{
-          const W=img.naturalWidth||1024,H=img.naturalHeight||1024;
-          const c=document.createElement("canvas");c.width=W;c.height=H;
-          const g=c.getContext("2d");
+          var W=img.naturalWidth||1024,H=img.naturalHeight||1024;
+          var c=document.createElement("canvas");c.width=W;c.height=H;
+          var g=c.getContext("2d");
           g.drawImage(img,0,0,W,H);
-          const longest=Math.max.apply(null,lines.map(function(l){return l.length}));
-          const fs=Math.round(W/Math.max(16,Math.min(30,longest*0.92)));
-          const lh=Math.round(fs*1.85);
-          const pad=Math.round(W*0.05);
-          const blockH=lh*lines.length+Math.round(W*0.23);
-          const y0=Math.max(8,H-blockH-Math.round(H*0.03));
-          g.fillStyle="rgba(8,9,13,.74)";
-          g.fillRect(pad*0.5,y0-Math.round(pad*0.6),W-pad,W-pad*0.2+blockH);
+          var pad=Math.round(W*0.06);
           g.direction="rtl";g.textAlign="center";g.textBaseline="middle";
-          g.fillStyle="#f4ecd2";
-          g.font="bold "+fs+"px Amiri,Noto Naskh Arabic,serif";
+          var fs=Math.round(W*0.082);
+          var fit=function(f){g.font="bold "+f+"px Amiri,'Noto Naskh Arabic',serif";return Math.max.apply(null,lines.map(function(l){return g.measureText(l).width}))};
+          while(fs>11&&fit(fs)>W-2*pad)fs--;
+          var lh=Math.round(fs*1.95);
+          var logoD=Math.round(W*0.13);
+          var blockH=lh*lines.length+logoD+Math.round(W*0.14);
+          var y0=Math.max(Math.round(H*0.04),H-blockH-Math.round(H*0.04));
+          g.fillStyle="rgba(6,7,11,.80)";
+          g.fillRect(Math.round(pad*0.45),y0-Math.round(fs*0.9),W-Math.round(pad*0.9),blockH);
+          g.direction="rtl";g.textAlign="center";g.textBaseline="middle";
+          g.fillStyle="#f6efd8";g.font="bold "+fs+"px Amiri,'Noto Naskh Arabic',serif";
           lines.forEach(function(l,i){g.fillText(l,W/2,y0+lh*i+lh/2)});
-          const cy=y0+lh*lines.length+Math.round(W*0.08), r=Math.round(W*0.046);
+          var cy=y0+lh*lines.length+Math.round(logoD*0.62), r=Math.round(logoD/2);
           g.beginPath();g.arc(W/2,cy,r,0,Math.PI*2);g.fillStyle="#12131a";g.fill();
-          g.lineWidth=Math.max(2,Math.round(W*0.004));g.strokeStyle="#d8b46a";g.stroke();
-          g.fillStyle="#d8b46a";g.font="bold "+Math.round(r*0.8)+"px Georgia,serif";g.fillText("HA",W/2,cy+1);
+          g.lineWidth=Math.max(3,Math.round(W*0.006));g.strokeStyle="#d8b46a";g.stroke();
+          g.fillStyle="#d8b46a";g.font="bold "+Math.round(r*0.78)+"px Georgia,serif";g.fillText("HA",W/2,cy+Math.round(r*0.04));
           res({data:c.toDataURL("image/jpeg",0.9).split(",")[1],mime:"image/jpeg"});
         }catch(e){res(null)}
       };
