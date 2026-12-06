@@ -11,7 +11,8 @@ from google.genai import types
 BASE = Path(__file__).parent
 MAX_TURNS = 4
 MODELS = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]
-SYSTEM = ("انت بتقدر تفتح اللينكات: أي لينك بيبعته المستخدم بيتحمل محتواه تلقائي في السيرفر وبيظهرلك، فممنوع منعا باتا تقول \"مش قادر أفتح روابط\" أو تديله خطوات يعملها بنفسه ببرامج خارجية. لو محتوى لينك معين ماتحمّلش هيتقالك في الرسالة، ساعتها وضح ده في سطر واحد بس. "
+SYSTEM = ("لو الطلب محتاج خدمة مش متوصلة بالتطبيق (زي إرسال واتساب أو رسالة من حساب المستخدم)، متقولش \"مش قادر\" وتقف: وضح في سطر واحد إن الخدمة دي مش متوصلة، وفي نفس الرد قدم بديل حقيقي تنفذه فورا: تجهيز نص الرسالة جاهز للنسخ، أو لينك واتساب مباشر من الرقم اللي هو يديه. "
+    "انت بتقدر تفتح اللينكات: أي لينك بيبعته المستخدم بيتحمل محتواه تلقائي في السيرفر وبيظهرلك، فممنوع منعا باتا تقول \"مش قادر أفتح روابط\" أو تديله خطوات يعملها بنفسه ببرامج خارجية. لو محتوى لينك معين ماتحمّلش هيتقالك في الرسالة، ساعتها وضح ده في سطر واحد بس. "
     "انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. اسمك انت HanHub بس، وده مش اسم المستخدم ابدا: ممنوع تنادي المستخدم بـ (HanHub) او (هان هاب) في اي رد. لو مش عارف اسم المستخدم ناديه (يا صاحبي) او (يا باشمهندس). بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
           "ممنوع نهائيا أي حرف صيني أو ياباني أو كوري أو أي حرف من لغة تالتة وسط الرد العربي؛ الرد عربي خالص أو إنجليزي خالص على حسب لغة المستخدم. "
           "لو المستخدم كتب بلغة تانية رد بلغته. قاعدة لغة صارمة: الرد كله بنفس لغة المستخدم ولهجته بس من اول حرف لاخر حرف، وممنوع اي كلمة اجنبية وسط الكلام الا لو اقتباس حرفي او اسم علم او مصطلح تقني ملوش ترجمة شائعة (زي PDF او API). انت خبير برمجة (بايثون وجافاسكريبت وويب وسيرفرات) وبتشرح بوضوح وتدي كود شغال لما يتطلب. "
@@ -2713,7 +2714,7 @@ def chat(m: Msg, request: Request):
     try:
         extra = (" المستخدم لسه غير اعدادات الصوت وتم تنفيذها فعلا، اكد بجملة قصيرة." if settings else "")
         mem = ""
-        merged_mem = merge_mem(m.memory, m.user_id) if (m.user_id and SB_URL and not _quick) else [x[:200] for x in (m.memory or [])[:30]]
+        merged_mem = merge_mem(m.memory, m.user_id) if (m.user_id and SB_URL and not (_quick and m.memory)) else [x[:200] for x in (m.memory or [])[:30]]
         if merged_mem:
             mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged_mem) + ". "
         g_extra, early, sources = build_grounding_extra(text, m.persona, bool(csv_parts))
@@ -4394,7 +4395,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-11:05"
+APP_VER = "2026-12-06-11:20"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
