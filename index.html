@@ -774,13 +774,9 @@ async function sendInner(v,fl,voice){
   if(srcs.length)urow=addImageCap("u",srcs,cap,time);else if(cap){const _tx=add(cap,"u",time);urow=_tx.closest(".row")}
   if(window.__rpq&&urow){const q=window.__rpq;const _m=urow.querySelector(".m");if(_m){const qb=buildQuote(q);_m.prepend(qb);attachThumb(qb,document.querySelector('.row[data-hi="'+q.rid+'"]'))}window.__qpend={t:q.t,c:q.c,rid:q.rid,img:q.img};window.__rpq=null}}
   try{window.__bumpStreak&&window.__bumpStreak()}catch(e){}
-  const w=add(voice?"🎧 بسمعك…":"...","b");w.classList.add("typing");const _wr=w.closest(".row");if(_wr)_wr.dataset.cid=c0;const setw=t=>{if(sameChat())w.textContent=mdx(t)};
-  try{const pb=document.createElement("div");pb.className="pbar";const pt=document.createElement("span");pt.textContent="بفكر… 0ث";
-    const px=document.createElement("button");px.type="button";px.textContent="إلغاء";
-    pb.appendChild(pt);pb.appendChild(px);w.parentElement.appendChild(pb);
-    let gotTok=false;const t0=Date.now();const iv=setInterval(()=>{const el2=Math.round((Date.now()-t0)/1000);pt.textContent="بفكر… "+el2+"ث";if(!gotTok&&el2>=25)setw("⏳ الوضع ده بياخد وقت أطول شوية — لسه بشتغل عليه، استحملني ثواني");if(!gotTok&&el2>=70)setw("⏳ لسه بحاول… لو طولت أكتر من كده هقولك بصراحة وأديك زرار تجرب تاني")},500);
-    px.onclick=()=>{try{window.__ac&&window.__ac.abort()}catch(e){}clearInterval(iv);try{pb.remove()}catch(e){}w.classList.remove("typing");setw("اتلغى ✋");window.__sending=false};
-    window.__pcancel=()=>{clearInterval(iv);try{pb.remove()}catch(e){}};
+  const w=add("بفكر…","b");const _wr=w.closest(".row");if(_wr)_wr.dataset.cid=c0;const setw=t=>{if(sameChat())w.textContent=mdx(t)};
+  try{const t0=Date.now();const iv=setInterval(()=>{const el2=Math.round((Date.now()-t0)/1000);if(el2>=25)setw("\u23f3 \u0627لوضع ده بياخد وقت أطول شوية — لسه بشتغل عليه، استحملني ثواني")},1000);
+    window.__pcancel=()=>{clearInterval(iv)};
   }catch(e){}
   const label=voice?"🎤 رسالة صوتية":(v||"📎 "+fl.map(f=>f.name).join("، "));
   const imgs=fl.filter(f=>f.mime.startsWith("image/"));
