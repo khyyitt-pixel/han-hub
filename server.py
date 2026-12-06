@@ -1803,6 +1803,21 @@ def post_process(reply, settings, m):
                 out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
     if not (rm or rma) and "remind" not in out and REMIND_INTENT_RX.search(norm(getattr(m, "text", "") or "")) and re.search(r"هفكرك|هذكرك|سأذكرك|سأذكّرك|هنبهك|ضبط|ظبط|تم تسجيل|هفكر", norm(out.get("reply", "")) if isinstance(out.get("reply"), str) else ""):
         out["reply"] = "مسجلتش التذكير ⚠️ ماقدرتش أفهم المعاد. قولي مثلا: «ذكرني بعد 5 دقايق» أو «ذكرني الساعة 9 م» وأنا أسجله."
+    try:
+        _utext = norm(getattr(m, "text", "") or "")
+        _promise = re.search(r"هفكرك|هذكرك|سأذكرك|سأذكّرك|هنبهك|هفكر", norm(out.get("reply", "")))
+        if "remind" not in out and REMIND_INTENT_RX.search(_utext):
+            _mins = _parse_rem_minutes(_utext)
+            if _mins and m.user_id:
+                _txt = _rem_text(getattr(m, "text", "") or "")
+                if _store_rem(m.user_id, int(time.time()) + _mins * 60, _txt):
+                    out["remind"] = {"min": _mins, "text": _txt}
+                    if not _promise:
+                        out["reply"] = str(out.get("reply") or "").rstrip() + "\n\n⏰ هفكرك بعد " + str(_mins) + " دقيقة بـ«" + _txt + "»، وهيظهرلك هنا في معاده."
+            elif _promise:
+                out["reply"] = "مسجلتش التذكير ⚠️ ماقدرتش أفهم المعاد. قولي مثلا: «ذكرني بعد 5 دقايق» أو «ذكرني الساعة 9 م»."
+    except Exception as e:
+        LASTERR.append("rem_fallback: " + str(e)[:120])
     if rma and m.user_id:
         try:
             from zoneinfo import ZoneInfo
@@ -1988,6 +2003,32 @@ def ground_knowledge(text):
     if re.search(r"كتاب|روايه|رواية|مؤلف|كاتب", nt):
         parts += openlib_facts(clean)
     return "\n\n".join(parts)[:3500]
+
+def _parse_rem_minutes(txt):
+    t = txt or ""
+    if ("الساعة" in t or "الساعه" in t) and not re.search(r"(بعد|خلال|كمان)\s*\d", t):
+        return 0
+    if "نص ساعة" in t or "نصف ساعة" in t:
+        return 30
+    m = re.search(r"(?:بعد|خلال|كمان|في)\s*(\d{1,4})\s*(دقيق|دقايق|دقائق|دق|دقه|دقيقه|ساع|ساعات|ساعه)", t)
+    if m:
+        n = int(m.group(1))
+        return n * 60 if m.group(2).startswith("ساع") else n
+    m = re.search(r"(\d{1,4})\s*(دقيق|دقايق|دقائق|ساع|ساعات)", t)
+    if m:
+        n = int(m.group(1))
+        return n * 60 if m.group(2).startswith("ساع") else n
+    for w, v in (("دقيقتين", 2), ("دقيقتان", 2), ("ساعتين", 120), ("ساعتان", 120), ("دقيقة", 1), ("دقيقه", 1), ("ساعة", 60), ("ساعه", 60)):
+        if w in t:
+            return v
+    return 0
+
+
+def _rem_text(txt):
+    t = re.sub(r"^(يا\s+\S+\s+)?(فكرني|ذكرني|نبهني|افتكرني|فاكرني)\s*", "", (txt or "").strip())
+    t = re.sub(r"(بعد|خلال|كمان)\s*(\d{1,4})?\s*(دقيقة|دقيقه|دقايق|دقائق|ساعة|ساعه|ساعات|نص ساعة|نصف ساعة)\s*", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" ،,.\n")
+    return (t or (txt or "").strip())[:200]
 
 REMIND_INTENT_RX = re.compile(r"فكرن|فاكرن|ذكرن|خطرن|نبهن|قومن|صحين|افتكرن|فتكرن|remind", re.I)
 WDAYS_N = {"الاتنين": 0, "الثلاثاء": 1, "الاربعاء": 2, "الخميس": 3, "الجمعه": 4, "السبت": 5, "الحد": 6}
@@ -4214,7 +4255,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-09:50"
+APP_VER = "2026-12-06-10:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
