@@ -1849,6 +1849,30 @@ def _live_number_guard(q, reply):
     except Exception:
         return reply
 
+def _drop_user_echo(clean, user_text):
+    u = re.sub(r"\s+", " ", str(user_text or "").strip())
+    if len(u) < 12:
+        return clean
+
+    def _n(x):
+        x = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", x or "")
+        x = re.sub(r"[^\w\u0600-\u06FF ]+", " ", x)
+        return re.sub(r"\s+", " ", x).strip()
+
+    un = _n(u)
+    if len(un) < 10:
+        return clean
+    keep = []
+    for ln in str(clean or "").split("\n"):
+        ln_n = _n(ln)
+        if len(ln_n) >= 10 and (ln_n == un or ln_n in un or un in ln_n):
+            continue
+        keep.append(ln)
+    out = "\n".join(keep).strip()
+    if un and un in _n(out):
+        out = re.sub(re.escape(u), "", out).strip()
+    return out or clean
+
 def post_process(reply, settings, m):
     for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
         settings["voice" if k == "SET" else "mode"] = v
@@ -1859,6 +1883,7 @@ def post_process(reply, settings, m):
     clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
     clean = _strip_foreign_scripts(clean)
     clean = _strip_placeholders(clean)
+    clean = _drop_user_echo(clean, getattr(m, "text", "") or "")
     clean = _live_number_guard(getattr(m, "text", "") or "", clean)
     if not clean and not img:
         clean = last_resort()
@@ -4452,7 +4477,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-14:50"
+APP_VER = "2026-12-06-16:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
