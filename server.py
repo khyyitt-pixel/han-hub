@@ -3469,7 +3469,29 @@ def diag_tavily():
 
 @app.get("/stats")
 def stats():
-    return {"tavily": bool(TAVILY_KEY)}
+    out = {"tavily": bool(TAVILY_KEY), "visitors": 0, "visitors_today": 0}
+    try:
+        rows = sb_req("GET", "notes?title=like.user:*&select=title,updated_at&limit=1000") or []
+        vs = [r for r in rows if str(r.get("title") or "").startswith("user:")]
+        out["visitors"] = len(vs)
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo("Africa/Cairo")
+        except Exception:
+            tz = None
+        def _day(x):
+            try:
+                d = datetime.fromisoformat(str(x).replace("Z", "+00:00"))
+                if d.tzinfo is None:
+                    d = d.replace(tzinfo=timezone.utc)
+                return (d.astimezone(tz) if tz else d).date()
+            except Exception:
+                return None
+        today = datetime.now(tz).date() if tz else datetime.now(timezone.utc).date()
+        out["visitors_today"] = len([r for r in vs if _day(r.get("updated_at")) == today])
+    except Exception as e:
+        LASTERR.append("stats: " + str(e)[:150])
+    return out
 
 @app.post("/connect/accounts")
 def connect_accounts(b: dict = Body(...)):
@@ -4185,7 +4207,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-09:30"
+APP_VER = "2026-12-06-09:45"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
