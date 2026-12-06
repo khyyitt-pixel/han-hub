@@ -408,6 +408,44 @@ function renderRich(w,text){
   });
   mdTidy(w);
 }
+function poemPoster(b64,mime,reply){
+  return new Promise(function(res){
+    try{
+      const lines=String(reply||"").split("\n").map(function(x){return x.trim()}).filter(function(x){
+        return x.length>7 && /[\u0600-\u06FF]/.test(x) && !/المصدر|https?:|📚|اتفضل|تحت امرك|من عيوني/.test(x);
+      }).slice(0,8);
+      if(lines.length<1)return res(null);
+      const img=new Image();
+      img.onload=function(){
+        try{
+          const W=img.naturalWidth||1024,H=img.naturalHeight||1024;
+          const c=document.createElement("canvas");c.width=W;c.height=H;
+          const g=c.getContext("2d");
+          g.drawImage(img,0,0,W,H);
+          const longest=Math.max.apply(null,lines.map(function(l){return l.length}));
+          const fs=Math.round(W/Math.max(16,Math.min(30,longest*0.92)));
+          const lh=Math.round(fs*1.85);
+          const pad=Math.round(W*0.05);
+          const blockH=lh*lines.length+Math.round(W*0.23);
+          const y0=Math.max(8,H-blockH-Math.round(H*0.03));
+          g.fillStyle="rgba(8,9,13,.74)";
+          g.fillRect(pad*0.5,y0-Math.round(pad*0.6),W-pad,W-pad*0.2+blockH);
+          g.direction="rtl";g.textAlign="center";g.textBaseline="middle";
+          g.fillStyle="#f4ecd2";
+          g.font="bold "+fs+"px Amiri,Noto Naskh Arabic,serif";
+          lines.forEach(function(l,i){g.fillText(l,W/2,y0+lh*i+lh/2)});
+          const cy=y0+lh*lines.length+Math.round(W*0.08), r=Math.round(W*0.046);
+          g.beginPath();g.arc(W/2,cy,r,0,Math.PI*2);g.fillStyle="#12131a";g.fill();
+          g.lineWidth=Math.max(2,Math.round(W*0.004));g.strokeStyle="#d8b46a";g.stroke();
+          g.fillStyle="#d8b46a";g.font="bold "+Math.round(r*0.8)+"px Georgia,serif";g.fillText("HA",W/2,cy+1);
+          res({data:c.toDataURL("image/jpeg",0.9).split(",")[1],mime:"image/jpeg"});
+        }catch(e){res(null)}
+      };
+      img.onerror=function(){res(null)};
+      img.src="data:"+mime+";base64,"+b64;
+    }catch(e){res(null)}
+  });
+}
 function mdx(t){try{return String(t==null?"":t).replace(/\*\*([^*]+)\*\*/g,"$1").replace(/__([^_]+)__/g,"$1").replace(/`([^`]+)`/g,"$1").replace(/^[ \t]*[*\u2022][ \t]+/gm,"\u2022 ").replace(/^#{1,6}[ \t]*/gm,"").replace(/\*{2,}/g,"")}catch(e){return String(t||"")}}
 function add(txt,c,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
   m.innerHTML='<div class="tx"></div>'+meta(c,time||hm(new Date()),c==="u");m.firstChild.textContent=mdx(txt);r.appendChild(m);log.appendChild(r);scroll();return m.firstChild}
@@ -822,7 +860,7 @@ async function sendInner(v,fl,voice){
       setw("🎨 بجهز الصورة...");w.classList.add("typing");
       const src=imgs.length?imgs:(lastImg&&j.use_last?[lastImg]:[]);
       try{const ir=await fetch("/image",{method:"POST",headers:hdrs(),body:JSON.stringify({prompt:j.image_prompt,images:src})});const ij=await ir.json();
-        if(ij.image){if(sameChat()){const row=w.closest(".row");addImage("b","data:"+ij.mime+";base64,"+ij.image);row.remove();}{const k="a"+Date.now()+"g";await idbPut(k,b64blob(ij.image,ij.mime));bExtra={img:k}}lastImg={mime:ij.mime,data:ij.image,name:"hanhub.png"}}
+        if(ij.image){try{const _pp=await poemPoster(ij.image,ij.mime,j.reply);if(_pp&&_pp.data){ij.image=_pp.data;ij.mime=_pp.mime}}catch(e){}if(sameChat()){const row=w.closest(".row");addImage("b","data:"+ij.mime+";base64,"+ij.image);row.remove();}{const k="a"+Date.now()+"g";await idbPut(k,b64blob(ij.image,ij.mime));bExtra={img:k}}lastImg={mime:ij.mime,data:ij.image,name:"hanhub.png"}}
         else{w.classList.remove("typing");j.reply=(ij.message||"معرفتش أعمل الصورة دلوقتي.")+" بس أقدر أوصفلك الصورة بالكلام، أو أكتبلك برومبت جاهز تستخدمه في أي برنامج رسم. تحب؟";setw(j.reply)}}catch(e){w.classList.remove("typing");j.reply="معرفتش أعمل الصورة دلوقتي. أقدر أوصفهالك بالكلام أو أكتبلك برومبت جاهز. تحب؟";setw(j.reply)}
     }else if(j.anim_prompt){
       setw("🎬 بجهز الحركة... ثواني");w.classList.add("typing");
