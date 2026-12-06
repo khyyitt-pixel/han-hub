@@ -3489,8 +3489,7 @@ def owner_users(request: Request, k: str = "", user_id: str = "", clean: int = 0
                 pass
     for o in out:
         o.pop("rid", None)
-    real = [o for o in out if not o.get("test") and o["uid"] not in TEST_UIDS and o["uid"] != OWNER_UID]
-    return {"ok": True, "count": len(real), "rows": len(rows) - _removed, "removed": _removed, "scrubbed": _scrubbed, "users": out}
+    return {"ok": True, "count": len(out), "rows": len(rows) - _removed, "removed": _removed, "scrubbed": _scrubbed, "users": out}
 
 @app.get("/owner/err")
 def owner_err(request: Request, user_id: str = "", k: str = ""):
@@ -4255,7 +4254,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-10:05"
+APP_VER = "2026-12-06-10:20"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
