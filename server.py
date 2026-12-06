@@ -3952,8 +3952,7 @@ def mail_send(b: dict = Body(...)):
 
 def _nk_ok(user_id, tok):
     """True only if this request's x-nk token belongs to user_id. Fails closed. Reserved ids ('public', short ids) never pass."""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", user_id or "") or not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", tok or ""):
-        return False
+    if not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", user_id or "") or not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", tok or ""):        return False
     h = hashlib.sha256(tok.encode()).hexdigest()
     key = "nk:" + user_id
     try:
@@ -5304,3 +5303,4 @@ def sw():
 def index():
     html = (BASE / "index.html").read_text(encoding="utf-8").replace("__HH_BUILD__", APP_VER)
     return HTMLResponse(html, headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache", "Expires": "0"})
+
