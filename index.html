@@ -284,7 +284,7 @@ if(false){}
 localStorage.setItem("lastAct",Date.now());
 setInterval(()=>localStorage.setItem("lastAct",Date.now()),30000);document.addEventListener("visibilitychange",()=>localStorage.setItem("lastAct",Date.now()));
 let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
-function dvDedupe(a){const o=[];for(let i=0;i<a.length;i++){const m=a[i],p=o[o.length-1];if(p&&p.role===m.role&&(p.text||"")===(m.text||"")&&(p.type==="voice"||m.type==="voice")){if(m.type==="voice")o[o.length-1]=m;continue}if(p&&p.role===m.role&&p.type==="voice"&&m.type==="voice"&&(p.text||"")===(m.text||"")){continue}o.push(m)}return o}
+function dvDedupe(a){const o=[];for(let i=0;i<a.length;i++){const m=a[i],p=o[o.length-1];if(p&&p.role===m.role&&(p.text||"")===(m.text||"")&&(p.type==="voice"||m.type==="voice")){if(m.type==="voice")o[o.length-1]=m;continue}if(p&&p.role==="model"&&m.role==="model"&&(p.text||"")===(m.text||"")&&(p.text||"").length>0){continue}if(p&&p.role===m.role&&p.type==="voice"&&m.type==="voice"&&(p.text||"")===(m.text||"")){continue}o.push(m)}return o}
 function saveChats(){hist=dvDedupe(hist);localStorage.setItem("lastAct",Date.now());cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
 const cp=(s,n)=>Array.from(s).slice(0,n).join("");
 window.__HH_BUILD="__HH_BUILD__";window.__HH_PATCH="p3";try{console.log("HanHub build "+window.__HH_BUILD+"."+window.__HH_PATCH)}catch(e){}try{fetch("/version",{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){try{window.__HH_LATEST=(j&&j.v)||window.__HH_BUILD}catch(e){}}).catch(function(){})}catch(e){}
@@ -688,15 +688,13 @@ function addAnim(c,frames,cap,time){
   return r}
 function voiceFallback(w,text){try{w.dataset.vfallback="1";w.classList.remove("typing");w.textContent="";try{renderRich(w,text);poemActions(w,text)}catch(e){w.textContent=text}const n=document.createElement("div");n.style.cssText="font-size:11.5px;color:#9a8f6f;margin-bottom:4px";n.textContent="🔇 خدمة الصوت مشغولة دلوقتي — الرد مكتوب:";w.prepend(n)}catch(e){}}
 async function _voiceRow(row0,w,tj,text,late){
-  if(late&&(!row0||!row0.parentNode))return null;
   const x=await wavPeaksFromB64(tj.audio);
   const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));
   const bl=new Blob([bytes],{type:"audio/wav"});
   const aid="a"+Date.now()+"b";
   await idbPut(aid,bl);
-  addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);
-  const r0=(row0&&row0.parentNode)?row0:(w&&w.closest?w.closest(".row"):null);
-  if(r0&&r0.parentNode)r0.remove();
+  const live=(row0&&row0.parentNode)?row0:null;
+  if(live){addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);live.remove()}
   if(late){try{const tc=C0();const lm=tc.msgs[tc.msgs.length-1];if(lm&&lm.role==="model"&&(lm.text||"")===text){lm.type="voice";lm.aid=aid;lm.dur=x.dur;lm.peaks=x.peaks;localStorage.setItem("chats2",JSON.stringify(chats))}}catch(e){}}
   return {type:"voice",aid:aid,dur:x.dur,peaks:x.peaks}}
 async function speak(w,text){
