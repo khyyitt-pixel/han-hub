@@ -765,6 +765,19 @@ class Msg(BaseModel):
 
 OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
 MAX_BYTES = 3_000_000
+AUDIO_MAX = 3_200_000
+
+def _bg(fn, *a):
+    def _run():
+        try:
+            fn(*a)
+        except Exception:
+            pass
+    try:
+        import threading as _th
+        _th.Thread(target=_run, daemon=True).start()
+    except Exception:
+        _run()
 
 OR_MODELS = ["openrouter/free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"]
 
@@ -922,6 +935,59 @@ def provider_status():
             "known": sorted(PROVIDERS), "errs": LASTERR[-6:]}
 
 
+def _hedge_stream(models, contents, cfg, ttft=6.0):
+    """Start the second model only if the first has not produced a token in ttft seconds."""
+    import queue as _q, threading as _th
+    out = _q.Queue()
+    stop = _th.Event()
+    key_ctx = USER_KEY.get()
+    def run(md):
+        try:
+            try:
+                USER_KEY.set(key_ctx)
+            except Exception:
+                pass
+            for ch in client().models.generate_content_stream(model=md, contents=contents, config=cfg):
+                if stop.is_set():
+                    return
+                t = ch.text or ""
+                if t:
+                    out.put(("t", t))
+            out.put(("ok", md))
+        except Exception as e:
+            out.put(("e", str(e)[:150]))
+    pending = list(models)
+    def launch():
+        md = pending.pop(0)
+        _th.Thread(target=run, args=(md,), daemon=True).start()
+    launch()
+    got = False
+    while True:
+        try:
+            kind, val = out.get(timeout=(12.0 if got else ttft))
+        except _q.Empty:
+            if not got and pending:
+                launch()
+                continue
+            if not got:
+                raise Exception("stream: no first token")
+            stop.set()
+            return
+        if kind == "t":
+            got = True
+            yield val
+        elif kind == "ok":
+            stop.set()
+            return
+        else:
+            if not got and pending:
+                launch()
+                continue
+            if not got:
+                raise Exception(val)
+            stop.set()
+            return
+
 def call_model_stream(turns, voice=False, extra="", mem="", att=None):
     primary = primary_provider()
     if primary.name != "gemini":
@@ -965,8 +1031,12 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None):
     attempts = max(2, len(get_keys()) + 1)
     started = time.time()
     _t_last = (turns[-1].get("text") or "").strip()
-    _fastq = (not att) and (not extra) and len(_t_last) <= 60
-    for model in (([MODELS[0], MODELS[1]]) if _fastq else model_order(turns[-1]["text"], bool(att), extra)):
+    _fastq = (not att) and len(_t_last) <= 60 and len(extra or "") < 300 and not need_search
+    if _fastq:
+        for ch in _hedge_stream([MODELS[0], MODELS[1]], contents, cfg, 6.0):
+            yield ch
+        return
+    for model in model_order(turns[-1]["text"], bool(att), extra):
         for attempt in range(attempts):
             if time.time() - started > MODEL_DEADLINE:
                 raise last if last else Exception("model deadline")
@@ -2480,6 +2550,21 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
         LASTERR.append("sync_due: " + str(e)[:120])
     return {"messages": rows, "now": int(time.time()), "due": due}
 
+_GREET_RX = re.compile(r"^(?:(?:ال)?سلام(?:\s*عليكم|\s*عليكو)?(?:\s*ورحمة\s*الله)?(?:\s*وبركاته)?|صباح(?:\s*الخير|\s*النور)|مساء(?:\s*الخير|\s*النور)|هاي|هلا|أهلا|اهلا|اهلين|hello|hi|hey|good\s*(?:morning|evening))[\s.!،؟?]*$", re.I)
+_GREETS = [
+    "وعليكم السلام ورحمة الله وبركاته 🌙 نورت يا صاحبي، أنا معاك — اسأل براحتك.",
+    "وعليكم السلام يا صاحبي 👋 قولي إيه اللي في دماغك النهارده؟",
+    "أهلاً بيك يا باشمهندس ✨ أنا جاهز، نبدأ بإيه؟",
+    "وعليكم السلام ورحمة الله 🌿 تحت أمرك في أي حاجة محتاجها.",
+    "هلا يا صاحبي 🙌 أنا هنا، اسأل اللي تحبه.",
+]
+
+def _greet_reply():
+    try:
+        return _GREETS[int(time.time()) % len(_GREETS)]
+    except Exception:
+        return _GREETS[0]
+
 @app.post("/chat")
 def chat(m: Msg, request: Request):
     uk = request.headers.get("x-gemini-key", "").strip()
@@ -2506,7 +2591,9 @@ def chat(m: Msg, request: Request):
             raw = base64.b64decode(f.data)
         except Exception:
             return JSONResponse({"reply": "الملف مش واضح، جرب تاني."})
-        if len(raw) > MAX_BYTES:
+        if len(raw) > (AUDIO_MAX if (f.mime or "").startswith("audio/") else MAX_BYTES):
+            if (f.mime or "").startswith("audio/"):
+                return JSONResponse({"reply": "🎙️ الريكورد طويل شوية — ابعت أقصر من دقيقتين وأنا أرد عليه على طول."})
             return JSONResponse({"reply": "الملف كبير (الحد 3 ميجا). جرب ملف أصغر."})
         if f.mime.startswith("audio/") and not _vaudio:
             _vaudio = (f.data, (f.mime or "audio/wav").split(";")[0])
@@ -2553,8 +2640,13 @@ def chat(m: Msg, request: Request):
         elif atts and not (m.text or "").strip():
             _shown = "📎 مرفق"
         db_save_msg(m.user_id, "user", _shown or text)
-        _mark_user(m.user_id, request.headers.get("user-agent", ""), bool(request.headers.get("x-hh-test")))
+        _bg(_mark_user, m.user_id, request.headers.get("user-agent", ""), bool(request.headers.get("x-hh-test")))
     nq0 = norm(text)
+    _quick = (not atts) and len(nq0) <= 90
+    if _quick and not m.persona and not m.reply_to.strip() and _GREET_RX.match(nq0.strip()):
+        _out = {"reply": _greet_reply(), "settings": {}, "remember": []}
+        db_save_msg(m.user_id, "model", _out["reply"])
+        return _out
     if SELFHARM_RX.search(nq0):
         _out = {"reply": "حشتني، وأنا معاك اسمعك لأي حاجة. اللي بتحس بيه ده صعب فعلا، ومحدش يستاهل يحمله لوحده. لو سمحت اعمل حاجتين دلوقتي: كلم حد قريب منك تثق فيه حالا ومتفضلش لوحدك، ولو الأفكار دي قوية أو في خطر قريب اتصل بالإسعاف فورا على 123. كمان في خط ساخن للصحة النفسية في مصر شغال 24 ساعة: 08008880700، ورقم تاني 0220816831 (المصدر: منظمة الصحة العالمية - المكتب الإقليمي لشرق المتوسط). أنا فاضيلك تحكيلي، بس دي خطوة تستاهل تعملها لنفسك.", "settings": {}, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
@@ -2618,7 +2710,7 @@ def chat(m: Msg, request: Request):
     try:
         extra = (" المستخدم لسه غير اعدادات الصوت وتم تنفيذها فعلا، اكد بجملة قصيرة." if settings else "")
         mem = ""
-        merged_mem = merge_mem(m.memory, m.user_id) if (m.user_id and SB_URL) else [x[:200] for x in (m.memory or [])[:30]]
+        merged_mem = merge_mem(m.memory, m.user_id) if (m.user_id and SB_URL and not _quick) else [x[:200] for x in (m.memory or [])[:30]]
         if merged_mem:
             mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged_mem) + ". "
         g_extra, early, sources = build_grounding_extra(text, m.persona, bool(csv_parts))
@@ -2642,11 +2734,11 @@ def chat(m: Msg, request: Request):
                 return JSONResponse({"reply": "وصلت للحد الاقصى من الرسايل بمفتاح التطبيق (%d في الساعة). اعمل مفتاحك الخاص من القائمة (استخدم مفتاح Gemini الخاص بيا) وكمّل من غير حدود، او جرب بعد شوية 🙏" % HOURLY_CAP})
             hist_.append(now)
             USAGE[cid] = hist_
-        if m.user_id and SB_URL and not atts and not csv_parts:
+        if m.user_id and SB_URL and not atts and not csv_parts and not _quick:
             db_exec(lambda: sb_req("POST", "jobs", {"user_id": m.user_id[:80], "payload": {"text": text, "persona": m.persona, "voice": m.voice, "memory": merged_mem, "history": turns[:-1][-MAX_TURNS * 2:]}, "status": "pending", "attempts": 0, "created": int(time.time())}), "job")
             jr = db_exec(lambda: sb_req("GET", "jobs?user_id=eq." + urllib.parse.quote(m.user_id) + "&status=eq.pending&order=id.desc&limit=1&select=id"), "jobid") or []
             job_id = jr[0]["id"] if jr else None
-        if (m.stream or request.query_params.get("stream")) and not atts and not pdf_intent:
+        if (m.stream or request.query_params.get("stream")) and (not atts or _atts_have_audio(atts)) and not pdf_intent:
             def gen():
                 full = ""
                 if _uk_ctx:
@@ -2669,7 +2761,7 @@ def chat(m: Msg, request: Request):
                 fout = add_sources(post_process(full, settings, m), sources)
                 fout = _attach_pdf(fout, pdf_intent, pdf_pick, extracted_docs, _gtext)
                 if job_id:
-                    db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
+                    _bg(db_exec, lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
                 yield json.dumps({"final": fout}, ensure_ascii=False) + "\n"
             return StreamingResponse(gen(), media_type="application/x-ndjson")
         try:
@@ -2701,7 +2793,7 @@ def chat(m: Msg, request: Request):
                 if m.user_id:
                     db_save_msg(m.user_id, "model", _o["reply"])
                 if job_id:
-                    db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
+                    _bg(db_exec, lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
                 return _o
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
@@ -2716,7 +2808,7 @@ def chat(m: Msg, request: Request):
     out = add_sources(post_process(reply, settings, m), sources)
     out = _attach_pdf(out, pdf_intent, pdf_pick, extracted_docs, _gtext)
     if job_id:
-        db_exec(lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
+        _bg(db_exec, lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
     return out
 
 _tc = None
@@ -4299,7 +4391,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-10:40"
+APP_VER = "2026-12-06-11:00"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
