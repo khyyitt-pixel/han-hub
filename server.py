@@ -3472,7 +3472,14 @@ def stats():
     out = {"tavily": bool(TAVILY_KEY), "visitors": 0, "visitors_today": 0}
     try:
         rows = sb_req("GET", "notes?title=like.user:*&select=title,updated_at&limit=1000") or []
-        vs = [r for r in rows if str(r.get("title") or "").startswith("user:")]
+        _seen = {}
+        for r in rows:
+            t = str(r.get("title") or "")
+            if not t.startswith("user:") or len(t) <= 5:
+                continue
+            if t not in _seen:
+                _seen[t] = r
+        vs = list(_seen.values())
         out["visitors"] = len(vs)
         try:
             from zoneinfo import ZoneInfo
@@ -4207,7 +4214,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-09:45"
+APP_VER = "2026-12-06-09:50"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
