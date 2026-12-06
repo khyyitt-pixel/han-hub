@@ -1253,6 +1253,7 @@ def make_pdf(text, title="HanHub"):
     text = re.sub(r"`([^`]*)`", r"\1", text)
     text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)
     text = re.sub(r"^\* ", "- ", text, flags=re.M)
+    text = re.sub(r"\*\*|__|`", "", text)
     _ls = [l for l in (text or "").splitlines() if not re.search(r"اتفضل|جاهز للتحميل|اضغط للتحميل|للتحميل تحت|مقدرتش أولّد", l)]
     while _ls and not _ls[-1].strip():
         _ls.pop()
@@ -1768,7 +1769,8 @@ def push_reply(user_id, preview):
         for row in subs:
             if isinstance(row.get("sub"), dict) and row["sub"].get("_dead"):
                 continue
-            send_push(row["sub"], "HanHub", "رديت على رسالتك: " + preview[:80])
+            _pv = re.sub(r"\*\*|__|`", "", str(preview or "")).strip()[:80]
+            send_push(row["sub"], "HanHub", "رديت على رسالتك: " + _pv)
     except Exception as e:
         LASTERR.append("push-reply: " + str(e)[:150])
 
@@ -3952,7 +3954,8 @@ def mail_send(b: dict = Body(...)):
 
 def _nk_ok(user_id, tok):
     """True only if this request's x-nk token belongs to user_id. Fails closed. Reserved ids ('public', short ids) never pass."""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", user_id or "") or not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", tok or ""):        return False
+    if not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", user_id or "") or not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", tok or ""):
+        return False
     h = hashlib.sha256(tok.encode()).hexdigest()
     key = "nk:" + user_id
     try:
@@ -4126,6 +4129,59 @@ def share_create(b: dict = Body(...)):
         LASTERR.append("share_create: " + str(e)[:150])
         return JSONResponse({"ok": False, "error": "save_failed"}, status_code=502)
 
+def md_html(t):
+    esc = htmllib.escape
+    txt = esc(str(t or "").replace("\r\n", "\n"))
+    codes = []
+
+    def _keep(m):
+        codes.append("<pre style='background:#0f1118;border:1px solid #2a2418;border-radius:8px;padding:8px;overflow:auto;direction:ltr;text-align:left;font-size:12.5px'>" + m.group(1).strip() + "</pre>")
+        return "\x00%d\x00" % (len(codes) - 1)
+
+    txt = re.sub(r"```([\s\S]*?)```", _keep, txt)
+    txt = re.sub(r"\*\*([^*\n]+)\*\*", r"<b>\1</b>", txt)
+    txt = re.sub(r"__([^_\n]+)__", r"<b>\1</b>", txt)
+    txt = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", txt)
+    txt = re.sub(r"\[([^\]]{1,80})\]\((https?://[^)\s]{1,300})\)", r"<a style='color:#d8b46a' href='\2' target='_blank' rel='noopener noreferrer'>\1</a>", txt)
+    txt = re.sub(r"\*\*|__", "", txt)
+    lines = txt.split("\n")
+    out = []
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        if re.match(r"^\s{0,3}\|.*\|\s*$", ln) and i + 1 < len(lines) and re.match(r"^\s*\|[\s:|-]+\|\s*$", lines[i + 1]):
+            cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+            rows = []
+            i += 2
+            while i < len(lines) and re.match(r"^\s{0,3}\|.*\|\s*$", lines[i]):
+                rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
+                i += 1
+            tb = "<table style='width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px'><tr>" + "".join("<th style='border:1px solid #3a3322;padding:6px 8px;text-align:right;background:#1b1710;color:#d8b46a'>" + c + "</th>" for c in cells) + "</tr>"
+            for r in rows:
+                tb += "<tr>" + "".join("<td style='border:1px solid #3a3322;padding:6px 8px;text-align:right'>" + c + "</td>" for c in r) + "</tr>"
+            out.append(tb + "</table>")
+            continue
+        m = re.match(r"^\s{0,3}(#{1,6})\s+(.*)$", ln)
+        if m:
+            out.append("<div style='font-size:15.5px;color:#d8b46a;font-weight:700;margin:9px 0 3px'>" + m.group(2) + "</div>")
+            i += 1
+            continue
+        m = re.match(r"^\s{0,3}[-*\u2022]\s+(.*)$", ln)
+        if m:
+            out.append("<div style='margin:2px 0;padding-inline-start:10px'>\u2022 " + m.group(1) + "</div>")
+            i += 1
+            continue
+        m = re.match(r"^\s{0,3}(\d+)[.)]\s+(.*)$", ln)
+        if m:
+            out.append("<div style='margin:2px 0;padding-inline-start:10px'>" + m.group(1) + ". " + m.group(2) + "</div>")
+            i += 1
+            continue
+        out.append(ln)
+        i += 1
+    txt = "<br>".join(out)
+    txt = re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m.group(1))], txt)
+    return txt
+
 @app.get("/s/{sid}", response_class=HTMLResponse)
 def share_page(sid: str):
     try:
@@ -4143,7 +4199,7 @@ def share_page(sid: str):
         side = "flex-start" if m.get("r") == "u" else "flex-end"
         bg = "#1d2b1e" if m.get("r") == "u" else "#161922"
         tm = esc(m.get("time") or "")
-        txt = esc(m.get("t") or "").replace("\n", "<br>")
+        txt = md_html(m.get("t") or "")
         bubbles.append("<div style='display:flex;justify-content:%s;margin:8px 0'><div style='max-width:80%%;background:%s;border:1px solid rgba(216,180,106,.22);border-radius:14px;padding:10px 14px'><div style='font-size:11px;color:#8a6a2c;margin-bottom:4px'>%s</div><div style='font-size:14.5px;line-height:1.7'>%s</div><div style='font-size:10px;color:#9a8f6f;margin-top:4px'>%s</div></div></div>" % (side, bg, who, txt, tm))
     title = esc(row.get("title") or "محادثة HanHub")
     date = esc(str(row.get("created_at") or "")[:10])
@@ -4396,7 +4452,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-12:00"
+APP_VER = "2026-12-06-14:50"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -5303,4 +5359,3 @@ def sw():
 def index():
     html = (BASE / "index.html").read_text(encoding="utf-8").replace("__HH_BUILD__", APP_VER)
     return HTMLResponse(html, headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache", "Expires": "0"})
-
