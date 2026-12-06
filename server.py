@@ -2394,7 +2394,9 @@ def sweep_generate(p, user_id):
 
 @app.get("/sync")
 def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
-    if not user_id or not SB_URL:
+    if not user_id:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    if not SB_URL:
         return {"messages": [], "now": int(time.time())}
     if not _nk_ok(user_id, request.headers.get("x-nk", "")):
         return JSONResponse(NOTES_DENIED, status_code=403)
@@ -2779,7 +2781,7 @@ def tts(r: TTSReq):
     _t0 = time.time()
     for model in TTS_MODELS[:1]:
         for attempt in range(2):
-            if time.time() - _t0 > 22:
+            if time.time() - _t0 > 12:
                 break
             try:
                 resp = tts_client().models.generate_content(model=model, contents=prompt, config=cfg)
@@ -3980,7 +3982,7 @@ def quran_audio(name: str = ""):
 @app.get("/reminders")
 def reminders_list(request: Request, user_id: str = ""):
     if not user_id:
-        return {"rems": []}
+        return JSONResponse(NOTES_DENIED, status_code=403)
     if not _nk_ok(user_id, request.headers.get("x-nk", "")):
         return JSONResponse(NOTES_DENIED, status_code=403)
     try:
@@ -4183,7 +4185,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-02:30"
+APP_VER = "2026-12-06-09:30"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
