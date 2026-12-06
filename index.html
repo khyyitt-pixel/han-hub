@@ -96,7 +96,7 @@ input.t{flex:1;min-width:0;padding:12px 8px;border:0;background:transparent;colo
 .gc input{padding:12px;border-radius:12px;border:1px solid var(--line);background:#0d0f15;color:#eee;font-size:15px;outline:none;direction:ltr}
 .gc button,.gc a.b{padding:12px;border-radius:12px;border:1px solid var(--gold);background:transparent;color:var(--gold2);font-size:15px;cursor:pointer;text-align:center;text-decoration:none}
 .gc .pr{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#201806;border:0;font-weight:700}.gc .gg{display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px;padding:14px;background:#fff;color:#202124;border:0}.gc .sm2{padding:8px;font-size:13px;border-color:#3a3322;color:#cbbf9e}.gc .sm{border:0;font-size:13px;color:#8d8467}
-.mdh{margin:6px 0 3px;font-size:15.5px;color:#f2d77c;font-weight:700}.mdp{margin:3px 0;line-height:1.75}.mdl{margin:4px 0;padding-inline-start:18px}.mdl li{margin:2px 0;line-height:1.7}.mdhr{height:1px;background:#2a2418;margin:8px 0}code.ic{background:#14141c;border:1px solid #2a2418;border-radius:6px;padding:0 4px;font-size:13px}.tx a{color:#f2d77c;text-decoration:underline}.tx strong{color:#fff4d0}
+.mdh{margin:6px 0 3px;font-size:15.5px;color:#f2d77c;font-weight:700}.mdp{margin:3px 0;line-height:1.75}.mdl{margin:4px 0;padding-inline-start:18px}.mdl li{margin:2px 0;line-height:1.7}.mdhr{height:1px;background:#2a2418;margin:8px 0}.mdt{width:100%;border-collapse:collapse;margin:6px 0;font-size:13.5px}.mdt th,.mdt td{border:1px solid #3a3322;padding:6px 8px;text-align:right;vertical-align:top}.mdt th{background:#1b1710;color:#f2d77c;font-weight:700}.mdq{border-inline-start:3px solid #6b5a22;padding:2px 10px;margin:4px 0;color:#cfc6ab}code.ic{background:#14141c;border:1px solid #2a2418;border-radius:6px;padding:0 4px;font-size:13px}.tx a{color:#f2d77c;text-decoration:underline}.tx strong{color:#fff4d0}
 </style>
 <style id="ui4">
 /* ===== الاتجاه ٤: واجهة بحركة =====
@@ -315,9 +315,29 @@ if(vv){vv.addEventListener("resize",fit);vv.addEventListener("scroll",function()
 window.addEventListener("focusin",function(e){if(e.target&&e.target.id==="t")setTimeout(fit,250)});
 var stick=true;log.addEventListener("scroll",function(){stick=log.scrollHeight-log.scrollTop-log.clientHeight<160},{passive:true});try{new MutationObserver(function(){var l=log.lastElementChild;if(stick||(l&&l.classList.contains("u")))scroll()}).observe(log,{childList:true,subtree:true,characterData:true})}catch(e){}})();
 function meta(c,time,tick){return '<div class="meta">'+HA+'<span>'+time+'</span>'+(tick?'<span class="tick">✓✓</span>':"")+'<span class="cpy" title="نسخ الرسالة">📋</span>'+(c==="b"?'<span class="dn" title="الرد مش دقيق">👎</span>':"")+'</div>'}
+function mdNorm(s){
+  s=String(s==null?"":s).replace(/\r\n?/g,"\n");
+  s=s.replace(/\*\*([\s\S]*?)\*\*/g,function(m,c){return c.indexOf("\n")>=0?"**"+c.replace(/\s*\n\s*/g," ")+"**":m});
+  s=s.replace(/__([\s\S]*?)__/g,function(m,c){return c.indexOf("\n")>=0?"__"+c.replace(/\s*\n\s*/g," ")+"__":m});
+  return s;
+}
+function mdTidy(host){
+  try{
+    var w=document.createTreeWalker(host,NodeFilter.SHOW_TEXT,null),ns=[],n;
+    while((n=w.nextNode()))ns.push(n);
+    for(var i=0;i<ns.length;i++){
+      var x=ns[i],p=x.parentNode;
+      if(p&&(p.nodeName==="CODE"||p.nodeName==="PRE"))continue;
+      var t=x.nodeValue||"";
+      if(t.indexOf("*")<0&&t.indexOf("__")<0)continue;
+      var c=t.replace(/\*{2,}/g,"").replace(/_{2,}/g,"");
+      if(c!==t)x.nodeValue=c;
+    }
+  }catch(e){}
+}
 function mdInline(line){
   const out=document.createDocumentFragment();
-  const re=/(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]{1,80}\]\([^)\s]{1,300}\)|\*[^*\n]+\*)/g;
+  const re=/(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\[[^\]]{1,80}\]\([^)\s]{1,300}\)|\*[^*\n]+\*)/g;
   let last=0,m;
   while((m=re.exec(line))!==null){
     if(m.index>last)out.appendChild(document.createTextNode(line.slice(last,m.index)));
@@ -333,36 +353,52 @@ function mdInline(line){
   if(last<line.length)out.appendChild(document.createTextNode(line.slice(last)));
   return out;
 }
+function mdCells(l){return l.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(function(x){return x.trim()})}
 function mdBlock(seg,host){
   const lines=String(seg).split("\n");
   let list=null;
   const flush=()=>{list=null};
-  lines.forEach(raw=>{
-    const line=raw.replace(/\s+$/,"");
-    if(!line.trim()){flush();return}
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].replace(/\s+$/,"");
+    if(!line.trim()){flush();continue}
     let m;
-    if((m=/^\s{0,3}(#{1,6})\s+(.*)$/.exec(line))){const h=document.createElement(m[1].length<=2?"h3":"h4");h.className="mdh";h.appendChild(mdInline(m[2]));host.appendChild(h);flush();return}
-    if(/^\s{0,3}([-*_])\1{2,}\s*$/.test(line)){const hr=document.createElement("div");hr.className="mdhr";host.appendChild(hr);flush();return}
-    if((m=/^\s{0,3}[-*•]\s+(.*)$/.exec(line))||(m=/^\s{0,3}\d+[.)]\s+(.*)$/.exec(line))){
+    if(/^\s{0,3}\|.*\|\s*$/.test(line)&&i+1<lines.length&&/^\s*\|[\s:|-]+\|\s*$/.test(lines[i+1])){
+      const tb=document.createElement("table");tb.className="mdt";
+      const hd=document.createElement("tr");
+      mdCells(line).forEach(function(c){const th=document.createElement("th");th.appendChild(mdInline(c));hd.appendChild(th)});
+      tb.appendChild(hd);
+      i+=1;
+      while(i+1<lines.length&&/^\s*\|.*\|\s*$/.test(lines[i+1])){
+        i+=1;
+        const tr2=document.createElement("tr");
+        mdCells(lines[i]).forEach(function(c){const td=document.createElement("td");td.appendChild(mdInline(c));tr2.appendChild(td)});
+        tb.appendChild(tr2);
+      }
+      host.appendChild(tb);flush();continue;
+    }
+    if((m=/^\s{0,3}(#{1,6})\s+(.*)$/.exec(line))){const h=document.createElement(m[1].length<=2?"h3":"h4");h.className="mdh";h.appendChild(mdInline(m[2]));host.appendChild(h);flush();continue}
+    if(/^\s{0,3}([-*_])\1{2,}\s*$/.test(line)){const hr=document.createElement("div");hr.className="mdhr";host.appendChild(hr);flush();continue}
+    if((m=/^\s{0,3}>\s?(.*)$/.exec(line))){const q=document.createElement("div");q.className="mdq";q.appendChild(mdInline(m[1]));host.appendChild(q);flush();continue}
+    if((m=/^\s{0,3}[-*\u2022]\s+(.*)$/.exec(line))||(m=/^\s{0,3}\d+[.)]\s+(.*)$/.exec(line))){
       if(!list||list.tagName!=="UL"){list=document.createElement("ul");list.className="mdl";host.appendChild(list)}
-      const li=document.createElement("li");li.appendChild(mdInline(m[1]));list.appendChild(li);return}
+      const li=document.createElement("li");li.appendChild(mdInline(m[1]));list.appendChild(li);continue}
     flush();
     const p=document.createElement("div");p.className="mdp";p.appendChild(mdInline(line));host.appendChild(p);
-  });
+  }
 }
 function renderRich(w,text){
-  const src=String(text==null?"":text);
+  const src=mdNorm(text);
   w.textContent="";
-  if(src.indexOf("```")<0){mdBlock(src,w);return}
+  if(src.indexOf("```")<0){mdBlock(src,w);mdTidy(w);return}
   const parts=src.split("```");
   parts.forEach((seg,i)=>{
     if(i%2===1){
       let body=seg.replace(/^[a-zA-Z0-9_+-]*\n/,"").replace(/\n$/,"");
       const pre=document.createElement("pre");pre.className="cb";
       const hd=document.createElement("div");hd.className="cbh";
-      const lab=document.createElement("span");lab.textContent="كود";
-      const btn=document.createElement("button");btn.type="button";btn.className="cbc";btn.textContent="نسخ";
-      btn.onclick=()=>{try{navigator.clipboard.writeText(body).then(()=>{btn.textContent="اتنسخ ✓";setTimeout(()=>btn.textContent="نسخ",1500)})}catch(e){}};
+      const lab=document.createElement("span");lab.textContent="\u0643\u0648\u062f";
+      const btn=document.createElement("button");btn.type="button";btn.className="cbc";btn.textContent="\u0646\u0633\u062e";
+      btn.onclick=()=>{try{navigator.clipboard.writeText(body).then(()=>{btn.textContent="\u0627\u062a\u0646\u0633\u062e \u2713";setTimeout(()=>{btn.textContent="\u0646\u0633\u062e"},1500)})}catch(e){}};
       hd.appendChild(lab);hd.appendChild(btn);
       const code=document.createElement("code");code.textContent=body;
       pre.appendChild(hd);pre.appendChild(code);w.appendChild(pre);
@@ -370,6 +406,7 @@ function renderRich(w,text){
       mdBlock(seg,w);
     }
   });
+  mdTidy(w);
 }
 function mdx(t){try{return String(t==null?"":t).replace(/\*\*([^*]+)\*\*/g,"$1").replace(/__([^_]+)__/g,"$1").replace(/`([^`]+)`/g,"$1").replace(/^[ \t]*[*\u2022][ \t]+/gm,"\u2022 ").replace(/^#{1,6}[ \t]*/gm,"").replace(/\*{2,}/g,"")}catch(e){return String(t||"")}}
 function add(txt,c,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
@@ -486,7 +523,7 @@ async function showChat(){const my=++sc;freeAudioUrls();stopAnims();log.innerHTM
       if(e.type==="voice"&&e.aid){let bl=await idbGet(e.aid);if(my!==sc)return;if(!bl&&navigator.onLine){try{const vr=await fetch("/voice?user_id="+encodeURIComponent(localStorage.getItem("uid")||"")+"&aid="+encodeURIComponent(e.aid),{headers:{"x-nk":window.hhnk()}});if(vr.ok){const vj=await vr.json();if(vj&&vj.b64){const vb=Uint8Array.from(atob(vj.b64),function(ch){return ch.charCodeAt(0)});bl=new Blob([vb],{type:vj.mime||"audio/wav"});idbPut(e.aid,bl)}}}catch(x){}}if(my!==sc)return;if(bl){const bb=(bl.type?bl:new Blob([bl],{type:"audio/webm"}));addVoice(c,URL.createObjectURL(bb),e.peaks||[],e.dur||0,e.t,c==="b"?e.text:null);_tagQ(e,hi2);continue}add("🎙️ "+(e.text||"رسالة صوتية"),c,e.t);_tagQ(e,hi2);continue}
       if(e.anim){const bl=await idbGet(e.anim);if(my!==sc)return;if(bl){try{addAnim(c,JSON.parse(bl),e.text||"",e.t)}catch(x){}}_tagQ(e,hi2);continue}
     }catch(x){}
-    add(e.text,c,(e.pend&&c==="u")?((e.t||"")+" ⏳"):e.t);_tagQ(e,hi2)}}
+    const _rt=add(e.text,c,(e.pend&&c==="u")?((e.t||"")+" ⏳"):e.t);if(c==="b"&&_rt){try{renderRich(_rt,e.text)}catch(x){}}_tagQ(e,hi2)}}
 showChat();
 let pends=[],lastImg=null,mode=localStorage.getItem("mode")||"text";
 function stat(){}
@@ -1861,4 +1898,4 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
 
 </script>
 </body>
-</html>
+   </html>
