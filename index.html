@@ -1500,9 +1500,15 @@ if(Notification.permission==="default"){const p=await Notification.requestPermis
 window.__pushState="nosub";
 let uid=(window.hhUid?window.hhUid():(localStorage.getItem("uid")||""))
 const b64=s=>{const p="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob((s+p).replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))};
+const _want=b64(j.key);
+const _sameKey=(sb)=>{try{const k=sb&&sb.options&&sb.options.applicationServerKey;if(!k)return false;const cur=new Uint8Array(k);if(cur.length!==_want.length)return false;for(let i=0;i<cur.length;i++){if(cur[i]!==_want[i])return false}return true}catch(e){return false}};
 let sub=await reg.pushManager.getSubscription();
-if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(j.key)});
-try{const _pr=await fetch("/push-sub",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid,sub:sub.toJSON()})});const _pj=await _pr.json();window.__pushState=(_pj&&_pj.ok)?"ok":"nosub"}catch(e){window.__pushState="nosub"}
+if(sub&&!_sameKey(sub)){try{await sub.unsubscribe()}catch(e){};sub=null}
+if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:_want});
+const _post=async()=>{const r=await fetch("/push-sub",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid,sub:sub.toJSON()})});return await r.json()};
+try{let _pj=await _post();
+  if(_pj&&_pj.dead){try{await sub.unsubscribe()}catch(e){};sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:_want});_pj=await _post()}
+  window.__pushState=(_pj&&_pj.ok)?"ok":"nosub"}catch(e){window.__pushState="nosub"}
 try{const _ml=JSON.parse(localStorage.getItem("mailaccts")||"[]");for(const _a of _ml){const _k=localStorage.getItem("mailkey:"+_a.id)||_a.key||"";if(_a.id&&_k)await fetch("/mail/watch-subscribe",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account_id:_a.id,mail_key:_k,sub:sub.toJSON()})})}}catch(e){}
 }catch(e){}})();
 
