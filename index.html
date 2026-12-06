@@ -538,7 +538,10 @@ async function startRec(){
     mr.ondataavailable=e=>chunks.push(e.data);
     mr.onstop=async()=>{st.getTracks().forEach(x=>x.stop());clearInterval(tm);rt.style.display="none";tr.style.display="none";clip.style.display="";t.style.display="";act.classList.remove("rec");mr=null;upd();if(cancelled)return;
       try{const ac=dac();const buf=await ac.decodeAudioData(await new Blob(chunks).arrayBuffer());
-        const w=wav(buf);const _wb=new Blob([w],{type:"audio/wav"});send("",[{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"}],{src:URL.createObjectURL(_wb),peaks:peaksOf(buf),dur:buf.duration,blob:_wb});}
+        let _ab=buf;
+        try{const _SR=16000,_MX=90;const _oc=(buf.duration>_MX)?new OfflineAudioContext(1,Math.ceil(_MX*_SR),_SR):new OfflineAudioContext(1,Math.max(1,Math.ceil(buf.duration*_SR)),_SR);const _s=_oc.createBufferSource();_s.buffer=buf;_s.connect(_oc.destination);if(buf.duration>_MX)_s.start(0,Math.max(0,buf.duration-_MX),_MX);else _s.start(0);_ab=await _oc.startRendering()}
+        catch(_e){try{if(buf.duration>60){const _d=buf.getChannelData(0),_n=Math.min(_d.length,60*buf.sampleRate),_o=new Float32Array(Math.ceil(_n/3));for(let i=0;i<_o.length;i++)_o[i]=_d[i*3]||0;const _sr3=buf.sampleRate/3;_ab={getChannelData:()=>_o,sampleRate:_sr3,length:_o.length,duration:_o.length/_sr3}}}catch(_e2){}}
+        const w=wav(_ab);const _wb=new Blob([w],{type:"audio/wav"});send("",[{mime:"audio/wav",data:b64(w),name:"رسالة صوتية"}],{src:URL.createObjectURL(_wb),peaks:peaksOf(buf),dur:buf.duration,blob:_wb});}
       catch(e){try{const raw=await new Blob(chunks).arrayBuffer();const mt=((chunks[0]&&chunks[0].type)||"audio/webm").split(";")[0];const _rb=new Blob([raw],{type:mt});send("",[{mime:mt.startsWith("audio/")?mt:"audio/webm",data:b64(raw),name:"رسالة صوتية"}],{src:URL.createObjectURL(_rb),peaks:new Array(34).fill(0.35),dur:0,blob:_rb})}catch(e2){add("مقدرتش أقرا التسجيل، جرب تاني.","b")}}};
     mr.start();t0=Date.now();t.style.display="none";clip.style.display="none";tr.style.display="";rt.style.display="flex";rt.textContent="0:00";tm=setInterval(()=>rt.textContent=fmt((Date.now()-t0)/1000),250);
     act.classList.add("rec");act.innerHTML=SEND_SVG;act.title="ابعت"}
@@ -713,10 +716,15 @@ async function speak(w,text){
   }catch(e){voiceFallback(w,text)}
   return null}
 async function send(v,fl,voice){
-  if(window.__sending)return;
+  if(window.__sending){
+    window.__sq=window.__sq||[];window.__sq.push({v:v,fl:fl,voice:voice});
+    if(window.__sq.length>6)window.__sq=window.__sq.slice(-6);
+    try{window.hhToast("وصلت ✅ هرد عليها أول ما أخلص اللي قبله ⏳")}catch(e){}
+    return;
+  }
   window.__sending=true;
   try{return await sendInner(v,fl,voice)}
-  finally{window.__sending=false}
+  finally{window.__sending=false;var _n=(window.__sq||[]).shift();if(_n)setTimeout(function(){send(_n.v,_n.fl,_n.voice)},150)}
 }
 async function sendInner(v,fl,voice){
   window.__sending=true;
@@ -729,7 +737,7 @@ async function sendInner(v,fl,voice){
   if(srcs.length)urow=addImageCap("u",srcs,cap,time);else if(cap){const _tx=add(cap,"u",time);urow=_tx.closest(".row")}
   if(window.__rpq&&urow){const q=window.__rpq;const _m=urow.querySelector(".m");if(_m){const qb=buildQuote(q);_m.prepend(qb);attachThumb(qb,document.querySelector('.row[data-hi="'+q.rid+'"]'))}window.__qpend={t:q.t,c:q.c,rid:q.rid,img:q.img};window.__rpq=null}}
   try{window.__bumpStreak&&window.__bumpStreak()}catch(e){}
-  const w=add("...","b");w.classList.add("typing");const _wr=w.closest(".row");if(_wr)_wr.dataset.cid=c0;const setw=t=>{if(sameChat())w.textContent=mdx(t)};
+  const w=add(voice?"🎧 بسمعك…":"...","b");w.classList.add("typing");const _wr=w.closest(".row");if(_wr)_wr.dataset.cid=c0;const setw=t=>{if(sameChat())w.textContent=mdx(t)};
   try{const pb=document.createElement("div");pb.className="pbar";const pt=document.createElement("span");pt.textContent="بفكر… 0ث";
     const px=document.createElement("button");px.type="button";px.textContent="إلغاء";
     pb.appendChild(pt);pb.appendChild(px);w.parentElement.appendChild(pb);
@@ -762,6 +770,7 @@ async function sendInner(v,fl,voice){
     {try{var _w2=document.getElementById("welcomeRow");if(_w2)_w2.style.display="none"}catch(e){}const tc=C0();tc.msgs.push(uE);tc.msgs=tc.msgs.slice(-800);tc.ts=Date.now();if(tc.title==="محادثة جديدة"){tc.title=(label||"").replace(/^[🎤📎]\s*/u,"");tc.title=cp(tc.title,32)||"محادثة"}if(tc.id===curId)hist=tc.msgs;localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon();renderList()}
     if(!navigator.onLine){w.classList.remove("typing");setw("📶 مفيش نت دلوقتي — رسالتك محفوظة وهتتبعت لوحدها أول ما النت يرجع 🙏");scroll();return}
     let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();window.__ac=ac;const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
+      if(r.status===413||r.status===400){clearTimeout(to);try{const _ej=await r.json();if(_ej&&_ej.reply)j=_ej}catch(_e){}if(!j){w.classList.remove("typing");setw("🎙️ الريكورد/الملف طويل شوية ومارضيش يتبعت — جرب حاجة أقصر شوية 🙏");scroll();return}}
       if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true;
         for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
           while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line)continue;try{const o=JSON.parse(line);
