@@ -284,10 +284,10 @@ if(false){}
 localStorage.setItem("lastAct",Date.now());
 setInterval(()=>localStorage.setItem("lastAct",Date.now()),30000);document.addEventListener("visibilitychange",()=>localStorage.setItem("lastAct",Date.now()));
 let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
-function dvDedupe(a){const o=[];for(let i=0;i<a.length;i++){const m=a[i],p=o[o.length-1];if(p&&p.role===m.role&&(p.text||"")===(m.text||"")&&(p.type==="voice"||m.type==="voice")){if(m.type==="voice")o[o.length-1]=m;continue}o.push(m)}return o}
+function dvDedupe(a){const o=[];for(let i=0;i<a.length;i++){const m=a[i],p=o[o.length-1];if(p&&p.role===m.role&&(p.text||"")===(m.text||"")&&(p.type==="voice"||m.type==="voice")){if(m.type==="voice")o[o.length-1]=m;continue}if(p&&p.role===m.role&&p.type==="voice"&&m.type==="voice"&&(p.text||"")===(m.text||"")){continue}o.push(m)}return o}
 function saveChats(){hist=dvDedupe(hist);localStorage.setItem("lastAct",Date.now());cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
 const cp=(s,n)=>Array.from(s).slice(0,n).join("");
-window.__HH_BUILD="__HH_BUILD__";window.__HH_PATCH="p3";try{console.log("HanHub build "+window.__HH_BUILD+"."+window.__HH_PATCH)}catch(e){}try{fetch("/version",{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){try{if(j&&j.v&&j.v!==window.__HH_BUILD){var k="rl:"+j.v;if(sessionStorage.getItem(k)!=="1"){sessionStorage.setItem(k,"1");location.reload()}}}catch(e){}}).catch(function(){})}catch(e){}
+window.__HH_BUILD="__HH_BUILD__";window.__HH_PATCH="p3";try{console.log("HanHub build "+window.__HH_BUILD+"."+window.__HH_PATCH)}catch(e){}try{fetch("/version",{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){try{window.__HH_LATEST=(j&&j.v)||window.__HH_BUILD}catch(e){}}).catch(function(){})}catch(e){}
 function hdrs(){let cid=localStorage.getItem("cid");if(!cid){cid=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now());localStorage.setItem("cid",cid)}const o={"Content-Type":"application/json","X-Client-Id":cid};const k=localStorage.getItem("ukey");if(k&&k!=="server")o["X-Gemini-Key"]=k;try{o["x-nk"]=window.hhnk()}catch(e){}return o}
 const SB_URL="https://jbshqneilsfkgfunheoe.supabase.co",SB_KEY="sb_publishable_NCZdYIS8l3u32HLzYqvf5g_upy7eBi4";
 let sb=null,user=null;
@@ -686,18 +686,34 @@ function addAnim(c,frames,cap,time){
     }catch(e){dl.textContent="التسجيل مش متاح هنا";dl.disabled=false}
   };
   return r}
-function voiceFallback(w,text){try{w.dataset.vfallback="1";w.classList.remove("typing");w.textContent="";try{renderRich(w,text);poemActions(w,text)}catch(e){w.textContent=text}}catch(e){}}
+function voiceFallback(w,text){try{w.dataset.vfallback="1";w.classList.remove("typing");w.textContent="";try{renderRich(w,text);poemActions(w,text)}catch(e){w.textContent=text}const n=document.createElement("div");n.style.cssText="font-size:11.5px;color:#9a8f6f;margin-bottom:4px";n.textContent="🔇 خدمة الصوت مشغولة دلوقتي — الرد مكتوب:";w.prepend(n)}catch(e){}}
+async function _voiceRow(row0,w,tj,text,late){
+  if(late&&(!row0||!row0.parentNode))return null;
+  const x=await wavPeaksFromB64(tj.audio);
+  const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));
+  const bl=new Blob([bytes],{type:"audio/wav"});
+  const aid="a"+Date.now()+"b";
+  await idbPut(aid,bl);
+  addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);
+  const r0=(row0&&row0.parentNode)?row0:(w&&w.closest?w.closest(".row"):null);
+  if(r0&&r0.parentNode)r0.remove();
+  if(late){try{const tc=C0();const lm=tc.msgs[tc.msgs.length-1];if(lm&&lm.role==="model"&&(lm.text||"")===text){lm.type="voice";lm.aid=aid;lm.dur=x.dur;lm.peaks=x.peaks;localStorage.setItem("chats2",JSON.stringify(chats))}}catch(e){}}
+  return {type:"voice",aid:aid,dur:x.dur,peaks:x.peaks}}
 async function speak(w,text){
   if(!w||w.dataset.spoken==="1")return null;w.dataset.spoken="1";
   const _dn=+(localStorage.getItem("ttsDown")||0);
   if(_dn&&Date.now()-_dn<300000){voiceFallback(w,text);return null}
+  const row0=w.closest(".row");
   w.textContent="🎙️ بسجل رد صوتي...";w.classList.add("typing");
-  try{let tj=null;const _ac=new AbortController();let _aborted=false;const _to=setTimeout(()=>{_aborted=true;try{_ac.abort()}catch(e){}},25000);
-    try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text,voice:vsel}),signal:_ac.signal});tj=await tr.json()}catch(e){tj=null}
-    clearTimeout(_to);
-    if(!_aborted&&(!tj||!tj.audio)){try{localStorage.setItem("ttsDown",String(Date.now()))}catch(e){}}
-    if(tj&&tj.audio){const x=await wavPeaksFromB64(tj.audio);const bytes=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0));const row=w.closest(".row");const bl=new Blob([bytes],{type:"audio/wav"});const aid="a"+Date.now()+"b";await idbPut(aid,bl);addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);row.remove();return {type:"voice",aid:aid,dur:x.dur,peaks:x.peaks}}
-    else{voiceFallback(w,text)}}catch(e){voiceFallback(w,text)}return null}
+  try{
+    const p=fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text,voice:vsel})}).then(r=>r.json()).catch(()=>null);
+    const tj=await Promise.race([p,new Promise(r=>setTimeout(()=>r(null),6000))]);
+    if(tj&&tj.audio){try{return await _voiceRow(row0,w,tj,text,false)}catch(e){voiceFallback(w,text);return null}}
+    try{localStorage.setItem("ttsDown",String(Date.now()))}catch(e){}
+    voiceFallback(w,text);
+    p.then(async late=>{if(late&&late.audio){try{await _voiceRow(row0,w,late,text,true)}catch(e){}}});
+  }catch(e){voiceFallback(w,text)}
+  return null}
 async function send(v,fl,voice){
   if(window.__sending)return;
   window.__sending=true;
