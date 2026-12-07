@@ -566,7 +566,7 @@ function buildQuote(q){const d=document.createElement("div");d.className="qte";d
  return d}
 function attachThumb(d,row){const im=row?row.querySelector("img.pic"):null;if(im&&im.src){const th=document.createElement("img");th.className="qth";th.src=im.src;d.appendChild(th)}}
 function _tagQ(e,hi){const rEl=log.lastElementChild;if(!rEl||!rEl.classList.contains("row"))return;rEl.dataset.hi=String(hi);if(e.q){const m=rEl.querySelector(".m");if(m){const qb=buildQuote(e.q);m.prepend(qb);attachThumb(qb,document.querySelector('.row[data-hi="'+e.q.rid+'"]'))}}}
-async function showChat(){const my=++sc;freeAudioUrls();stopAnims();log.innerHTML="";add("أهلاً! أنا HanHub، مساعدك الشخصي. ابعت محاضرة وملخصهالك، أو اسألني أي حاجة 👋","b");try{var _wr=log.lastElementChild;if(_wr){_wr.id="welcomeRow";if(hist.length)_wr.style.display="none"}}catch(e){}
+async function showChat(){if(window.__sending){clearTimeout(window.__rcs);window.__rcs=setTimeout(function(){try{showChat()}catch(e){}},900);return}const my=++sc;freeAudioUrls();stopAnims();log.innerHTML="";add("أهلاً! أنا HanHub، مساعدك الشخصي. ابعت محاضرة وملخصهالك، أو اسألني أي حاجة 👋","b");try{var _wr=log.lastElementChild;if(_wr){_wr.id="welcomeRow";if(hist.length)_wr.style.display="none"}}catch(e){}
   for(let hi2=Math.max(0,window.__showAll?0:hist.length-200);hi2<hist.length;hi2++){const e=hist[hi2];if(my!==sc)return;const c=e.role==="user"?"u":"b";
     try{
       if(e.imgs&&e.imgs.length){const srcs=[];for(const k of e.imgs){const bl=await idbGet(k);if(my!==sc)return;if(bl)srcs.push(URL.createObjectURL(bl))}const cap=(e.text&&!/^📎/.test(e.text))?e.text:"";addImageCap(c,srcs,cap,e.t);_tagQ(e,hi2);continue}
@@ -785,8 +785,14 @@ async function _voiceRow(row0,w,tj,text,late){
   const aid="a"+Date.now()+"b";
   await idbPut(aid,bl);
   const live=(row0&&row0.parentNode)?row0:null;
-  if(live){addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);live.remove()}
-  if(late){try{const tc=C0();const lm=tc.msgs[tc.msgs.length-1];if(lm&&lm.role==="model"&&(lm.text||"")===text){lm.type="voice";lm.aid=aid;lm.dur=x.dur;lm.peaks=x.peaks;localStorage.setItem("chats2",JSON.stringify(chats))}}catch(e){}}
+  const dup=(function(){const cs=[...log.children].slice(-3);for(let i=cs.length-1;i>=0;i--){const r=cs[i];if(r&&r.classList&&r.classList.contains("row")&&r.classList.contains("b")&&!r.querySelector(".vc")){const t2=r.querySelector(".tx");if(t2&&t2.textContent===text)return r}}return null})();
+  if(live||dup){
+    addVoice("b",URL.createObjectURL(bl),x.peaks,x.dur,hm(new Date()),text);
+    if(live)live.remove();
+    if(dup&&dup!==live)dup.remove();
+    try{[...log.children].slice(-3).forEach(function(r){if(r.classList&&r.classList.contains("row")&&r.classList.contains("b")&&!r.querySelector(".vc")){const t2=r.querySelector(".tx");if(t2&&t2.textContent===text)r.remove()}})}catch(e){}
+  }
+  if(late){try{const tc=C0();const lm=tc.msgs[tc.msgs.length-1];if(lm&&lm.role==="model"&&(lm.text||"")===text){lm.type="voice";lm.aid=aid;lm.dur=x.dur;lm.peaks=x.peaks;for(let i=tc.msgs.length-2;i>=0;i--){const m2=tc.msgs[i];if(m2.role==="model"&&(m2.text||"")===text){tc.msgs.splice(i,1)}else break}localStorage.setItem("chats2",JSON.stringify(chats))}}catch(e){}}
   return {type:"voice",aid:aid,dur:x.dur,peaks:x.peaks}}
 async function speak(w,text){
   if(!w||w.dataset.spoken==="1")return null;w.dataset.spoken="1";
