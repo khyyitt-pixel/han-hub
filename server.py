@@ -3488,7 +3488,18 @@ def visit(b: dict = Body(...)):
     if not uid:
         return {"ok": False}
     _bld = str(b.get("build") or "")[:40]
-    if _bld and re.fullmatch(r"[A-Za-z0-9_-]{12,64}", uid):
+    _today = ""
+    try:
+        _tz = None
+        try:
+            from zoneinfo import ZoneInfo
+            _tz = ZoneInfo("Africa/Cairo")
+        except Exception:
+            _tz = None
+        _today = (datetime.now(_tz) if _tz else datetime.now(timezone.utc)).date().isoformat()
+    except Exception:
+        _today = ""
+    if re.fullmatch(r"[A-Za-z0-9_-]{12,64}", uid):
         try:
             _r0 = sb_req("GET", "notes?title=eq." + urllib.parse.quote("user:" + uid) + "&select=id,body&limit=1") or []
             if _r0:
@@ -3499,9 +3510,16 @@ def visit(b: dict = Body(...)):
                     _inf = {}
                 if not isinstance(_inf, dict):
                     _inf = {}
-                if _inf.get("build") != _bld:
+                _chg = False
+                if _bld and _inf.get("build") != _bld:
                     _inf["build"] = _bld
                     _inf["build_at"] = int(time.time())
+                    _chg = True
+                if _today and _inf.get("last_day") != _today:
+                    _inf["last_day"] = _today
+                    _inf["last_seen"] = int(time.time())
+                    _chg = True
+                if _chg:
                     sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(_r0[0].get("id") or "")), {"body": json.dumps(_inf, ensure_ascii=False)})
         except Exception as e:
             LASTERR.append("visit_build: " + str(e)[:120])
@@ -3681,7 +3699,7 @@ def diag_tavily():
 def stats():
     out = {"tavily": bool(TAVILY_KEY), "visitors": 0, "visitors_today": 0}
     try:
-        rows = sb_req("GET", "notes?title=like.user:*&select=title,updated_at&limit=1000") or []
+        rows = sb_req("GET", "notes?title=like.user:*&select=title,updated_at,body&limit=1000") or []
         _seen = {}
         for r in rows:
             t = str(r.get("title") or "")
@@ -3704,8 +3722,28 @@ def stats():
                 return (d.astimezone(tz) if tz else d).date()
             except Exception:
                 return None
+        def _bd(x):
+            try:
+                v = json.loads(str(x or "") or "{}")
+                return v if isinstance(v, dict) else {}
+            except Exception:
+                return {}
         today = datetime.now(tz).date() if tz else datetime.now(timezone.utc).date()
-        out["visitors_today"] = len([r for r in vs if _day(r.get("updated_at")) == today])
+        _n = 0
+        for r in _seen.values():
+            _u = str(r.get("title") or "")[5:]
+            if _u == OWNER_UID or _u in TEST_UIDS:
+                continue
+            _info = _bd(r.get("body"))
+            if _info.get("test"):
+                continue
+            _ld = str(_info.get("last_day") or "")
+            if _ld:
+                if _ld == today.isoformat():
+                    _n += 1
+            elif _day(r.get("updated_at")) == today:
+                _n += 1
+        out["visitors_today"] = _n
     except Exception as e:
         LASTERR.append("stats: " + str(e)[:150])
     return out
