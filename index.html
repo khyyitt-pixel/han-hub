@@ -891,7 +891,7 @@ async function sendInner(v,fl,voice){
       try{window.__pcancel&&window.__pcancel()}catch(e){}
       const wantVoice=((localStorage.getItem("mode")||mode)==="voice"&&!busy&&j.reply&&sameChat());
       if(!wantVoice&&sameChat()){renderRich(w,j.reply);poemActions(w,j.reply)}
-      if(j.pdf&&j.pdf.data){try{const pb=atob(j.pdf.data);const ba=new Uint8Array(pb.length);for(let i=0;i<pb.length;i++)ba[i]=pb.charCodeAt(i);const bl=new Blob([ba],{type:"application/pdf"});const a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download=j.pdf.name||"hanhub-document.pdf";a.className="pdfcard";a.textContent="📄 "+(j.pdf.name||"hanhub-document.pdf")+" — اضغط للتحميل";w.appendChild(document.createElement("br"));w.appendChild(a)}catch(pe){}}
+      if(j.pdf&&(j.pdf.url||j.pdf.data)){try{var _pn=j.pdf.name||"hanhub-document.pdf";var a=document.createElement("a");if(j.pdf.url){a.href=j.pdf.url;a.target="_blank";a.rel="noopener"}else{const pb=atob(j.pdf.data);const ba=new Uint8Array(pb.length);for(let i=0;i<pb.length;i++)ba[i]=pb.charCodeAt(i);const bl=new Blob([ba],{type:"application/pdf"});a.href=URL.createObjectURL(bl)}a.download=_pn;a.className="pdfcard";a.textContent="📄 "+_pn+" — اضغط للتحميل";w.appendChild(document.createElement("br"));w.appendChild(a)}catch(pe){}}
       if(wantVoice){const sp=await speak(w,j.reply);if(sp)bExtra=sp;else if(sameChat()&&w.dataset.vfallback!=="1"){renderRich(w,j.reply);poemActions(w,j.reply)}}}
     {const tc=C0();const ui=tc.msgs.findIndex(x=>x.pk===pk);if(ui>=0){delete tc.msgs[ui].pend;delete tc.msgs[ui].pk;delete tc.msgs[ui].tries}
      if((window.__clearSeq||0)!==_seq0)return;

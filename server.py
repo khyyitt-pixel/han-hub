@@ -9,7 +9,8 @@ from google import genai
 from google.genai import types
 
 BASE = Path(__file__).parent
-MAX_TURNS = 4
+MAX_TURNS = 12
+HIST_CHARS = 16000
 MODELS = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]
 MODELS_EXTRA = []  # spare model ids for extra daily quota; empty because the 2.5 names 404 on this key
 SYSTEM = ("لو الطلب محتاج خدمة مش متوصلة بالتطبيق (زي إرسال واتساب أو رسالة من حساب المستخدم)، متقولش \"مش قادر\" وتقف: وضح في سطر واحد إن الخدمة دي مش متوصلة، وفي نفس الرد قدم بديل حقيقي تنفذه فورا: تجهيز نص الرسالة جاهز للنسخ، أو لينك واتساب مباشر من الرقم اللي هو يديه. "
@@ -1300,6 +1301,14 @@ def make_pdf(text, title="HanHub"):
     text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)
     text = re.sub(r"^\* ", "- ", text, flags=re.M)
     text = re.sub(r"\*\*|__|`", "", text)
+    text = re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"\1/\2", text)
+    for _a, _b in (("\\times", "×"), ("\\cdot", "×"), ("\\Rightarrow", "⇒"), ("\\rightarrow", "→"),
+                   ("\\to", "→"), ("\\sum", "Σ"), ("\\sqrt", "√"), ("\\approx", "≈")):
+        text = text.replace(_a, _b)
+    text = re.sub(r"\\[a-zA-Z]+", "", text)
+    text = re.sub(r"\$+", "", text)
+    text = re.sub(r"[\\{}]", "", text)
+    text = re.sub(r"^\s*[-—]{2,}\s*$", "", text, flags=re.M)
     _ls = [l for l in (text or "").splitlines() if not re.search(r"اتفضل|جاهز للتحميل|اضغط للتحميل|للتحميل تحت|مقدرتش أولّد", l)]
     while _ls and not _ls[-1].strip():
         _ls.pop()
@@ -1405,6 +1414,29 @@ def _drop_invented(content, ground):
         keep.append(line)
     return "\n".join(keep).strip(), dropped
 
+def _pdf_store(data_b64):
+    """Keep a generated PDF in the database for an hour and return its download id.
+
+    The download is then a real /pdf/<id> link: the phone's own downloader saves the file, so the
+    page never holds a blob in memory (which is what dies with "low memory" on a small phone)."""
+    if not SB_URL or not SB_KEY:
+        return ""
+    try:
+        tok = secrets.token_urlsafe(12).replace("-", "a").replace("_", "b")
+        row = db_exec(lambda: sb_req("POST", "notes", {"user_id": "pdf", "kind": "pdf", "title": tok,
+                                                    "body": data_b64, "status": str(int(time.time()))}), "pdfstore")
+        if not row:
+            return ""
+        try:
+            _cut = datetime.now(timezone.utc) - timedelta(hours=1)
+            sb_req("DELETE", "notes?kind=eq.pdf&created_at=lt." + _cut.strftime("%Y-%m-%dT%H:%M:%SZ"), None)
+        except Exception:
+            pass
+        return tok
+    except Exception as e:
+        LASTERR.append("pdfstore: " + str(e)[:120])
+        return ""
+
 def _attach_pdf(out, pdf_intent, pdf_pick, extracted_docs, ground=""):
     """A reply that talks about a file either carries a real PDF or stops claiming one."""
     if not isinstance(out, dict) or out.get("pdf"):
@@ -1426,7 +1458,11 @@ def _attach_pdf(out, pdf_intent, pdf_pick, extracted_docs, ground=""):
                     out["reply"] = _r2
     b = make_pdf(content[:12000], title="HanHub")
     if b:
-        out["pdf"] = {"name": "hanhub-document.pdf", "data": base64.b64encode(b).decode()}
+        _d = base64.b64encode(b).decode()
+        out["pdf"] = {"name": "hanhub-document.pdf", "data": _d}
+        _tok = _pdf_store(_d)
+        if _tok:
+            out["pdf"]["url"] = "/pdf/" + _tok
     elif claim:
         out["reply"] = _no_file_claim(reply)
     else:
@@ -1847,6 +1883,7 @@ def _strip_placeholders(text):
     return t.strip()
 
 _FILLER_RE = re.compile(r"^(تمام يا صاحب[يى]|حاضر يا صاحب[يى]|تمام|حاضر|أوكي|اوكي|ok|okay)[\s\.،!؟👌🙏✅]*$", re.I)
+_META_FAIL_RE = re.compile(r"(تعذر إكمال|تعذر اكمال|انخفاض الذاكرة|نفاد الذاكرة|نقص الذاكرة|الذاكرة غير كافية|low memory|out of memory|insufficient memory|couldn'?t complete the previous|unable to complete the previous|context (?:length|window) exceeded|maximum context)", re.I)
 
 def _is_filler(text, q=""):
     """True when a provider answered with nothing usable: empty, tags only, or a bare acknowledgement.
@@ -1862,6 +1899,8 @@ def _is_filler(text, q=""):
     t = _strip_placeholders(t or "")
     t = (t or "").strip()
     if not t:
+        return True
+    if _META_FAIL_RE.search(t):
         return True
     if not _FILLER_RE.match(t):
         return False
@@ -2572,16 +2611,25 @@ def add_sources(out, sources):
         pass
     return out
 
+def hist_turns(hist):
+    """The recent turns that fit the budget: a long chat keeps its thread without resending everything."""
+    out, total = [], 0
+    for t in list(hist or [])[-MAX_TURNS * 2:]:
+        role = "model" if (t.get("role") if isinstance(t, dict) else getattr(t, "role", "")) == "model" else "user"
+        txt = ((t.get("text") if isinstance(t, dict) else getattr(t, "text", "")) or "")[:4000]
+        if out and out[-1]["role"] == role:
+            continue
+        if out and total + len(txt) > HIST_CHARS:
+            break
+        out.append({"role": role, "text": txt})
+        total += len(txt)
+    while out and out[0]["role"] != "user":
+        out.pop(0)
+    return out
+
 def sweep_generate(p, user_id):
     text = (p.get("text") or "")[:4000]
-    turns = []
-    for t in (p.get("history") or [])[-MAX_TURNS * 2:]:
-        role = "model" if t.get("role") == "model" else "user"
-        if turns and turns[-1]["role"] == role:
-            continue
-        turns.append({"role": role, "text": (t.get("text") or "")[:4000]})
-    while turns and turns[0]["role"] != "user":
-        turns.pop(0)
+    turns = hist_turns(p.get("history"))
     turns.append({"role": "user", "text": text})
     settings = rules(text)
     g_extra, early, sources = build_grounding_extra(text, p.get("persona", ""))
@@ -2702,14 +2750,7 @@ def chat(m: Msg, request: Request):
         text = "اسمع/اقرا المرفق ده وجاوب عليه. لو ملف لخصه، لو صورة اوصفها، لو صوت رد على كلامه."
     if not text:
         return JSONResponse({"reply": "اكتب حاجة الأول 🙂"})
-    turns = []
-    for t in m.history[-MAX_TURNS * 2:]:
-        role = "model" if t.role == "model" else "user"
-        if turns and turns[-1]["role"] == role:
-            continue
-        turns.append({"role": role, "text": t.text[:4000]})
-    while turns and turns[0]["role"] != "user":
-        turns.pop(0)
+    turns = hist_turns(m.history)
     if turns and turns[-1]["role"] == "user":
         turns.pop()
     if m.reply_to.strip():
@@ -4588,7 +4629,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-11-09:55"
+APP_VER = "2026-12-11-15:25"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -5482,6 +5523,29 @@ def feedback(b: dict = Body(...)):
         LASTERR.append("feedback: " + str(e)[:120])
     return {"ok": True}
 
+
+@app.get("/pdf/{tok}")
+def pdf_download(tok: str = ""):
+    """Serve a generated PDF as a real file download, so Android saves it through its own download
+    manager instead of the page building a blob in memory."""
+    tok = (tok or "").strip()[:40]
+    if not tok or not re.fullmatch(r"[A-Za-z0-9]{8,40}", tok):
+        return JSONResponse({"ok": False}, status_code=400)
+    rows = db_exec(lambda: sb_req("GET", "notes?kind=eq.pdf&title=eq." + urllib.parse.quote(tok) + "&select=body&limit=1"), "pdfget") or []
+    if not rows:
+        return JSONResponse({"ok": False}, status_code=404)
+    try:
+        raw = base64.b64decode((rows[0].get("body") or ""))
+    except Exception:
+        return JSONResponse({"ok": False}, status_code=404)
+    if not raw.startswith(b"%PDF") or len(raw) > 12000000:
+        return JSONResponse({"ok": False}, status_code=404)
+    return Response(content=raw, media_type="application/pdf", headers={
+        "Content-Disposition": "attachment; filename=\"hanhub-document.pdf\"",
+        "Content-Length": str(len(raw)),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 @app.get("/version")
 def version():
