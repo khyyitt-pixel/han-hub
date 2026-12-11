@@ -11,7 +11,7 @@ from google.genai import types
 BASE = Path(__file__).parent
 MAX_TURNS = 4
 MODELS = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]
-MODELS_EXTRA = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+MODELS_EXTRA = []  # spare model ids for extra daily quota; empty because the 2.5 names 404 on this key
 SYSTEM = ("لو الطلب محتاج خدمة مش متوصلة بالتطبيق (زي إرسال واتساب أو رسالة من حساب المستخدم)، متقولش \"مش قادر\" وتقف: وضح في سطر واحد إن الخدمة دي مش متوصلة، وفي نفس الرد قدم بديل حقيقي تنفذه فورا: تجهيز نص الرسالة جاهز للنسخ، أو لينك واتساب مباشر من الرقم اللي هو يديه. "
     "انت بتقدر تفتح اللينكات: أي لينك بيبعته المستخدم بيتحمل محتواه تلقائي في السيرفر وبيظهرلك، فممنوع منعا باتا تقول \"مش قادر أفتح روابط\" أو تديله خطوات يعملها بنفسه ببرامج خارجية. لو محتوى لينك معين ماتحمّلش هيتقالك في الرسالة، ساعتها وضح ده في سطر واحد بس. "
     "انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. اسمك انت HanHub بس، وده مش اسم المستخدم ابدا: ممنوع تنادي المستخدم بـ (HanHub) او (هان هاب) في اي رد. لو مش عارف اسم المستخدم ناديه (يا صاحبي) او (يا باشمهندس). بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
@@ -3053,15 +3053,22 @@ def gemini_image(prompt, parts=None):
     ps.append(types.Part(text=prompt[:1500]))
     cfg = types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"])
     last = ""
+    keys = keys_in_order() or [""]
     for model in IMG_MODELS:
-        try:
-            resp = tts_client().models.generate_content(model=model, contents=[types.Content(role="user", parts=ps)], config=cfg)
-            for p in resp.candidates[0].content.parts:
-                if p.inline_data and p.inline_data.data and p.inline_data.mime_type.startswith("image/"):
-                    return {"image": base64.b64encode(p.inline_data.data).decode(), "mime": p.inline_data.mime_type, "source": model}, ""
-            last = model + ": no image returned"
-        except Exception as e:
-            last = model + ": " + str(e)[:200]
+        for ky in keys:
+            try:
+                resp = client_for(ky).models.generate_content(model=model, contents=[types.Content(role="user", parts=ps)], config=cfg)
+                for p in resp.candidates[0].content.parts:
+                    if p.inline_data and p.inline_data.data and p.inline_data.mime_type.startswith("image/"):
+                        return {"image": base64.b64encode(p.inline_data.data).decode(), "mime": p.inline_data.mime_type, "source": model}, ""
+                last = model + ": no image returned"
+                break
+            except Exception as e:
+                last = model + ": " + str(e)[:200]
+                if ky and _is_quota(e):
+                    _mark_dead(ky)
+                    continue
+                break
     return None, last
 
 
