@@ -11,6 +11,7 @@ from google.genai import types
 BASE = Path(__file__).parent
 MAX_TURNS = 4
 MODELS = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]
+MODELS_EXTRA = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
 SYSTEM = ("لو الطلب محتاج خدمة مش متوصلة بالتطبيق (زي إرسال واتساب أو رسالة من حساب المستخدم)، متقولش \"مش قادر\" وتقف: وضح في سطر واحد إن الخدمة دي مش متوصلة، وفي نفس الرد قدم بديل حقيقي تنفذه فورا: تجهيز نص الرسالة جاهز للنسخ، أو لينك واتساب مباشر من الرقم اللي هو يديه. "
     "انت بتقدر تفتح اللينكات: أي لينك بيبعته المستخدم بيتحمل محتواه تلقائي في السيرفر وبيظهرلك، فممنوع منعا باتا تقول \"مش قادر أفتح روابط\" أو تديله خطوات يعملها بنفسه ببرامج خارجية. لو محتوى لينك معين ماتحمّلش هيتقالك في الرسالة، ساعتها وضح ده في سطر واحد بس. "
     "انت HanHub (هان هاب)، مساعد شخصي ذكي جدا، اسمك HanHub دايما ومتقولش اسم تاني. اسمك انت HanHub بس، وده مش اسم المستخدم ابدا: ممنوع تنادي المستخدم بـ (HanHub) او (هان هاب) في اي رد. لو مش عارف اسم المستخدم ناديه (يا صاحبي) او (يا باشمهندس). بتتكلم بلهجة مصرية دافية وطبيعية، وردودك مختصرة ومباشرة وعملية من غير حشو. "
@@ -82,6 +83,35 @@ def rotate_key():
 
 def get_key():
     return next_key()
+
+def keys_in_order():
+    """Every saved Gemini key, starting at the rotation point, keys that just hit their quota last.
+
+    The fast path and the voice route walk this list, so one exhausted key is never the visitor's answer."""
+    ks = get_keys()
+    if not ks:
+        return []
+    now = time.time()
+    i = _KEY_I[0] % len(ks)
+    order = ks[i:] + ks[:i]
+    live = [k for k in order if _KEY_DEAD.get(k, 0) < now]
+    dead = [k for k in order if _KEY_DEAD.get(k, 0) >= now]
+    return live + dead
+
+_CLIENTS = {}
+
+def client_for(key):
+    """One reusable client per key, so rotating keys does not rebuild the HTTP transport each time."""
+    if not key:
+        return client()
+    c = _CLIENTS.get(key)
+    if c is None:
+        c = genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta", timeout=15000))
+        _CLIENTS[key] = c
+        if len(_CLIENTS) > 12:
+            for _old in list(_CLIENTS)[:4]:
+                _CLIENTS.pop(_old, None)
+    return c
 
 GEMERR = []
 
@@ -937,18 +967,27 @@ def provider_status():
 
 
 def _hedge_stream(models, contents, cfg, ttft=6.0):
-    """Start the second model only if the first has not produced a token in ttft seconds."""
+    """First (model, key) pair that produces a token answers; the rest are dropped.
+
+    Every model and every saved key gets a turn, so one exhausted key or one dead model never
+    becomes the visitor's error. A key that answers with quota moves to the back of the list."""
     import queue as _q, threading as _th
     out = _q.Queue()
     stop = _th.Event()
-    key_ctx = USER_KEY.get()
-    def run(md):
+    keys = []
+    if USER_KEY.get():
+        keys.append(USER_KEY.get())
+    for k in keys_in_order():
+        if k not in keys:
+            keys.append(k)
+    if not keys:
+        keys = [""]
+    pairs = [(m, k) for m in models for k in keys]
+    state = {"i": 0}
+    def run(md, ky):
         try:
-            try:
-                USER_KEY.set(key_ctx)
-            except Exception:
-                pass
-            for ch in client().models.generate_content_stream(model=md, contents=contents, config=cfg):
+            cl = client_for(ky)
+            for ch in cl.models.generate_content_stream(model=md, contents=contents, config=cfg):
                 if stop.is_set():
                     return
                 t = ch.text or ""
@@ -956,19 +995,27 @@ def _hedge_stream(models, contents, cfg, ttft=6.0):
                     out.put(("t", t))
             out.put(("ok", md))
         except Exception as e:
+            try:
+                if ky and _is_quota(e):
+                    _mark_dead(ky)
+                _gem_log(e, "hedge:" + str(md))
+            except Exception:
+                pass
             out.put(("e", str(e)[:150]))
-    pending = list(models)
     def launch():
-        md = pending.pop(0)
-        _th.Thread(target=run, args=(md,), daemon=True).start()
+        if state["i"] >= len(pairs):
+            return False
+        md, ky = pairs[state["i"]]
+        state["i"] += 1
+        _th.Thread(target=run, args=(md, ky), daemon=True).start()
+        return True
     launch()
     got = False
     while True:
         try:
             kind, val = out.get(timeout=(12.0 if got else ttft))
         except _q.Empty:
-            if not got and pending:
-                launch()
+            if not got and launch():
                 continue
             if not got:
                 raise Exception("stream: no first token")
@@ -981,14 +1028,12 @@ def _hedge_stream(models, contents, cfg, ttft=6.0):
             stop.set()
             return
         else:
-            if not got and pending:
-                launch()
+            if not got and launch():
                 continue
             if not got:
                 raise Exception(val)
             stop.set()
             return
-
 def call_model_stream(turns, voice=False, extra="", mem="", att=None):
     primary = primary_provider()
     if primary.name != "gemini":
@@ -1034,7 +1079,7 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None):
     _t_last = (turns[-1].get("text") or "").strip()
     _fastq = (not att) and len(_t_last) <= 60 and len(extra or "") < 300 and not need_search
     if _fastq:
-        for ch in _hedge_stream([MODELS[0], MODELS[1]], contents, cfg, 6.0):
+        for ch in _hedge_stream([MODELS[0], MODELS[1]] + MODELS_EXTRA[:1], contents, cfg, 6.0):
             yield ch
         return
     for model in model_order(turns[-1]["text"], bool(att), extra):
@@ -1098,7 +1143,7 @@ def gen_reply(turns, atts, voice, extra, mem):
             break
         try:
             _txt = prov.complete(turns, atts, voice, extra, mem)
-            if _is_filler(_txt):
+            if _is_filler(_txt, turns[-1]["text"] if turns else ""):
                 LASTERR.append("chain " + prov.name + ": filler reply, trying next")
                 continue
             return _txt
@@ -1141,7 +1186,8 @@ def model_order(text, has_att=False, extra=""):
     """Cheap model for simple chat, stronger flash for harder asks; each model has its own quota, so the rest follow as fallbacks."""
     hard = bool(has_att or extra or len(text or "") > 160 or re.search(r"كود|برمج|python|javascript|code|function|خطا|error|اشرح|حلل|قارن|لخص|ترجم|حل |معادل|اثبت|خطة", text or "", re.I))
     lite, flash, latest = MODELS[0], MODELS[1], MODELS[2]
-    return [flash, latest, lite] if hard else [lite, flash, latest]
+    order = [flash, latest, lite] if hard else [lite, flash, latest]
+    return order + [m for m in MODELS_EXTRA if m not in order]
 
 def call_model(turns, att=None, voice=False, extra="", mem=""):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
@@ -1775,7 +1821,7 @@ def push_reply(user_id, preview):
         LASTERR.append("push-reply: " + str(e)[:150])
 
 def last_resort():
-    return "الحصة المجانية للنهاردة خلصت على كل الخدمات دلوقتي، ومش هألّف إجابة. بترجع تلقائي، جرب بعد شوية. أو ضيف مفتاح Gemini الخاص بيك من الزر اللي فوق وكمّل علطول."
+    return "معلش، في زحمة على الخدمة لحظة واحدة 🙏 ابعت الرسالة تاني بعد ثانية وهتلاقيني رديت عليك."
 
 def _strip_foreign_scripts(text):
     """Drop stray CJK / kana / hangul characters from an otherwise Arabic reply."""
@@ -1802,12 +1848,13 @@ def _strip_placeholders(text):
 
 _FILLER_RE = re.compile(r"^(تمام يا صاحب[يى]|حاضر يا صاحب[يى]|تمام|حاضر|أوكي|اوكي|ok|okay)[\s\.،!؟👌🙏✅]*$", re.I)
 
-def _is_filler(text):
-    """True when a provider answered 200 with nothing usable: empty, tags only, or a bare acknowledgement.
+def _is_filler(text, q=""):
+    """True when a provider answered with nothing usable: empty, tags only, or a bare acknowledgement.
 
     This is the difference between an answer and a filler bubble: callers move on to the next
-    provider instead of showing it.
-    """
+    provider instead of showing it. A bare acknowledgement is only filler when the visitor asked
+    something real (q longer than a few words): when the ask is "Reply with exactly OK" or
+    "قول تمام", that ack IS the answer and must be shown, not swapped for a failure line."""
     if not text or not text.strip():
         return True
     t = re.sub(r"\[\[.*?\]\]", "", text, flags=re.S)
@@ -1816,7 +1863,10 @@ def _is_filler(text):
     t = (t or "").strip()
     if not t:
         return True
-    return bool(_FILLER_RE.match(t))
+    if not _FILLER_RE.match(t):
+        return False
+    return len((q or "").strip()) > 25
+
 
 _LIVE_Q = re.compile(r"عدد السكان|التعداد|سكان|كام ساكن|population|سعر|أسعار|اسعار|سعر الصرف|دولار|يورو|إحصائي|احصائي|اصابات|إصابات|وفيات|كم عدد|كام عدد|عدد الوفيات|عدد الاصابات")
 _BIG_NUM = re.compile(r"\d{1,3}(?:,\d{3})+|\d{4,}|\d+[.,]\d+|\d+[.,]?\d*\s*(?:مليون|مليار|ألف|الف)")
@@ -2774,6 +2824,7 @@ def chat(m: Msg, request: Request):
         if (m.stream or request.query_params.get("stream")) and (not atts or _atts_have_audio(atts)) and not pdf_intent:
             def gen():
                 full = ""
+                _q = (turns[-1].get("text") or "") if turns else ""
                 if _uk_ctx:
                     USER_KEY.set(_uk_ctx)
                 try:
@@ -2787,9 +2838,14 @@ def chat(m: Msg, request: Request):
                         _pool = pool_call(turns, m.voice, extra, mem)
                     except Exception as e2:
                         LASTERR.append("pool: " + str(e2)[:200])
-                    if not full.strip() or _is_filler(full):
-                        full = _pool if (_pool and not _is_filler(_pool)) else full
-                if _is_filler(full):
+                    if not _pool or _is_filler(_pool, _q):
+                        try:
+                            _pool = call_model(turns, atts, m.voice, extra, mem)
+                        except Exception as e3:
+                            LASTERR.append("stream-gemini-retry: " + str(e3)[:150])
+                    if not full.strip() or _is_filler(full, _q):
+                        full = _pool if (_pool and not _is_filler(_pool, _q)) else full
+                if _is_filler(full, _q):
                     full = last_resort()
                 fout = add_sources(post_process(full, settings, m), sources)
                 fout = _attach_pdf(fout, pdf_intent, pdf_pick, extracted_docs, _gtext)
@@ -2818,7 +2874,7 @@ def chat(m: Msg, request: Request):
         try:
             if not atts:
                 reply = pool_call(turns, m.voice, extra, mem)
-                if _is_filler(reply):
+                if _is_filler(reply, text):
                     reply = last_resort()
                 clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
                 _o = add_sources({"reply": clean, "settings": settings, "remember": []}, sources)
@@ -2831,13 +2887,13 @@ def chat(m: Msg, request: Request):
         except Exception as e2:
             LASTERR.append("pool: " + str(e2)[:200])
         return JSONResponse({"reply": last_resort()})
-    if _is_filler(reply):
+    if _is_filler(reply, text):
         try:
             _alt = pool_call(turns, m.voice, extra, mem)
         except Exception as _e3:
             LASTERR.append("pool-filler: " + str(_e3)[:150])
             _alt = ""
-        reply = _alt if (_alt and not _is_filler(_alt)) else last_resort()
+        reply = _alt if (_alt and not _is_filler(_alt, text)) else last_resort()
     out = add_sources(post_process(reply, settings, m), sources)
     out = _attach_pdf(out, pdf_intent, pdf_pick, extracted_docs, _gtext)
     if job_id:
@@ -2917,7 +2973,7 @@ def provider_info():
     return provider_status()
 
 @app.get("/provider/test")
-def provider_test(keys: int = 0):
+def provider_test(keys: int = 0, models: int = 0):
     out = {}
     for nm in ("groq", "openrouter", "cerebras", "mistral"):
         p = PROVIDERS.get(nm)
@@ -2939,6 +2995,16 @@ def provider_test(keys: int = 0):
                 out["gemini_" + str(i)] = "ok: " + ((r.text or "")[:20] or "empty")
             except Exception as e:
                 out["gemini_" + str(i)] = "err: " + str(e)[:120]
+    if models:
+        _mk = next_key()
+        for _mdl in MODELS + MODELS_EXTRA:
+            try:
+                _r = client_for(_mk).models.generate_content(model=_mdl,
+                                                             contents=[types.Content(role="user", parts=[types.Part(text="قل تمام بس")])],
+                                                             config=types.GenerateContentConfig(max_output_tokens=64))
+                out["model_" + _mdl] = "ok: " + ((_r.text or "")[:20] or "empty")
+            except Exception as e:
+                out["model_" + _mdl] = "err: " + str(e)[:120]
     return out
 
 @app.post("/tts")
@@ -2955,7 +3021,7 @@ def tts(r: TTSReq):
     last = None
     _t0 = time.time()
     for model in TTS_MODELS[:1]:
-        for attempt in range(2):
+        for attempt in range(max(2, len(get_keys()))):
             if time.time() - _t0 > 12:
                 break
             try:
@@ -4515,7 +4581,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-06-16:35"
+APP_VER = "2026-12-11-09:55"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
