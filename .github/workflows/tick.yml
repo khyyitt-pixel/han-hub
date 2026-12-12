@@ -7,4 +7,12 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - run: curl -sf -m 60 "https://han-hub-omega.vercel.app/tick?secret=${{ secrets.TICK_SECRET }}"
+      - name: tick
+        env:
+          TICK_SECRET: ${{ secrets.TICK_SECRET }}
+        run: |
+          code=$(curl -sS -o /tmp/tick.out -w '%{http_code}' -m 60 -H "x-tick-secret: $TICK_SECRET" https://han-hub-omega.vercel.app/tick)
+          echo "status=$code"
+          cat /tmp/tick.out
+          echo
+          test "$code" = "200"
