@@ -1742,9 +1742,9 @@ def remind(r: Rem, request: Request):
 def tick(request: Request, secret: str = ""):
     secret = secret or request.headers.get("x-tick-secret", "")
     _ts = os.environ.get("TICK_SECRET", "")
-    _new_ok = bool(_ts) and len(_ts) >= 24 and secrets.compare_digest(secret or "", _ts)    _cron = os.environ.get("TICK_CRON_SECRET", "")
+    _new_ok = bool(_ts) and len(_ts) >= 24 and secrets.compare_digest(secret or "", _ts)
+    _cron = os.environ.get("TICK_CRON_SECRET", "")
     _cron_ok = bool(_cron) and len(_cron) >= 24 and secrets.compare_digest(secret or "", _cron)
-
     _old_ok = (not os.environ.get("TICK_LEGACY_OFF")) and bool(SB_KEY) and secret == SB_KEY[-12:]
     if not (_new_ok or _cron_ok or _old_ok):
         return JSONResponse({"ok": False}, status_code=403)
