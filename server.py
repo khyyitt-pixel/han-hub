@@ -1,4 +1,5 @@
 import os, time, base64, io, re, wave, json, csv, contextvars, urllib.request, urllib.parse, html as htmllib, secrets, hashlib, socket, array, sys
+from threading import Lock
 from pathlib import Path
 from html.parser import HTMLParser
 from datetime import datetime, timezone, timedelta
@@ -1660,6 +1661,10 @@ SB_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SB_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 VAPID_PRIV = os.environ.get("VAPID_PRIVATE", "")
 VAPID_PUB = "BKcReehSoC-rN9SS9crDGXLA9tE7o31gmwjoyKKhjNkUTd6DPZ2v-XUznYZOyiyL-mxGQBLLBKzKuEW1N15dTUg"
+_OWNER_REMINDER_RESET_DONE = False
+_OWNER_REMINDER_RESET_LOCK = Lock()
+_OWNER_REMINDER_RESET_MARKER_UID = "hanhub-system"
+_OWNER_REMINDER_RESET_MARKER_TITLE = "owner-reminders-reset-v1"
 
 def sb_req(method, path, body=None):
     if not SB_URL or not SB_KEY:
@@ -1684,6 +1689,33 @@ def db_exec(fn, label):
     except Exception as e:
         LASTERR.append(label + ": " + str(e)[:120])
         return None
+
+def _owner_reminders_reset():
+    global _OWNER_REMINDER_RESET_DONE
+    if not OWNER_UID or not SB_URL or not SB_KEY:
+        return False
+    if _OWNER_REMINDER_RESET_DONE:
+        return True
+    with _OWNER_REMINDER_RESET_LOCK:
+        if _OWNER_REMINDER_RESET_DONE:
+            return True
+        try:
+            marker_path = "notes?user_id=eq." + _OWNER_REMINDER_RESET_MARKER_UID + "&title=eq." + _OWNER_REMINDER_RESET_MARKER_TITLE + "&select=id&limit=1"
+            if sb_req("GET", marker_path):
+                _OWNER_REMINDER_RESET_DONE = True
+                return True
+            owner_path = "rems?user_id=eq." + urllib.parse.quote(OWNER_UID) + "&done=eq.false"
+            sb_req("PATCH", owner_path, {"done": True})
+            if sb_req("GET", owner_path + "&select=id&limit=1"):
+                return False
+            sb_req("POST", "notes", {"user_id": _OWNER_REMINDER_RESET_MARKER_UID, "kind": "system", "title": _OWNER_REMINDER_RESET_MARKER_TITLE, "body": "complete", "items": []})
+            if not sb_req("GET", marker_path):
+                return False
+            _OWNER_REMINDER_RESET_DONE = True
+            return True
+        except Exception as e:
+            LASTERR.append("owner_rem_reset: " + str(e)[:120])
+            return False
 
 def db_save_msg(user_id, role, txt):
     if not user_id or not SB_URL or not txt:
@@ -2060,6 +2092,9 @@ def tick(request: Request, secret: str = ""):
     if not (_new_ok or _cron_ok or _old_ok):
         return JSONResponse({"ok": False}, status_code=403)
     sent = 0
+    _owner_reminders_ready = not bool(OWNER_UID) or _owner_reminders_reset()
+    if OWNER_UID and not _owner_reminders_ready:
+        return JSONResponse({"ok": False}, status_code=503)
     try:
         rows = sb_req("GET", "rems?done=eq.false&at=lte." + str(int(time.time())) + "&select=id,txt,sub,at,recur,user_id&limit=20") or []
         for row in rows:
@@ -2147,24 +2182,6 @@ def tick(request: Request, secret: str = ""):
                         sb_req("DELETE", "memories?id=in.(" + ids + ")")
     except Exception as e:
         LASTERR.append("memsum: " + str(e)[:150])
-    try:
-        if OWNER_UID:
-            _orows = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(OWNER_UID) + "&select=id,txt,recur,done,at&order=id.desc&limit=20") or []
-            _hasrec = False
-            _one = None
-            for _r in _orows:
-                _nt = norm(str(_r.get("txt") or ""))
-                if not (("الصلا" in _nt) and ("النبي" in _nt)):
-                    continue
-                if _r.get("recur"):
-                    _hasrec = True
-                    break
-                if _one is None and abs(int(time.time()) - int(_r.get("at") or 0)) < 3 * 86400:
-                    _one = _r
-            if (not _hasrec) and _one:
-                sb_req("POST", "rems", {"user_id": OWNER_UID, "at": int(time.time()) + 300, "txt": _one.get("txt") or "الصلاة على النبي", "done": False, "recur": "minutes:5"})
-    except Exception as e:
-        LASTERR.append("remfix: " + str(e)[:120])
     proact = 0
     try:
         _pstart = time.time()
@@ -2317,6 +2334,17 @@ def post_process(reply, settings, m):
     rma = re.search(r"\[\[REMIND_AT:(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
     rme = re.search(r"\[\[REMIND_EVERY:(daily|mon|tue|wed|thu|fri|sat|sun) (\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
     rmi = re.search(r"\[\[REMIND_EVERY:(minutes|hours):(\d{1,4})\|(.*?)\]\]", reply, re.S)
+    _reminder_requested = reminder_requested(getattr(m, "text", "") or "")
+    _owner_reminder_ready = True
+    if m.user_id and OWNER_UID and m.user_id == OWNER_UID:
+        _owner_reminder_ready = _owner_reminders_reset()
+    _has_reminder_marker = bool(rm or rma or rme or rmi)
+    if not (_reminder_requested and _owner_reminder_ready):
+        if _reminder_requested and not _owner_reminder_ready and _has_reminder_marker:
+            clean = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
+        elif _has_reminder_marker and re.search(r"هفكرك|هذكرك|سأذكرك|هنبهك|تم تسجيل التذكير|سجلت التذكير|remind\s+you|reminder\s+(?:is\s+)?set", norm(clean), re.I):
+            clean = "لو احتجت تذكير في وقت معين، اطلبه مني بشكل مباشر وأنا أسجله."
+        rm = rma = rme = rmi = None
     out = {"reply": clean, "settings": settings, "remember": rem}
     if m.user_id:
         db_save_msg(m.user_id, "model", clean)
@@ -2335,14 +2363,14 @@ def post_process(reply, settings, m):
                 _rem_failed = False
         if _rem_failed:
             out.pop("remind", None)
-            if REMIND_INTENT_RX.search(norm(getattr(m, "text", "") or "")):
+            if reminder_requested(norm(getattr(m, "text", "") or "")):
                 out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
-    if not (rm or rma) and "remind" not in out and REMIND_INTENT_RX.search(norm(getattr(m, "text", "") or "")) and re.search(r"هفكرك|هذكرك|سأذكرك|سأذكّرك|هنبهك|ضبط|ظبط|تم تسجيل|هفكر", norm(out.get("reply", "")) if isinstance(out.get("reply"), str) else ""):
+    if not (rm or rma) and "remind" not in out and reminder_requested(norm(getattr(m, "text", "") or "")) and re.search(r"هفكرك|هذكرك|سأذكرك|سأذكّرك|هنبهك|ضبط|ظبط|تم تسجيل|هفكر", norm(out.get("reply", "")) if isinstance(out.get("reply"), str) else ""):
         out["reply"] = "مسجلتش التذكير ⚠️ ماقدرتش أفهم المعاد. قولي مثلا: «ذكرني بعد 5 دقايق» أو «ذكرني الساعة 9 م» وأنا أسجله."
     try:
         _utext = norm(getattr(m, "text", "") or "")
         _promise = re.search(r"هفكرك|هذكرك|سأذكرك|سأذكّرك|هنبهك|هفكر", norm(out.get("reply", "")))
-        if "remind" not in out and REMIND_INTENT_RX.search(_utext):
+        if "remind" not in out and reminder_requested(_utext):
             _mins = _parse_rem_minutes(_utext)
             if _mins and m.user_id:
                 _txt = _rem_text(getattr(m, "text", "") or "")
@@ -2368,7 +2396,7 @@ def post_process(reply, settings, m):
                     out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
             else:
                 LASTERR.append("remind_at: past or empty " + str(at))
-                if REMIND_INTENT_RX.search(norm(getattr(m, "text", "") or "")):
+                if reminder_requested(norm(getattr(m, "text", "") or "")):
                     out["reply"] = "المعاد ده عدّى أو التذكير فاضي، قولي المعاد تاني."
                 else:
                     out["reply"] = str(out.get("reply") or "") + "\n\n(ملاحظة: التاريخ اللي في الملف عدّى، فمش هينفع أعمله تذكير.)"
@@ -2580,7 +2608,15 @@ def _rem_text(txt):
     t = re.sub(r"\s+", " ", t).strip(" ،,.\n")
     return (t or (txt or "").strip())[:200]
 
-REMIND_INTENT_RX = re.compile(r"فكرن|فاكرن|ذكرن|خطرن|نبهن|قومن|صحين|افتكرن|فتكرن|remind", re.I)
+REMIND_INTENT_RX = re.compile(r"(?<!\w)(?:فكرني|فكريني|تفكرني|تذكرني|ذكرني|نبهني|افتكرني|افتكريني)(?!\w)|(?<![a-z])(?:remind\s+me|set\s+(?:a|an)\s+reminder)(?![a-z])|(?<!\w)(?:اعمل(?:ي)?|سجل(?:ي)?|حط(?:ي)?|ظبط(?:ي)?|جهز(?:ي)?|عايز|عاوز|محتاج|اريد)\s+(?:لي\s+)?(?:تذكير|تنبيه)(?!\w)", re.I)
+REMIND_NEGATED_RX = re.compile(r"(?:مش\s+(?:عايز|عاوز|محتاج)(?:ك)?\s+.{0,20}|بلاش\s+|(?:ما|مات|مت)\s*)(?:فكرني|فكريني|تفكرني|تذكرني|ذكرني|نبهني|افتكرني|افتكريني|remind\s+me|تذكير|تنبيه|(?:عايز|عاوز|محتاج|اريد)\s+(?:لي\s+)?(?:تذكير|تنبيه))|(?:don't|do not)\s+(?:please\s+)?(?:remind\s+me|set\s+(?:a|an)\s+reminder)", re.I)
+
+def reminder_requested(text):
+    value = norm(str(text or ""))
+    if REMIND_NEGATED_RX.search(value):
+        return False
+    return bool(REMIND_INTENT_RX.search(value))
+
 WDAYS_N = {"الاتنين": 0, "الثلاثاء": 1, "الاربعاء": 2, "الخميس": 3, "الجمعه": 4, "السبت": 5, "الحد": 6}
 RECUR_N = {"يوم": "daily", "جمعة": "fri", "جمعه": "fri", "سبت": "sat", "حد": "sun", "اتنين": "mon", "ثلاثاء": "tue", "اربعاء": "wed", "خميس": "thu"}
 RECUR_AR = {"daily": "كل يوم", "weekly": "كل أسبوع", "hourly": "كل ساعة", "minutely": "كل دقيقة", "mon": "كل اتنين", "tue": "كل تلاتاء", "wed": "كل اربعاء", "thu": "كل خميس", "fri": "كل جمعة", "sat": "كل سبت", "sun": "كل حد"}
@@ -3024,9 +3060,12 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
         return {"messages": [], "now": int(time.time())}
     if not _nk_ok(user_id, request.headers.get("x-nk", "")):
         return JSONResponse(NOTES_DENIED, status_code=403)
+    _owner_reminders_ready = not (OWNER_UID and user_id == OWNER_UID) or _owner_reminders_reset()
     touch_seen(user_id)
     rows = db_exec(lambda: sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(user_id) + "&id=gt." + str(after) + "&order=id.asc&limit=" + str(min(max(limit, 1), 200)) + "&select=id,role,txt,ts"), "sync") or []
     due = []
+    if OWNER_UID and user_id == OWNER_UID and not _owner_reminders_ready:
+        return {"messages": rows, "now": int(time.time()), "due": due}
     try:
         _now = int(time.time())
         dr = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(user_id) + "&done=eq.false&at=lte." + str(_now) + "&select=id,txt,at,recur&limit=5") or []
@@ -3068,6 +3107,7 @@ def chat(m: Msg, request: Request):
     if (m.user_id or "").strip() and not _nk_ok((m.user_id or "").strip(), request.headers.get("x-nk", "")):
         LASTERR.append("chat: x-nk rejected for uid " + (m.user_id or "")[:6] + "...")
         m.user_id = ""
+    _owner_reminders_ready = not (OWNER_UID and m.user_id == OWNER_UID) or _owner_reminders_reset()
     if not USER_KEY.get() and m.user_id:
         _sk = _ukey_load(m.user_id)
         if _sk:
@@ -3198,7 +3238,11 @@ def chat(m: Msg, request: Request):
         _out = {"reply": store_links_reply(text), "settings": {}, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
         return _out
-    if m.user_id and SB_URL and not atts and REMIND_INTENT_RX.search(nq):
+    if m.user_id and SB_URL and not atts and reminder_requested(text):
+        if OWNER_UID and m.user_id == OWNER_UID and not _owner_reminders_ready:
+            _out = {"reply": "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية.", "settings": {}, "remember": []}
+            db_save_msg(m.user_id, "model", _out["reply"])
+            return _out
         pr = parse_reminder(text)
         if pr:
             try:
