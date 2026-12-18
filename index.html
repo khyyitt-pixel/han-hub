@@ -298,7 +298,7 @@ let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"
 function dvDedupe(a){const o=[];for(let i=0;i<a.length;i++){const m=a[i],p=o[o.length-1];if(p&&p.role===m.role&&(p.text||"")===(m.text||"")&&(p.type==="voice"||m.type==="voice")){if(m.type==="voice")o[o.length-1]=m;continue}if(p&&p.role==="model"&&m.role==="model"&&(p.text||"")===(m.text||"")&&(p.text||"").length>0){continue}if(p&&p.role===m.role&&p.type==="voice"&&m.type==="voice"&&(p.text||"")===(m.text||"")){continue}o.push(m)}return o}
 function saveChats(){hist=dvDedupe(hist);localStorage.setItem("lastAct",Date.now());cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
 const cp=(s,n)=>Array.from(s).slice(0,n).join("");
-window.__HH_BUILD="__HH_BUILD__";window.__HH_PATCH="p5";try{console.log("HanHub build "+window.__HH_BUILD+"."+window.__HH_PATCH)}catch(e){}try{fetch("/version",{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){try{window.__HH_LATEST=(j&&j.v)||window.__HH_BUILD}catch(e){}}).catch(function(){})}catch(e){}
+window.__HH_BUILD="__HH_BUILD__";window.__HH_PATCH="p6";try{console.log("HanHub build "+window.__HH_BUILD+"."+window.__HH_PATCH)}catch(e){}try{fetch("/version",{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){try{window.__HH_LATEST=(j&&j.v)||window.__HH_BUILD}catch(e){}}).catch(function(){})}catch(e){}
 function hdrs(){let cid=localStorage.getItem("cid");if(!cid){cid=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now());localStorage.setItem("cid",cid)}const o={"Content-Type":"application/json","X-Client-Id":cid};const k=localStorage.getItem("ukey");if(k&&k!=="server")o["X-Gemini-Key"]=k;try{o["x-nk"]=window.hhnk()}catch(e){}return o}
 const SB_URL="https://jbshqneilsfkgfunheoe.supabase.co",SB_KEY="sb_publishable_NCZdYIS8l3u32HLzYqvf5g_upy7eBi4";
 let sb=null,user=null;
@@ -1709,15 +1709,18 @@ setInterval(()=>{if(navigator.onLine)resumePending()},90000);
 setInterval(()=>{if(!document.hidden&&navigator.onLine)syncMsgs()},60000);
 let lastSyncId=+(localStorage.getItem("syncId")||0);
 function cleanU(t){return String(t||"").replace(/^\[المستخدم بيرد على الرسالة دي من المحادثة: «[^»]*»\]\s*/,"").replace(/\n\n\[محتوى الملف[\s\S]*$/,"").replace(/^(🎤 رسالة صوتية)\s*\[[A-Za-z0-9]{4,40}\]$/u,"$1").trim()}
+let srvIds=new Set();try{srvIds=new Set((JSON.parse(localStorage.getItem("srvIds")||"[]")||[]).map(Number))}catch(e){srvIds=new Set()}
+function srvMark(id){try{if(!id)return;srvIds.add(Number(id));if(srvIds.size>700){srvIds=new Set([...srvIds].slice(-400))}localStorage.setItem("srvIds",JSON.stringify([...srvIds]))}catch(e){}}
 function mergeHist(local,rows){const key=(r,t)=>r+"|"+String(t||"").slice(0,120);
- const srv=rows.filter(m=>(m.role==="user"||m.role==="model")).map(function(m){const o={role:m.role,text:m.role==="user"?cleanU(m.txt):(m.txt||""),t:hm(new Date(m.ts*1000))};const vm=/🎤 رسالة صوتية\s*\[([A-Za-z0-9]{4,40})\]/.exec(m.txt||"");if(vm&&m.role==="user"){o.type="voice";o.aid=vm[1];o.text="🎤 رسالة صوتية"}return o}).filter(x=>x.text).filter((x,i,a)=>{const j=i-2;if(j>=0&&a[j].role===x.role&&a[j].text===x.text&&a[j].t===x.t&&i>=3&&a[i-1].text===a[i-3].text&&a[i-1].role===a[i-3].role)return false;return true});
+ const seen=[];
+ const srv=rows.filter(m=>(m.role==="user"||m.role==="model")&&!(m.id&&srvIds.has(Number(m.id)))).map(function(m){if(m.id)seen.push(Number(m.id));const o={role:m.role,text:m.role==="user"?cleanU(m.txt):(m.txt||""),t:hm(new Date(m.ts*1000)),sid:m.id||0};const vm=/🎤 رسالة صوتية\s*\[([A-Za-z0-9]{4,40})\]/.exec(m.txt||"");if(vm&&m.role==="user"){o.type="voice";o.aid=vm[1];o.text="🎤 رسالة صوتية"}if(/^⏰/.test(o.text||""))o.rem=1;return o}).filter(x=>x.text).filter((x,i,a)=>{const j=i-2;if(j>=0&&a[j].role===x.role&&a[j].text===x.text&&a[j].t===x.t&&i>=3&&a[i-1].text===a[i-3].text&&a[i-1].role===a[i-3].role)return false;return true});
  const pool=new Map();local.forEach((x,i)=>{const k=key(x.role,x.text);if(!pool.has(k))pool.set(k,[]);pool.get(k).push(i)});
  const used=new Set(),out=[],after={};let lastSrvOut=-1;
- srv.forEach(s=>{const k=key(s.role,s.text);const q=pool.get(k);let li=-1;if(q&&q.length){li=q.shift();used.add(li)}out.push(li>=0?local[li]:s)});
+ srv.forEach(s=>{const k=s.rem?("rem#"+s.sid):key(s.role,s.text);const q=pool.get(k);let li=-1;if(q&&q.length){li=q.shift();used.add(li)}out.push(li>=0?local[li]:s)});
  const res=out.slice();let anchor=-1;const pos=new Map();out.forEach((x,i)=>pos.set(x,i));
  const ins=[];local.forEach((x,i)=>{if(used.has(i)){anchor=pos.get(x);return}ins.push({a:anchor,x:x})});
  const byA={};ins.forEach(o=>{(byA[o.a]=byA[o.a]||[]).push(o.x)});
- const fin=[];(byA[-1]||[]).forEach(x=>fin.push(x));out.forEach((x,i)=>{fin.push(x);(byA[i]||[]).forEach(y=>fin.push(y))});return fin}
+ const fin=[];(byA[-1]||[]).forEach(x=>fin.push(x));out.forEach((x,i)=>{fin.push(x);(byA[i]||[]).forEach(y=>fin.push(y))});seen.forEach(srvMark);return fin}
 async function restoreFromServer(){const uid=localStorage.getItem("uid")||"";if(!uid||!navigator.onLine||window.__sending)return;
  try{let after=0,rows=[];for(let i=0;i<30;i++){const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+after+"&limit=200",{headers:{"x-nk":window.hhnk()}});if(!r.ok)break;const j=await r.json();const ms=j.messages||[];if(!ms.length)break;rows=rows.concat(ms);after=ms[ms.length-1].id;if(ms.length<200)break}
   if(!rows.length)return;
@@ -1730,18 +1733,15 @@ async function restoreFromServer(){const uid=localStorage.getItem("uid")||"";if(
 setTimeout(restoreFromServer,900);
 async function syncMsgs(){const uid=localStorage.getItem("uid")||"";if(!uid||!navigator.onLine)return;
  try{const r=await fetch("/sync?user_id="+encodeURIComponent(uid)+"&after="+lastSyncId,{headers:{"x-nk":window.hhnk()}});const j=await r.json();
-  try{if(j&&j.due&&j.due.length){let _d=false;j.due.forEach(function(d){const tx="⏰ تذكير: "+((d&&d.txt)||"حاجة فاكرك بيها");add(tx,"b",hm(new Date()));hist.push({role:"model",text:tx,t:hm(new Date())});_d=true;try{if(window.Notification&&Notification.permission==="granted")new Notification("HanHub ⏰",{body:(d&&d.txt)||"تذكير"})}catch(e){}});if(_d){hist=hist.slice(-800);saveChats();scroll()}}}catch(e){}
-  if(j.messages&&j.messages.length&&(mainChat()||{}).id!==curId){j.messages.forEach(m=>{lastSyncId=Math.max(lastSyncId,m.id)});localStorage.setItem("syncId",String(lastSyncId));return}
+  try{if(j&&j.due&&j.due.length){j.due.forEach(function(d){try{if(window.Notification&&Notification.permission==="granted")new Notification("HanHub ⏰",{body:(d&&d.txt)||"تذكير"})}catch(e){}})}}catch(e){}
   if(!j.messages||!j.messages.length)return;
   if(window.__sending)return;
-  const rt=[];try{chats.forEach(ch=>(ch.msgs||[]).slice(-60).forEach(x=>rt.push((x.text||"").slice(0,120))))}catch(e){}hist.slice(-20).forEach(x=>rt.push((x.text||"").slice(0,120)));let added=false;
-  j.messages.forEach(m=>{lastSyncId=Math.max(lastSyncId,m.id);
-   if(m.txt&&(m.role==="model"||m.role==="user")){const tx=m.role==="user"?cleanU(m.txt):m.txt;
-    if(tx&&!rt.some(x=>x&&x===tx.slice(0,120))){
-    add(tx,m.role==="user"?"u":"b",hm(new Date(m.ts*1000)));hist.push({role:m.role,text:tx,t:hm(new Date(m.ts*1000))});added=true}}});
-  localStorage.setItem("syncId",lastSyncId);
-  if(added){hist=hist.slice(-800);saveChats();scroll()}}catch(e){}}
-setTimeout(function(){try{var u=localStorage.getItem("uid")||"";if(!u)return;fetch("/sync?user_id="+encodeURIComponent(u)+"&after=0",{headers:{"x-nk":window.hhnk()}}).then(function(r){return r.json()}).then(function(j){if(j&&j.messages&&j.messages.length){var mx=0;j.messages.forEach(function(m){if(m.id>mx)mx=m.id});lastSyncId=mx;localStorage.setItem("syncId",String(mx))}}).catch(function(){})}catch(e){}},1200);setTimeout(syncMsgs,4000);setTimeout(syncMsgs,15000);
+  const _mc=mainChat()||cur();const _tg=(_mc.id===curId)?hist:(_mc.msgs||[]);
+  const _bf=_tg.length;const _nh=mergeHist(_tg,j.messages);
+  let _mx=lastSyncId;j.messages.forEach(m=>{if(m.id>_mx)_mx=m.id});lastSyncId=_mx;localStorage.setItem("syncId",String(_mx));
+  if(_nh.length===_bf)return;
+  if(_mc.id===curId){hist=_nh.slice(-800);cur().msgs=hist;saveChats();showChat();renderList()}else{_mc.msgs=_nh.slice(-800);_mc.ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));renderList()}}catch(e){}}
+setTimeout(syncMsgs,4000);setTimeout(syncMsgs,15000);
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type==="flush"){obFlush();resumePending()}});
 setTimeout(()=>{if(navigator.onLine)obFlush()},3000);
 </script>

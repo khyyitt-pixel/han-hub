@@ -1690,6 +1690,39 @@ def db_save_msg(user_id, role, txt):
         return
     db_exec(lambda: sb_req("POST", "messages", {"user_id": user_id[:80], "role": role, "txt": txt[:3900], "ts": int(time.time())}), "savemsg")
 
+def db_save_msg_id(user_id, role, txt):
+    """Same as db_save_msg but returns the stored row, so a caller can hand it to the client."""
+    if not user_id or not SB_URL or not txt:
+        return None
+    try:
+        out = sb_req("POST", "messages", {"user_id": user_id[:80], "role": role, "txt": txt[:3900], "ts": int(time.time())})
+        if isinstance(out, list) and out:
+            return out[0] if isinstance(out[0], dict) else None
+        return out if isinstance(out, dict) else None
+    except Exception as e:
+        LASTERR.append("savemsg_id: " + str(e)[:120])
+        return None
+
+def _claim_rem(rid, at, recur):
+    """Move a due reminder on (or close it) exactly once. True only for the caller that won it."""
+    now = int(time.time())
+    step = recur_step(recur or "")
+    if step:
+        nxt = int(at or now) + step
+        while nxt <= now:
+            nxt += step
+        patch = {"at": nxt}
+    else:
+        patch = {"done": True}
+    try:
+        out = sb_req("PATCH", "rems?id=eq." + urllib.parse.quote(str(rid)) + "&at=eq." + str(int(at or 0)), patch)
+    except Exception as e:
+        LASTERR.append("remclaim: " + str(e)[:120])
+        return False
+    if isinstance(out, list):
+        return bool(out)
+    return bool(out)
+
 def _voice_title(uid, aid):
     return "voice:" + str(uid) + ":" + str(aid)
 
@@ -2030,6 +2063,11 @@ def tick(request: Request, secret: str = ""):
     try:
         rows = sb_req("GET", "rems?done=eq.false&at=lte." + str(int(time.time())) + "&select=id,txt,sub,at,recur,user_id&limit=20") or []
         for row in rows:
+            if not _claim_rem(row.get("id"), row.get("at"), row.get("recur")):
+                continue
+            _rtxt = str(row.get("txt") or "").strip() or "حاجة فاكرك بيها"
+            if row.get("user_id"):
+                db_save_msg(str(row.get("user_id")), "model", "⏰ تذكير: " + _rtxt)
             _sub = row.get("sub")
             if not _sub and row.get("user_id"):
                 try:
@@ -2037,16 +2075,8 @@ def tick(request: Request, secret: str = ""):
                     _sub = _sr[0]["sub"] if _sr else None
                 except Exception:
                     _sub = None
-            if _sub and send_push(_sub, "HanHub ⏰", row.get("txt", "")):
+            if _sub and send_push(_sub, "HanHub ⏰", _rtxt):
                 sent += 1
-            step = recur_step(row.get("recur") or "")
-            if step:
-                nxt = int(row.get("at") or time.time()) + step
-                while nxt <= int(time.time()):
-                    nxt += step
-                sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"at": nxt})
-            else:
-                sb_req("PATCH", "rems?id=eq." + str(row["id"]), {"done": True})
     except Exception as e:
         LASTERR.append("tick: " + str(e)[:150])
     mailed = 0
@@ -3001,15 +3031,13 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
         _now = int(time.time())
         dr = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(user_id) + "&done=eq.false&at=lte." + str(_now) + "&select=id,txt,at,recur&limit=5") or []
         for row in dr:
-            due.append({"id": row.get("id"), "txt": row.get("txt") or "", "at": row.get("at")})
-            step = recur_step(row.get("recur") or "")
-            if step:
-                nxt = int(row.get("at") or _now) + step
-                while nxt <= _now:
-                    nxt += step
-                sb_req("PATCH", "rems?id=eq." + str(row.get("id")), {"at": nxt})
-            else:
-                sb_req("PATCH", "rems?id=eq." + str(row.get("id")), {"done": True})
+            if not _claim_rem(row.get("id"), row.get("at"), row.get("recur")):
+                continue
+            _rtxt = str(row.get("txt") or "").strip() or "حاجة فاكرك بيها"
+            _m = db_save_msg_id(user_id, "model", "⏰ تذكير: " + _rtxt)
+            due.append({"id": row.get("id"), "txt": _rtxt, "at": row.get("at")})
+            if _m and _m.get("id") and isinstance(rows, list):
+                rows.append({"id": _m.get("id"), "role": "model", "txt": _m.get("txt") or ("⏰ تذكير: " + _rtxt), "ts": _m.get("ts") or _now})
     except Exception as e:
         LASTERR.append("sync_due: " + str(e)[:120])
     return {"messages": rows, "now": int(time.time()), "due": due}
@@ -5237,7 +5265,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-18-12:40"
+APP_VER = "2026-12-18-13:27"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
