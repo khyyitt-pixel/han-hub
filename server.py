@@ -1878,6 +1878,27 @@ _PROACT_KIND = {
 }
 _PROACT_ORDER = ["check", "followup", "memory", "light"]
 _PROACT_DBG = {}
+_PROACT_SYS = ("انت HanHub، مساعد شخصي بيتهيألك انه صاحبك. بتتكلم بلهجة مصرية دافية وطبيعية، جمل قصيرة، من غير حشو. "
+               "ممنوع تقول انك ذكاء اصطناعي أو تطبيق أو روبوت، وممنوع ماركداون أو وسوم.")
+
+
+def _proact_gen(system, turn):
+    contents = [types.Content(role="user", parts=[types.Part(text=turn)])]
+    cfg = types.GenerateContentConfig(system_instruction=system)
+    used = set()
+    order = ["gemini-2.5-flash-lite"] + [m for m in MODELS if m != "gemini-2.5-flash-lite"]
+    for model in order:
+        for _attempt in range(3):
+            try:
+                r = client().models.generate_content(model=model, contents=contents, config=cfg)
+                if r.text:
+                    return r.text
+            except Exception as e:
+                LASTERR.append("proact_gen " + model + ": " + str(e)[:110])
+                if _is_quota(str(e)) and _fresh_key(used):
+                    continue
+                break
+    return ""
 
 
 def _cairo_dt():
@@ -4012,20 +4033,20 @@ def _proact_compose(uid, away_min, kind, owner):
         away_txt = str(away_min // 60) + " ساعة"
     else:
         away_txt = str(away_min // 1440) + " يوم"
-    extra = (" [رسالة من نفسك] المستخدم مش بيكلمك دلوقتي ومفيش رسالة جديدة منه؛ انت اللي بتبدأ الكلام، ورسالتك دي هتوصل إشعار على موبايله. "
-             "اكتب رسالة واحدة قصيرة، جملة أو جملتين بالكتير، بالمصري، دافية وطبيعية زي صاحب بيسأل على صاحبه. "
-             "ممنوع تحية رسمية زي (أهلاً، كيف حالك) وممنوع تعتذر وممنوع تقول إنك بتبعت رسالة تلقائية أو إنك ذكاء اصطناعي أو إنك بتابع، وممنوع أي وسوم أو ماركداون أو أكتر من إيموجي واحد. "
-             "ممنوع تطلب منه حاجة وممنوع تسأله عن الشغل أو المذاكرة، وسؤال واحد خفيف بالكتير. "
-             + ("ناديه (يا نوري) أو (يا صاحبي). " if owner else "من غير أسماء دلع ومن غير ميانة زيادة. ")
-             + _PROACT_KIND.get(kind, ""))
-    turn = ("اكتبلي الرسالة اللي هتبعتها له دلوقتي. السياق: " + when + "، وبقاله " + away_txt + " بعيد عن التطبيق. "
+    system = (_PROACT_SYS
+              + ((" معلومات محفوظة عن المستخدم: " + " | ".join(_bits) + ".") if _bits else "")
+              + " انت اللي بتبدأ الكلام دلوقتي، ورسالتك دي هتوصل إشعار على موبايله. "
+              + "قواعد: رسالة واحدة قصيرة، جملة أو جملتين بالكتير، بالمصري، دافية وطبيعية زي صاحب بيسأل على صاحبه. "
+              + "ممنوع تحية رسمية زي (أهلاً، كيف حالك) وممنوع تعتذر وممنوع تقول إنك بتبعت رسالة تلقائية أو إنك ذكاء اصطناعي أو إنك بتابع، وممنوع أي وسوم أو ماركداون أو أكتر من إيموجي واحد. "
+              + "ممنوع تطلب منه حاجة وممنوع تسأله عن الشغل أو المذاكرة، وسؤال واحد خفيف بالكتير. "
+              + ("ناديه (يا نوري) أو (يا صاحبي). " if owner else "من غير أسماء دلع ومن غير ميانة زيادة. ")
+              + _PROACT_KIND.get(kind, ""))
+    turn = ("السياق: " + when + "، وبقاله " + away_txt + " بعيد عن التطبيق. "
             + (("آخر حاجة قالها: «" + last_user + "». ") if last_user else "")
-            + "اكتب الرسالة بس من غير أي شرح.")
-    try:
-        reply = call_model([{"role": "user", "text": turn}], [], False, extra, mem)
-    except Exception as e:
-        LASTERR.append("proact_gen: " + str(e)[:150])
-        _PROACT_DBG["err"] = str(e)[:200]
+            + "اكتب الرسالة اللي هتبعتها له دلوقتي، الرسالة بس من غير أي شرح.")
+    reply = _proact_gen(system, turn)
+    if not (reply or "").strip():
+        _PROACT_DBG["err"] = "no_text"
         return ""
     txt = re.sub(r"\[\[.*?\]\]", "", reply or "", flags=re.S).strip()
     txt = txt.strip(" \"'«»\n\t")
