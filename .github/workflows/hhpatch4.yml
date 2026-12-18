@@ -1,0 +1,40 @@
+name: hhpatch4
+on:
+  push:
+    paths:
+      - .github/workflows/hhpatch4.yml
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          V="$(TZ=Africa/Cairo date +%Y-%m-%d-%H:%M)"
+          echo stamp=$V
+          python3 - "$V" <<'PYEOF'
+          import base64, zlib, sys, pathlib, re
+          V = sys.argv[1]
+          f = pathlib.Path('index.html')
+          s = f.read_text(encoding='utf-8')
+          old = zlib.decompress(base64.b64decode('eNo1ykEKgCAQQNGruAqjklrb7LqFuJAaa8AcKW3T5YOo3Yf3fYlzJo5iuSZcSkLp6nvmeGbBYKz2fMiAWRD0mkanAsY1b5qa5t92cIZsm4ANf9wNVpOXqaqSOjggAOxvPHbXJjY=')).decode()
+          new = zlib.decompress(base64.b64decode('eNo1i0EKwyAQAL/iKShpJT3bvfUX4kGStVlQV4zmEvr3htDeBmYm9Dw34iyW/YVLLyi9OmbOWxMM1pnAVUZsgmAy9PQ6Yn631dA4/rME3pK7FWDLP31/OENBJl0xqYN16dsqkzLn0Ch3/JyyDEPRlSMCQLrgC3nxMOg=')).decode()
+          if s.count(old) != 1:
+              raise SystemExit('FAIL index.html count=%d' % s.count(old))
+          f.write_text(s.replace(old, new, 1), encoding='utf-8')
+          print('patched index.html')
+          sp = pathlib.Path('server.py')
+          st = sp.read_text(encoding='utf-8')
+          st = re.sub(r'APP_VER = "[^"]+"', 'APP_VER = "' + V + '"', st, count=1)
+          sp.write_text(st, encoding='utf-8')
+          pathlib.Path('VERSION').write_text(V + chr(10), encoding='utf-8')
+          print('version', V)
+          PYEOF
+          git config user.name hanhub-patch
+          git config user.email patch@hanhub.local
+          git rm -q .github/workflows/hhpatch4.yml
+          git add -A
+          git commit -m "reminders: keep repeated identical reminders in the chat ($V)"
+          git push
