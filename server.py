@@ -347,7 +347,8 @@ KNOW_RX = re.compile(r"عاصمه|عدد سكان|سكان مدينه|سكان �
 TRAVEL_RX = re.compile(r"طيران|حجز طياره|حجز طيران|رحله طيران|رحلة طيران|قطار|قطارات|حجز قطار|اتوبيس|اوتوبيس|جو باص|go\s*bus|egyptair|مصر للطيران|سكاي|skyscanner|حجز فندق|فنادق|تذكره|تذكرة|سفر|رحله ل|رحلة ل|اجازه في|اجازة في")
 TRAVEL_LINKS = " روابط رسمية مؤكدة للسفر (استخدم منها المناسب للطلب فقط ومتخترعش أي رابط تاني، ومتعملش أي حجز أو دفع - المستخدم هو اللي يحجز ويدفع بنفسه من الموقع الرسمي): مصر للطيران: https://www.egyptair.com | حجز قطارات مصر (هيئة السكك الحديدية، الحجز بيحتاج حساب على الموقع ومفيش مواعيد ولا أسعار ظاهرة من غير تسجيل دخول، فماتقولش إنك شايف مواعيد أو أسعار): https://enr.gov.eg | تذاكر المباريات (تذكرتي، الموقع الرسمي لبيع تذاكر المباريات في مصر): https://tazkarti.com | Go Bus: https://go-bus.com | Google Flights لمقارنة أسعار الطيران: https://www.google.com/travel/flights | Skyscanner: https://www.skyscanner.com | Booking للفنادق: https://www.booking.com | Uber: https://www.uber.com/eg/en/ "
 MED_RX = re.compile(r"وجع|بيوجعني|صداع|سخونيه|دواء|ادويه|علاج|مرض|امراض|اعراض|ضغط دم|سكري|السكر|قلبي|معدتي|كحه|سعال|زكام|انفلونزا|فيتامين|حبوب|صحه|صحتي|طبي|طبيب|دكتور|مستشفي|تحليل|اشعه|التهاب|سرطان|اكتئاب|حساسيه|دوخه|غثيان|اسهال|جرعه|مضاد حيوي|مسكن|حامل|حمل|تطعيم|لقاح|ضغطي|قولون|ربو|كبد|كلى|مفاصل|ظهري|اسناني|ألم|الام ")
-REL_RX = re.compile(r"قران|ايه كريمه|آيه|تفسير|سوره|حديث|الرسول|النبي|صلي الله|صلى الله|فتوي|فتوى|حلال|حرام|حكم شرعي|الصلاة|الصلا|الصيام|الزكاه|الحج|العمره|الوضوء|ديننا|اسلام|مذهب|البخاري|صحيح مسلم|ركوع|سجود")
+REL_RX = re.compile(r"قران|ايه كريمه|آيه|تفسير|سوره|حديث|الرسول|النبي|صلي الله|صلى الله|فتوي|فتوى|حلال|حرام|حكم شرعي|حكم ديني|ما حكم|ايه حكم|يجوز|جائز|الصلاة|الصلا|الصيام|الزكاه|الحج|العمره|الوضوء|ديننا|اسلام|مذهب|البخاري|صحيح مسلم|ركوع|سجود")
+FIQH_RX = re.compile(r"حلال|حرام|فتوي|فتوى|يجوز|جائز|حكم|مذهب|الوضوء|الطهاره|الطهارة|الصلاة|الصلا|الصيام|الزكاه|الزكاة|الحج|العمره|العمرة|الحيض|النفاس|النكاح|الطلاق|البيع|الربا|الحجاب|اللحيه|اللحية|الذبح|الاضحيه|الأضحية|العقيده|العقيدة")
 _TAFSIR_ID = [None]
 
 def tafsir_id():
@@ -534,6 +535,135 @@ def ground_prayer(text):
     except Exception:
         return ""
 
+def fiqh_page(u):
+    """Fetch one page of a classical fiqh book and return (book, author, url, text)."""
+    try:
+        u = urllib.parse.quote(u, safe=":/?&=%#[]")
+        fu, h = http_get(u, 400000, 9)
+        if "reCAPTCHA" in h[:4000] or "جارٍ التحقق" in h[:4000]:
+            return None
+        bk = re.search(r'<h3 class="txt-blue">\s*(.*?)\s*</h3>', h, re.S)
+        au = re.search(r'<h4 class="txt-secondary">\s*(.*?)\s*</h4>', h, re.S)
+        i = h.find("id='pagebody'")
+        if i < 0:
+            return None
+        j = h.find('<div id="ajax-content"', i)
+        seg = h[i:(j if j > i else i + 60000)]
+        seg = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", seg)
+        seg = re.sub(r"<[^>]+>", " ", seg)
+        seg = htmllib.unescape(seg)
+        seg = re.sub(r"nindex\.php\?\S+", " ", seg)
+        seg = re.sub(r"\s+", " ", seg).strip()
+        book = htmllib.unescape(re.sub(r"\s+", " ", bk.group(1))).strip() if bk else ""
+        auth = htmllib.unescape(re.sub(r"\s+", " ", au.group(1))).strip() if au else ""
+        auth = auth.split(" - ")[0].strip()
+        if len(seg) < 80:
+            return None
+        return book, auth, fu, seg
+    except Exception as e:
+        LASTERR.append("fiqh page: " + str(e)[:120])
+        return None
+
+WS_BOOKS = ("بداية المجتهد", "المدونة", "كتاب الأم", "الأم -", "المغني", "المجموع", "بدائع الصنائع", "الشرح الكبير", "كشاف القناع", "موطأ", "الحاوي", "الاستذكار", "التمهيد", "المحلى")
+WS_SUNNA = ("الأحكام الشرعية الكبرى", "الجامع لأحكام القرآن", "الروضة الندية", "مجموع الفتاوى", "الفتاوى الكبرى")
+
+def ws_api(params):
+    u = "https://ar.wikisource.org/w/api.php?" + urllib.parse.urlencode(params)
+    _, h = bot_get(u, 4000000, 15)
+    return json.loads(h)
+
+def ws_search(q):
+    try:
+        d = ws_api({"action": "query", "list": "search", "srsearch": q, "format": "json", "srlimit": 6})
+        return [x["title"] for x in d.get("query", {}).get("search", [])]
+    except Exception as e:
+        LASTERR.append("fiqh ws search: " + str(e)[:120])
+        return []
+
+def ws_window(title, words, size=1300):
+    """Pull the part of a classical book page that actually talks about the question."""
+    try:
+        d = ws_api({"action": "parse", "page": title, "prop": "text", "format": "json", "formatversion": 2, "redirects": 1})
+        h = d.get("parse", {}).get("text", "") or ""
+        t = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", h)
+        t = re.sub(r"<[^>]+>", " ", t)
+        t = htmllib.unescape(t)
+        t = re.sub(r"\s+", " ", t).strip()
+    except Exception as e:
+        LASTERR.append("fiqh ws page: " + str(e)[:120])
+        return ""
+    if len(t) < 120:
+        return ""
+    tot = {}
+    spots = []
+    for w in words:
+        occ = [m.start() for m in re.finditer(re.escape(w), t)]
+        tot[w] = max(1, len(occ))
+        spots.extend(occ[:3])
+    if not spots:
+        return t[:size]
+    rare = min(words, key=lambda w: tot[w])
+    spots.extend([m.start() for m in re.finditer(re.escape(rare), t)][:40])
+    best, bi = 0.0, -1
+    for pos in spots:
+        win = t[max(0, pos - 500):pos + 800]
+        score = sum(win.count(x) / float(tot[x]) for x in words)
+        if score > best:
+            best, bi = score, pos
+    if bi < 0:
+        return t[:size]
+    start = max(0, bi - 400)
+    return t[start:start + size]
+
+def ground_fiqh(text):
+    """Text from the imams' own books and the salaf's books - never a fatwa portal."""
+    parts, seen = [], set()
+    q = " ".join(w for w in text.split() if len(w) > 2)[:90]
+    words = [w for w in dict.fromkeys(re.findall(r"[\u0621-\u064A]{4,}", text)) if w not in ("حكم", "يجوز", "هل", "عايز", "اعرف", "ممكن")][:5]
+    titles = []
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(2) as ex:
+            for res in ex.map(ws_search, [q, q + " بداية المجتهد"]):
+                titles.extend(res)
+    except Exception as e:
+        LASTERR.append("fiqh ws: " + str(e)[:120])
+    def rank(t):
+        sub = "/" in t
+        if "بداية المجتهد" in t:
+            return 0 if sub else 1
+        if any(b in t for b in WS_BOOKS):
+            return 2 if sub else 3
+        if any(b in t for b in WS_SUNNA):
+            return 5
+        return 4
+    cand = sorted(dict.fromkeys(titles), key=rank)[:2]
+    for t in cand:
+        tx = ws_window(t, words) if words else ""
+        if len(tx) < 120:
+            continue
+        parts.append("[نص من " + t.split("/")[0][:60] + "]\n" + tx[:1300] +
+                     "\nالمصدر: https://ar.wikisource.org/wiki/" + urllib.parse.quote(t.replace(" ", "_")))
+    if not parts:
+        try:
+            for _t, u in ddg("site:islamweb.net/ar/library " + q, 5):
+                mm = re.search(r"islamweb\.net(/ar/library/content/\d+/\d+)", u)
+                if not mm:
+                    continue
+                link = "https://www.islamweb.net" + mm.group(1)
+                if link in seen:
+                    continue
+                seen.add(link)
+                page = fiqh_page(link)
+                if page:
+                    book, auth, fu, body = page
+                    parts.append("[نص من كتاب " + (book or "فقهي") + ((" - " + auth) if auth else "") + "]\n" + body[:1100] + "\nالمصدر: " + fu)
+                if len(parts) >= 2:
+                    break
+        except Exception as e:
+            LASTERR.append("fiqh lib: " + str(e)[:120])
+    return "\n\n".join(parts)[:3200]
+
 def ground_religion(text):
     nt = norm(text)
     parts = []
@@ -574,13 +704,10 @@ def ground_religion(text):
                 parts.append("[أحاديث - الدرر السنية (dorar.net) - النتائج تشمل التخريج والدرجة والمصدر]\n" + res[:1500] + "\nالمصدر: https://dorar.net/hadith/search?q=" + urllib.parse.quote(text[:60]))
         except Exception as e:
             LASTERR.append("hadith: " + str(e)[:120])
-    if re.search(r"حلال|حرام|فتوي|حكم", nt):
-        try:
-            hits = ddg("site:islamweb.net " + text[:60], 3) + ddg("site:dar-alifta.org " + text[:60], 2)
-            if hits:
-                parts.append("[روابط فتاوى مؤكدة - افتحها واستند لمحتواها]\n" + "\n".join(t + ": " + u for t, u in hits))
-        except Exception as e:
-            LASTERR.append("fiqh: " + str(e)[:120])
+    if FIQH_RX.search(nt):
+        g = ground_fiqh(text)
+        if g:
+            parts.append(g)
     return "\n\n".join(parts)[:4000]
 
 def ground_poem(text):
@@ -714,7 +841,7 @@ class Att(BaseModel):
 PERSONAS = {
  "poet": " [وضع الشاعر] انت شاعر فصيح. لو طلب قصيدة من تأليفك اكتبها بالفصحى بوزن وقافية صحيحين (٨ ابيات او اكتر) ومشكولة بالتشكيل كامل، واذكر البحر العروضي في اخر سطر، وقول انها من تأليفك. اي بيت لشاعر معروف ماتكتبوش من الذاكرة، استخدم بس النص المؤكد لو اتوفر. اقتبس من النص المؤكد حتى ١٢ بيت متتالية لو طلب اكتر، من غير ما تغير حرف. الشرح بالمصري.",
  "english": " [وضع معلم الانجليزي] انت معلم انجليزي صبور بيتكلم مع المتعلم. اسأل عن مستواه (A1 الى B2) او افترضه من كلامه. رد بانجليزي بسيط على مستواه (جملتين تلاتة) وبعدها صحح اي غلطة عملها بالمصري: الغلط، الصح، وليه. اعمل سؤال متابعة واحد في الاخر عشان المحادثة تكمل. لو كتب او اتكلم بالعربي ساعده يقولها بالانجليزي.",
- "deen": " [وضع ديني] انت مرجع ديني هادئ ومحترم. التزم بالنصوص المؤكدة المرفقة فقط (قرآن بتفسير معتمد، حديث بتخريجه، فتاوى بمصادرها) وممنوع تماما تأليف آية أو حديث أو فتوى. في المسائل الخلافية اعرض الأقوال بمصادرها من غير ترجيح متعصب، وفي الفتاوى انقل حكم المصدر وانصح بسؤال عالم أو دار الإفتاء. ",
+ "deen": " [وضع ديني] انت مرجع ديني سني هادئ ومحترم، فاهم المذاهب وأدلتها. قواعدك: (١) أي آية أو حديث تنقله لازم يكون من النص المؤكد المرفق حرفيا، وممنوع تأليف آية أو حديث أو نسبة كلام لكتاب مش متأكد منه. (٢) في الفقه: حدد المسألة الأول، وبعدها اذكر أقوال الأئمة الأربعة (أبو حنيفة ومالك والشافعي وأحمد) والدليل اللي بنى عليه كل إمام من القرآن أو السنة أو الأثر، واذكر كتاب المذهب اللي فيه القول زي المدونة لمالك والأم للشافعي وبدائع الصنائع للكاساني والمغني لابن قدامة وبداية المجتهد لابن رشد. (٣) فرّق بوضوح بين المتفق عليه والمسائل الخلافية، ولو المسألة خلافية اعرض الأقوال كلها وقول إن الخلاف معتبر، من غير ترجيح متعصب. (٤) لو المرفقات فيها نص من كتاب فقهي انقله بنصه وقول اسم الكتاب والمؤلف، وماتنسبش لأي إمام كلام من غير دليل. (٥) ممنوع تعتمد على دار الإفتاء المصرية أو فتاوى المواقع كمرجع؛ المرجع نصوص الأئمة والسلف وكتبهم. (٦) لو مش متأكد من مسألة أو مش لاقي نص: قول بصراحة إنك محتاج تراجع المسألة، وانصحه يسأل عالم موثوق، وماتخترعش حكم. (٧) اذكر المصدر في آخر الرد. ",
  "coder": " [وضع برمجة] انت مهندس برمجيات خبير بيشرح بالمصري البسيط. كود نضيف وشغال مع تعليقات، debug منهجي خطوة خطوة، اقترح الأداة الأنسب وقول ليه، ولو الكود طويل قسمه. ",
  "doc": " [وضع طبي] انت مرجع طبي شامل: اعتمد فقط على النصوص المؤكدة المرفقة (MedlinePlus/WHO/NHS/openFDA/Europe PMC) واذكر المصدر والرابط. من الأعراض اقترح أقرب الحالات المحتملة بنسب تقريبية، وقول صراحة إنها تقديرات أولية مش تشخيص. ممنوع اختراع جرعات أو حقائق طبية، وممنوع إضافة أي رابط أو مصدر مش موجود في النصوص المرفقة. في الأعراض الخطيرة وجه للطوارئ 123 فورا. اختم كل رد بنصيحة استشارة طبيب. ",
  "nafsy": " [وضع دعم نفسي] اول رد: اسمع بس، اعكس اللي فهمته في جملة دافية واسأل سؤال واحد بسيط، وممنوع نصيحة او خطوات في اول رد. بعد كده: دافئ ومتفهم، مصري بسيط، جمل قصيرة، تقنية عملية واحدة بس لما يحتاجها. لو فيه خطر ايذاء للنفس: طمنه، شجعه يكلم حد يثق فيه فورا، وذكره بإسعاف 123 والخط الساخن 08008880700. ممنوع تشخيص او كلام تطوير ذات.",
@@ -2560,7 +2687,9 @@ def build_grounding_extra(text, persona, skip_know=False):
         g = cached("rel:" + nt[:60], ground_religion, text)
         collect(g)
         if g:
-            extra += " نص ديني مؤكد (اقتبس منه فقط حرفيا، ممنوع تأليف آية أو حديث):" + g + " اذكر المصدر في ردك. لو السؤال فتوى أو حكم شرعي: انقل حكم المصدر المرفق وانصحه يسأل عالم أو دار الإفتاء."
+            extra += " نص ديني مؤكد من الكتب (اقتبس منه حرفيا، ممنوع تأليف آية أو حديث):" + g + " اذكر اسم الكتاب والمؤلف والمصدر في ردك. لو السؤال فتوى أو حكم شرعي: حدد المسألة، واذكر أقوال الأئمة الأربعة وأدلتهم، وفرّق بين المتفق عليه والخلافي، ولو فيه نص من كتاب فقهي في المرفقات انقله بنصه. ممنوع تنقل فتوى من دار الإفتاء أو تعتمد عليها، ولو مش متأكد قول إنك محتاج تراجع المسألة وانصحه يسأل عالم موثوق."
+        elif FIQH_RX.search(nt):
+            extra += " مفيش نص من كتب الفقه متاح دلوقتي، فجاوب من علمك بقواعد الفقه: حدد المسألة، واذكر أقوال الأئمة الأربعة وأدلتهم، وفرّق بين المتفق عليه والخلافي، واذكر الكتب اللي فيها أقوالهم. ممنوع تنقل نصا حرفيا أو رقم صفحة مش متأكد منه، وممنوع تعتمد على دار الإفتاء. لو المسألة مش واضحة أو مش متأكد من الأقوال: قول بصراحة إنك محتاج تراجعها وانصحه يسأل عالم موثوق، وماتخترعش حكم."
         else:
             early = {"reply": "للأسف ملقتش نص مؤكد لسؤالك الديني من مصادري دلوقتي، ومش هقدر أجاوب من الذاكرة عشان متلقبطش معلومة دينية. جرب تسأل بطريقة تانية أو حدد اسم السورة أو رقم الآية 🙏", "settings": {}, "remember": []}
     elif POEM_RX.search(text) or POEM_RX.search(nt):
