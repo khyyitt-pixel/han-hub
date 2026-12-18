@@ -1011,7 +1011,7 @@ let __ver=null;async function verCheck(){try{const r=await fetch("/version?t="+D
 setInterval(verCheck,60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)verCheck()});setTimeout(verCheck,4000);
 (function(){const sa=matchMedia("(display-mode: standalone)").matches||navigator.standalone;if(sa)return;let dp=null;
 const b=document.createElement("button");b.className="kb";b.textContent="📲 ثبّت التطبيق على موبايلك";
-window.__hhInstall=async()=>{if(dp){dp.prompt();dp=null;return}
+window.__hhInstall=async()=>{if(dp){try{const _p=dp;dp=null;await _p.prompt();return}catch(e){dp=null}}
   const ua=navigator.userAgent,ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/android/i.test(ua),edge=/edg\//i.test(ua),ff=/firefox|fxios/i.test(ua),chr=/chrome|crios/i.test(ua)&&!edge;
   const inapp=/whatsapp|fban|fbav|instagram|line\/|telegram|twitter|micromessenger|snapchat/i.test(ua);
   if(inapp){
