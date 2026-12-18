@@ -2729,12 +2729,15 @@ def add_sources(out, sources):
         if not sources or "http" in reply:
             return out
         low = reply.lower()
-        kept, seen = [], set()
+        kept, seen, ws_done = [], set(), False
         for u in sources:
             if "wikisource.org" in u:
+                if ws_done:
+                    continue
                 nm = u.split(" - ")[0].replace("نص من كتاب ", "").replace("نص من ", "").strip()
                 if nm and nm[:20] in reply:
                     seen.add(u)
+                    ws_done = True
                     kept.append(nm + " - " + u.split(" - ")[-1])
                 continue
             w = _site_word(u)
