@@ -1867,8 +1867,8 @@ def remind(r: Rem, request: Request):
 
 _HB = {}
 
-PROACT_OFF_RX = re.compile(r"(متبعتليش|متبعتشلي|متكتبليش|بلاش\s+(?:تبعتلي|رسايل|تطمين|تطمن)|مش\s+عايز\s+(?:رسايل|تطمين|تطمن)|وقف\s+(?:الرسايل|التطمين)|بطل\s+(?:تبعتلي|تطمن|رسايل))", re.I)
-PROACT_ON_RX = re.compile(r"(?:شغل|رجع|فعل|رجّع|شغّل|فعّل)\s*(?:الرسايل|رسايل|التطمين|تطمين)|طمن\s+عليا\s+من\s+نفسك", re.I)
+PROACT_OFF_RX = re.compile(r"(متبعتليش|متبعتشلي|متكتبليش|بلاش\s+(?:تبعتلي|رسايل|رسائل|تطمين|تطمن)|مش\s+عايز\s+(?:رسايل|رسائل|تطمين|تطمن)|(?:وقف|وقفي|بطل|بطلي|قفل|قفلي|الغى|الغي|ألغى|ألغي)\s*(?:ال)?(?:تبعتلي|تبعتشلي|رسايل|رسائل|تطمين|تطمن))", re.I)
+PROACT_ON_RX = re.compile(r"(?:شغل|شغلي|شغّل|شغّلي|رجع|رجعي|رجّع|رجّعي|فعل|فعلي|فعّل|فعّلي|اشتغل|اشتغلي)\s*(?:ال)?(?:رسايل|رسائل|تطمين|تطمن)|طمن\s+عليا\s+من\s+نفسك", re.I)
 
 _PROACT_KIND = {
     "check": "الفكرة: طمن عليه بسؤال بسيط عن حاله وطيبه.",
@@ -3114,6 +3114,7 @@ def chat(m: Msg, request: Request):
     turns.append({"role": "user", "text": text})
     settings = rules(text)
     nq = norm(text)
+    _proact_reply = ""
     if m.user_id and SB_URL:
         try:
             if PROACT_OFF_RX.search(nq):
@@ -3121,6 +3122,7 @@ def chat(m: Msg, request: Request):
                 if not _pst.get("off"):
                     _pst["off"] = True
                     _proact_save(m.user_id, _prid, _pst)
+                _proact_reply = "تمام ✅ قفلت التطمين، مش هبعتلك رسالة من نفسي لحد ما تشغله تاني."
             elif PROACT_ON_RX.search(nq):
                 _prid, _pst = _proact_state(m.user_id)
                 if _pst.get("off", True):
@@ -3128,9 +3130,17 @@ def chat(m: Msg, request: Request):
                     _pst["streak"] = 0
                     _pst["count"] = 0
                     _proact_save(m.user_id, _prid, _pst)
+                if bool(OWNER_UID) and m.user_id == OWNER_UID:
+                    _proact_reply = "تمام ✅ شغلت التطمين."
+                else:
+                    _proact_reply = "تمام ✅ شغلت التطمين: ممكن أبعتلك رسالة من نفسي لو غبت عن التطبيق فترة طويلة — مرة واحدة في اليوم على الأكثر، ومش بين 11 بالليل و7 الصبح. تقدر تقفلها في أي وقت من زرار «رسالة من نفسي لو غبت» اللي فوق."
         except Exception as e:
             LASTERR.append("proact_opt: " + str(e)[:120])
         touch_seen(m.user_id)
+        if _proact_reply:
+            _out = {"reply": _proact_reply, "settings": {}, "remember": []}
+            db_save_msg(m.user_id, "model", _out["reply"])
+            return _out
     pdf_intent = bool(PDF_INTENT_RX.search(nq or "") or FILE_INTENT_RX.search(nq or ""))
     pdf_pick = ""
     if pdf_intent and len(nq) < 80 and re.search(r"ده|دي|اللي فوق|الملخص|الرد|الرسالة|الكلام|اللي قلته|اللي كتبته|البحث|النص", nq or ""):
@@ -5227,7 +5237,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-18-12:05"
+APP_VER = "2026-12-18-12:40"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
