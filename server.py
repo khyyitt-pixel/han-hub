@@ -2124,7 +2124,7 @@ def tick(request: Request, secret: str = ""):
             _one = None
             for _r in _orows:
                 _nt = norm(str(_r.get("txt") or ""))
-                if "الصلا علي النبي" not in _nt and "صلاه علي النبي" not in _nt:
+                if not (("الصلا" in _nt) and ("النبي" in _nt)):
                     continue
                 if _r.get("recur"):
                     _hasrec = True
