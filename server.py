@@ -1877,6 +1877,7 @@ _PROACT_KIND = {
     "followup": "الفكرة: كمّل خيط آخر كلام بينكم بسؤال واحد صغير.",
 }
 _PROACT_ORDER = ["check", "followup", "memory", "light"]
+_PROACT_DBG = {}
 
 
 def _cairo_dt():
@@ -3976,6 +3977,7 @@ def owner_msgs(request: Request, k: str = "", uid: str = "", limit: int = 40):
 
 
 def _proact_compose(uid, away_min, kind, owner):
+    _PROACT_DBG.clear()
     rows = []
     try:
         rows = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) + "&select=role,txt,ts&order=id.desc&limit=16") or []
@@ -4023,11 +4025,14 @@ def _proact_compose(uid, away_min, kind, owner):
         reply = call_model([{"role": "user", "text": turn}], [], False, extra, mem)
     except Exception as e:
         LASTERR.append("proact_gen: " + str(e)[:150])
+        _PROACT_DBG["err"] = str(e)[:200]
         return ""
     txt = re.sub(r"\[\[.*?\]\]", "", reply or "", flags=re.S).strip()
     txt = txt.strip(" \"'«»\n\t")
     txt = re.sub(r"^(?:HanHub|هان هاب|هانهاب)\s*[:：]\s*", "", txt)
     txt = re.sub(r"\s+", " ", txt).strip()
+    _PROACT_DBG["raw"] = (reply or "")[:400]
+    _PROACT_DBG["txt"] = txt[:400]
     if len(txt) < 4:
         return ""
     if re.search(r"مش قادر|لا أستطيع|مش هقدر|أنا مساعد|كمساعد|ذكاء اصطناعي|رسالة تلقائية", txt):
@@ -4085,9 +4090,9 @@ def proactive_user(uid, force=False, dry=False, angle=""):
     kind = angle if angle in _PROACT_KIND else _PROACT_ORDER[(int(st.get("count") or 0) + ca.hour) % len(_PROACT_ORDER)]
     txt = _proact_compose(uid, away // 60, kind, owner)
     if not txt:
-        return {"ok": False, "reason": "empty"}
+        return {"ok": False, "reason": "empty", "dbg": dict(_PROACT_DBG)}
     if dry:
-        return {"ok": True, "dry": True, "text": txt, "kind": kind, "away_min": away // 60}
+        return {"ok": True, "dry": True, "text": txt, "kind": kind, "away_min": away // 60, "dbg": dict(_PROACT_DBG)}
     db_save_msg(uid, "model", txt)
     pushed = 0
     subs = []
