@@ -3123,7 +3123,7 @@ def chat(m: Msg, request: Request):
                     _proact_save(m.user_id, _prid, _pst)
             elif PROACT_ON_RX.search(nq):
                 _prid, _pst = _proact_state(m.user_id)
-                if _pst.get("off"):
+                if _pst.get("off", True):
                     _pst["off"] = False
                     _pst["streak"] = 0
                     _pst["count"] = 0
@@ -4109,7 +4109,7 @@ def proactive_user(uid, force=False, dry=False, angle=""):
     day_cap = 4 if owner else 1
     quiet = set(range(1, 8)) if owner else set(list(range(23, 24)) + list(range(0, 8)))
     rid, st = _proact_state(uid)
-    if st.get("off") and not force:
+    if not force and st.get("off", not owner):
         return {"ok": False, "reason": "off"}
     today = ca.date().isoformat()
     if st.get("day") != today:
@@ -4173,6 +4173,21 @@ def proact_candidates(limit=3):
         subs = sb_req("GET", "push_subs?select=user_id&limit=300") or []
     except Exception:
         return out
+    try:
+        prows = sb_req("GET", "notes?title=like.proact:*&select=title,body&limit=1000") or []
+    except Exception:
+        prows = []
+    pst = {}
+    for _pr in prows:
+        _pt = str(_pr.get("title") or "")
+        if not _pt.startswith("proact:"):
+            continue
+        try:
+            _pd = json.loads(_pr.get("body") or "{}") or {}
+        except Exception:
+            _pd = {}
+        if isinstance(_pd, dict):
+            pst[_pt[7:]] = _pd
     have = set(str(r.get("user_id") or "") for r in subs)
     now = int(time.time())
     ca = _cairo_dt()
@@ -4194,6 +4209,8 @@ def proact_candidates(limit=3):
         if not ls:
             continue
         owner = bool(OWNER_UID) and uid == OWNER_UID
+        if (pst.get(uid) or {}).get("off", not owner):
+            continue
         idle = 120 if owner else 360
         if now - ls < idle * 60:
             continue
@@ -4215,6 +4232,32 @@ def proact_run(request: Request, b: dict = Body(...)):
     except Exception as e:
         LASTERR.append("proact_run: " + str(e)[:150])
         return {"ok": False, "reason": "error"}
+
+
+@app.get("/proact/state")
+def proact_state_get(request: Request, user_id: str = ""):
+    uid = (user_id or "").strip()
+    if not uid or not _nk_ok(uid, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    owner = bool(OWNER_UID) and uid == OWNER_UID
+    _rid, st = _proact_state(uid)
+    return {"ok": True, "owner": owner, "on": not st.get("off", not owner)}
+
+
+@app.post("/proact/state")
+def proact_state_set(request: Request, b: dict = Body(...)):
+    uid = (b.get("user_id") or "").strip()
+    if not uid or not _nk_ok(uid, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    on = bool(b.get("on"))
+    rid, st = _proact_state(uid)
+    st["off"] = (not on)
+    if on:
+        st["streak"] = 0
+        st["count"] = 0
+        st["day"] = ""
+    _proact_save(uid, rid, st)
+    return {"ok": True, "on": on}
 
 
 @app.get("/diag/proact")
@@ -5184,7 +5227,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-18-07:20"
+APP_VER = "2026-12-18-12:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
