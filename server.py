@@ -44,7 +44,7 @@ TAGS = (" لو المستخدم قالك معلومة عن نفسه تستاهل
         "مهم: انت مبتقدرش تعمل صور بنفسك هنا، والنظام بيحاول يرسمها بعدك، فمتقولش انك رسمتها ولا هتديها، بس اكتب جملة قصيرة زي (ثواني بجهزها). "
         "ولو التعديل على الصورة اللي اتعملت قبل كده ضيف [[LAST]]. وممكن تكتب جملة قصيرة قبلها. "
         "الحركة: لو طلب حركة او انيميشن او مشهد متحرك او فيديو قصير، رد بس بالشكل [[ANIM: وصف تفصيلي بالانجليزي لمشهد سينمائي واحد من غير اي كلام او لوجو جوه الصورة]] ومعاه جملة قصيرة زي (ثواني بجهز الحركة). خليك صادق: اللي بتعمله لقطات متولدة بتتحرك، مش فيديو بصوت ومونتاج، ومتقولش انك بتعمل صوت او موسيقى. "
-        "التذكير: ماتعملش تذكير غير لما المستخدم يطلبه بكلام واضح (ذكرني، فكرني، نبهني). لو التاريخ جوه ملف او رسالة مش طلب منه، ماتعملوش تذكير. وانت تقدر تعمل تذكيرات بتوصله إشعار في معادها. لو طلب تفكره بحاجة: لو قال بعد مدة (كمان ١٠ دقايق، بعد ساعة) اكتب في اخر ردك [[REMIND:عدد الدقايق بالارقام|نص التذكير]]. لو حدد معاد مرة واحدة (الساعة ٨ مساء، بكرة ٩ الصبح، يوم الاتنين ٨) احسب أقرب معاد مستقبلي بتوقيت القاهرة من الوقت الحالي المكتوب في التعليمات واكتب [[REMIND_AT:YYYY-MM-DD HH:MM|نص التذكير]] (صيغة ٢٤ ساعة). لو طلب تذكير متكرر (كل يوم ٩، كل جمعة ٨) اكتب [[REMIND_EVERY:daily HH:MM|النص]] او [[REMIND_EVERY:mon HH:MM|النص]] (أيام الأسبوع: mon tue wed thu fri sat sun). أي صياغة تانية لطلب تذكير أو مهمة مجدولة افهمها ونفذها بنفس الطريقة. اكدله المعاد بالظبط بالعربي (مثال: تمام، هفكرك يوم الاتنين ٨ مساء بـ... / هفكرك بيها كل يوم ٩ الصبح). ممنوع تماما تقول انك ماتقدرش تعمل تذكيرات. ")
+        "التذكير: ماتعملش تذكير غير لما المستخدم يطلبه بكلام واضح (ذكرني، فكرني، نبهني). لو التاريخ جوه ملف او رسالة مش طلب منه، ماتعملوش تذكير. وانت تقدر تعمل تذكيرات بتوصله إشعار في معادها. لو طلب تفكره بحاجة: لو قال بعد مدة (كمان ١٠ دقايق، بعد ساعة) اكتب في اخر ردك [[REMIND:عدد الدقايق بالارقام|نص التذكير]]. لو حدد معاد مرة واحدة (الساعة ٨ مساء، بكرة ٩ الصبح، يوم الاتنين ٨) احسب أقرب معاد مستقبلي بتوقيت القاهرة من الوقت الحالي المكتوب في التعليمات واكتب [[REMIND_AT:YYYY-MM-DD HH:MM|نص التذكير]] (صيغة ٢٤ ساعة). لو طلب تذكير متكرر (كل يوم ٩، كل جمعة ٨) اكتب [[REMIND_EVERY:daily HH:MM|النص]] او [[REMIND_EVERY:mon HH:MM|النص]] (أيام الأسبوع: mon tue wed thu fri sat sun). ولو طلب تكرار كل عدد دقايق أو ساعات (كل ٥ دقايق، كل ربع ساعة، كل ٣ ساعات) اكتب [[REMIND_EVERY:minutes:5|النص]] أو [[REMIND_EVERY:hours:3|النص]] بالارقام. أي صياغة تانية لطلب تذكير أو مهمة مجدولة افهمها ونفذها بنفس الطريقة. اكدله المعاد بالظبط بالعربي (مثال: تمام، هفكرك يوم الاتنين ٨ مساء بـ... / هفكرك بيها كل يوم ٩ الصبح). ممنوع تماما تقول انك ماتقدرش تعمل تذكيرات. ")
 VOICE_NOTE = " الرد ده هيتقال بصوت عالي: خليه قصير (جملتين لتلاتة) بكلام منطوق طبيعي من غير رموز ولا ايموجي ولا قوايم. لو المستخدم طلب في الصوت تغيير طريقة الرد (رد بكتابة / رد بريكورد / بلاش ريكورد) ابدأ ردك فورا بالتاج المناسب [[MODE:text]] او [[MODE:voice]] وبعدها اكد بجملة قصيرة."
 
 def _clean_key(raw):
@@ -2117,6 +2117,24 @@ def tick(request: Request, secret: str = ""):
                         sb_req("DELETE", "memories?id=in.(" + ids + ")")
     except Exception as e:
         LASTERR.append("memsum: " + str(e)[:150])
+    try:
+        if OWNER_UID:
+            _orows = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(OWNER_UID) + "&select=id,txt,recur,done,at&order=id.desc&limit=20") or []
+            _hasrec = False
+            _one = None
+            for _r in _orows:
+                _nt = norm(str(_r.get("txt") or ""))
+                if "الصلا علي النبي" not in _nt and "صلاه علي النبي" not in _nt:
+                    continue
+                if _r.get("recur"):
+                    _hasrec = True
+                    break
+                if _one is None and abs(int(time.time()) - int(_r.get("at") or 0)) < 3 * 86400:
+                    _one = _r
+            if (not _hasrec) and _one:
+                sb_req("POST", "rems", {"user_id": OWNER_UID, "at": int(time.time()) + 300, "txt": _one.get("txt") or "الصلاة على النبي", "done": False, "recur": "minutes:5"})
+    except Exception as e:
+        LASTERR.append("remfix: " + str(e)[:120])
     proact = 0
     try:
         _pstart = time.time()
@@ -2268,6 +2286,7 @@ def post_process(reply, settings, m):
     rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
     rma = re.search(r"\[\[REMIND_AT:(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
     rme = re.search(r"\[\[REMIND_EVERY:(daily|mon|tue|wed|thu|fri|sat|sun) (\d{1,2}:\d{2})\|(.*?)\]\]", reply, re.S)
+    rmi = re.search(r"\[\[REMIND_EVERY:(minutes|hours):(\d{1,4})\|(.*?)\]\]", reply, re.S)
     out = {"reply": clean, "settings": settings, "remember": rem}
     if m.user_id:
         db_save_msg(m.user_id, "model", clean)
@@ -2326,6 +2345,20 @@ def post_process(reply, settings, m):
         except Exception as e:
             LASTERR.append("remind_at: " + str(e)[:150])
             out["reply"] = "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
+    if rmi and m.user_id:
+        try:
+            _rn = max(1, min(int(rmi.group(2)), 1440))
+            _rec = rmi.group(1) + ":" + str(_rn)
+            _rtx = rmi.group(3).strip()[:200]
+            _at = int(time.time()) + _rn * (60 if rmi.group(1) == "minutes" else 3600)
+            if _rtx and _store_rem(m.user_id, _at, _rtx, _rec):
+                out["remind"] = {"at": _at, "text": _rtx, "every": _rec}
+                if not re.search(r"هفكرك|هذكرك|هنبهك|كل ", norm(str(out.get("reply") or ""))):
+                    out["reply"] = str(out.get("reply") or "").rstrip() + "\n\n\u23f0 " + _rtx[:80] + " — " + recur_label(_rec) + "، وهيظهرلك هنا في معاده."
+            else:
+                out["reply"] = "مقدرتش أسجل التذكير ده عندي \u26a0\ufe0f ماتعتمدش عليه، جرب تقولي تاني بعد شوية."
+        except Exception as e:
+            LASTERR.append("remind_interval: " + str(e)[:150])
     if rme and m.user_id:
         try:
             from zoneinfo import ZoneInfo
