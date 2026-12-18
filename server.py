@@ -1865,6 +1865,135 @@ def remind(r: Rem, request: Request):
         LASTERR.append("remind: " + str(e)[:150])
         return {"ok": False}
 
+_HB = {}
+
+PROACT_OFF_RX = re.compile(r"(متبعتليش|متبعتشلي|متكتبليش|بلاش\s+(?:تبعتلي|رسايل|تطمين|تطمن)|مش\s+عايز\s+(?:رسايل|تطمين|تطمن)|وقف\s+(?:الرسايل|التطمين)|بطل\s+(?:تبعتلي|تطمن|رسايل))", re.I)
+PROACT_ON_RX = re.compile(r"(?:شغل|رجع|فعل|رجّع|شغّل|فعّل)\s*(?:الرسايل|رسايل|التطمين|تطمين)|طمن\s+عليا\s+من\s+نفسك", re.I)
+
+_PROACT_KIND = {
+    "check": "الفكرة: طمن عليه بسؤال بسيط عن حاله وطيبه.",
+    "memory": "الفكرة: افتكره بحاجة هو قالها قبل كده (ميعاد أو هدف أو حاجة كان متضايق منها) واسأله عمل إيه فيها.",
+    "light": "الفكرة: قوله حاجة خفيفة دمها خفيف تفتح كلام، تعليق صغير على الوقت أو سؤال بسيط.",
+    "followup": "الفكرة: كمّل خيط آخر كلام بينكم بسؤال واحد صغير.",
+}
+_PROACT_ORDER = ["check", "followup", "memory", "light"]
+
+
+def _cairo_dt():
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("Africa/Cairo"))
+    except Exception:
+        return datetime.now(timezone.utc)
+
+
+def recur_step(rec):
+    rec = (rec or "").strip()
+    if rec == "daily":
+        return 86400
+    if rec in ("mon", "tue", "wed", "thu", "fri", "sat", "sun", "weekly"):
+        return 604800
+    if rec == "hourly":
+        return 3600
+    if rec == "minutely":
+        return 60
+    if rec.startswith("hours:") and rec[6:].isdigit():
+        return max(1, int(rec[6:])) * 3600
+    if rec.startswith("minutes:") and rec[8:].isdigit():
+        return max(1, int(rec[8:])) * 60
+    return 0
+
+
+def recur_label(rec):
+    rec = (rec or "").strip()
+    if not rec:
+        return ""
+    if rec.startswith("minutes:") and rec[8:].isdigit():
+        n = int(rec[8:])
+        if n == 1:
+            return "كل دقيقة"
+        if n == 2:
+            return "كل دقيقتين"
+        if n == 15:
+            return "كل ربع ساعة"
+        if n == 20:
+            return "كل تلت ساعة"
+        if n == 30:
+            return "كل نص ساعة"
+        if 3 <= n <= 10:
+            return "كل " + str(n) + " دقايق"
+        return "كل " + str(n) + " دقيقة"
+    if rec.startswith("hours:") and rec[6:].isdigit():
+        n = int(rec[6:])
+        if n == 1:
+            return "كل ساعة"
+        if n == 2:
+            return "كل ساعتين"
+        return "كل " + str(n) + " ساعات"
+    return RECUR_AR.get(rec, "")
+
+
+def touch_seen(uid):
+    uid = (uid or "").strip()
+    if not uid or not SB_URL or not SB_KEY:
+        return
+    now = int(time.time())
+    if now - _HB.get(uid, 0) < 240:
+        return
+    _HB[uid] = now
+    try:
+        rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote("user:" + uid) + "&select=id,body&limit=1") or []
+        if not rows:
+            sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": "user:" + uid, "body": json.dumps({"last_seen": now}), "items": [], "status": None})
+            return
+        info = {}
+        try:
+            info = json.loads(rows[0].get("body") or "{}") or {}
+        except Exception:
+            info = {}
+        if not isinstance(info, dict):
+            info = {}
+        info["last_seen"] = now
+        sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(rows[0].get("id") or "")), {"body": json.dumps(info, ensure_ascii=False)})
+    except Exception as e:
+        LASTERR.append("seen: " + str(e)[:120])
+
+
+def _proact_state(uid):
+    rows = []
+    try:
+        rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote("proact:" + uid) + "&select=id,body&limit=1") or []
+    except Exception:
+        rows = []
+    st = {}
+    rid = ""
+    if rows:
+        rid = str(rows[0].get("id") or "")
+        try:
+            st = json.loads(rows[0].get("body") or "{}") or {}
+        except Exception:
+            st = {}
+    if not isinstance(st, dict):
+        st = {}
+    return rid, st
+
+
+def _proact_save(uid, rid, st):
+    body = json.dumps(st, ensure_ascii=False)
+    if rid:
+        db_exec(lambda: sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(rid), {"body": body}), "proact_up")
+    else:
+        db_exec(lambda: sb_req("POST", "notes", {"user_id": uid[:80], "kind": "note", "title": "proact:" + uid, "body": body, "items": []}), "proact_ins")
+
+
+def _proact_last_user(uid):
+    try:
+        rows = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) + "&role=eq.user&select=ts&order=ts.desc&limit=1") or []
+        return int(rows[0].get("ts") or 0) if rows else 0
+    except Exception:
+        return 0
+
+
 @app.get("/tick")
 def tick(request: Request, secret: str = ""):
     secret = secret or request.headers.get("x-tick-secret", "")
@@ -1877,22 +2006,18 @@ def tick(request: Request, secret: str = ""):
         return JSONResponse({"ok": False}, status_code=403)
     sent = 0
     try:
-        rows = sb_req("GET", "rems?done=eq.false&at=lte." + str(int(time.time())) + "&select=id,txt,sub,at,recur&limit=20") or []
+        rows = sb_req("GET", "rems?done=eq.false&at=lte." + str(int(time.time())) + "&select=id,txt,sub,at,recur,user_id&limit=20") or []
         for row in rows:
-            if row.get("sub") and send_push(row["sub"], "HanHub ⏰", row.get("txt", "")):
+            _sub = row.get("sub")
+            if not _sub and row.get("user_id"):
+                try:
+                    _sr = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(str(row.get("user_id"))) + "&select=sub&order=id.desc&limit=1") or []
+                    _sub = _sr[0]["sub"] if _sr else None
+                except Exception:
+                    _sub = None
+            if _sub and send_push(_sub, "HanHub ⏰", row.get("txt", "")):
                 sent += 1
-            rec = row.get("recur") or ""
-            step = 0
-            if rec == "daily":
-                step = 86400
-            elif rec in ("mon", "tue", "wed", "thu", "fri", "sat", "sun", "weekly"):
-                step = 7 * 86400
-            elif rec == "hourly":
-                step = 3600
-            elif rec == "minutely":
-                step = 60
-            elif rec.startswith("hours:") and rec[6:].isdigit():
-                step = int(rec[6:]) * 3600
+            step = recur_step(row.get("recur") or "")
             if step:
                 nxt = int(row.get("at") or time.time()) + step
                 while nxt <= int(time.time()):
@@ -1970,7 +2095,20 @@ def tick(request: Request, secret: str = ""):
                         sb_req("DELETE", "memories?id=in.(" + ids + ")")
     except Exception as e:
         LASTERR.append("memsum: " + str(e)[:150])
-    return {"ok": True, "sent": sent, "mailed": mailed, "jobs": jobs_done}
+    proact = 0
+    try:
+        _pstart = time.time()
+        for _u in proact_candidates(3):
+            if proact >= 2 or time.time() - _pstart > 12:
+                break
+            try:
+                if proactive_user(_u).get("sent"):
+                    proact += 1
+            except Exception as e:
+                LASTERR.append("proact_user: " + str(e)[:150])
+    except Exception as e:
+        LASTERR.append("proact_all: " + str(e)[:150])
+    return {"ok": True, "sent": sent, "mailed": mailed, "jobs": jobs_done, "proact": proact}
 
 def push_reply(user_id, preview):
     if not user_id:
@@ -2370,13 +2508,14 @@ _NUMW_ORIG = {"عشرة": "10", "عشره": "10", "عشر": "10", "تسعة": "9
 def clean_rem_txt(orig):
     orig = orig.replace("دقائق", "دقايق")
     orig = re.sub(r"(بعد|كمان)\s+(" + "|".join(sorted(_NUMW_ORIG, key=len, reverse=True)) + r")(?=\s+(?:ثانية|ثانيه|ثواني|ثوان|دقيقة|دقيقه|دقايق|ساعة|ساعه|ساعات|يوم|ايام))", lambda mo: mo.group(1) + " " + _NUMW_ORIG[mo.group(2)], orig)
+    orig = re.sub(r"كل\s+(" + "|".join(sorted(_NUMW_ORIG, key=len, reverse=True)) + r")(?=\s+(?:ثانية|ثانيه|ثواني|دقيقة|دقيقه|دقايق|دقائق|ساعة|ساعه|ساعات))", lambda mo: "كل " + _NUMW_ORIG[mo.group(1)], orig)
     orig = re.sub(r"كما\s+(?=ت[ذف]كر)", "", orig)
     t = re.sub(r"(ممكن|لو سمحت|يا هان|تذكرني|تفكرني|فكرني|فاكرني|ذكرني|ذكّرني|خطرني|نبهني|قومني|صحيني|افتكرني|فتكرني)", " ", orig)
     t = re.sub(r"(بعد|كمان)\s*([0-9٠-٩]+|ربع|تلت|تولت|نص|نصف)?\s*(ثانية|ثانيه|ثانيتين|ثواني|ثوان|دقيقة|دقايق|دقيقه|دقيقتين|دقيتين|ساعة|ساعه|ساعتين|ساعات|يوم|يومين|ايام|أيام)(\s*و\s*(نص|نصف|ربع|تلت|تولت))?", " ", t)
     t = re.sub(r"الساع[هة]\s*[0-9٠-٩]{1,2}([:\.][0-9٠-٩]{2})?\s*(ص|م|مساء|مساءً|الصبح|صباحا|صباحاً|بالليل|الليل|الظهر|الضهر|العصر|عصرا|المغرب)?", " ", t)
     t = re.sub(r"(بكرة|بكره|النهارده|النهاردة)", " ", t)
     t = re.sub(r"يوم\s+(الاتنين|الاثنين|الإثنين|الثلاثاء|الاربعاء|الأربعاء|الخميس|الجمعه|الجمعة|السبت|الحد|الاحد|الأحد)", " ", t)
-    t = re.sub(r"كل\s+(يوم|جمعة|جمعه|سبت|حد|اتنين|ثلاثاء|اربعاء|خميس|اسبوع|أسبوع|ساعة|ساعه|ساعتين|دقيقة|دقيقه|[0-9٠-٩]+\s*ساعات?|[0-9٠-٩]+\s*ساعه)", " ", t)
+    t = re.sub(r"كل\s+(يوم|جمعة|جمعه|سبت|حد|اتنين|ثلاثاء|اربعاء|خميس|اسبوع|أسبوع|ساعة|ساعه|ساعتين|دقيقة|دقيقه|دقايق|[0-9٠-٩]+\s*ساعات?|[0-9٠-٩]+\s*ساعه|[0-9٠-٩]+\s*دقايق|[0-9٠-٩]+\s*دقيقة|نص\s*ساع(?:ة|ه)|نصف\s*ساع(?:ة|ه)|ربع\s*ساع(?:ة|ه))", " ", t)
     t = re.sub(r"(يوم\s+)?[0-9٠-٩]{1,2}\s+(يناير|فبراير|مارس|ابريل|أبريل|مايو|يونيو|يوليو|اغسطس|أغسطس|سبتمبر|اكتوبر|أكتوبر|نوفمبر|ديسمبر)", " ", t)
     t = re.sub(r"(يوم\s+)?[0-9٠-٩]{1,2}\s*[/\-]\s*[0-9٠-٩]{1,2}(\s*[/\-]\s*[0-9٠-٩]{2,4})?", " ", t)
     t = re.sub(r"\s+", " ", t).strip(" ،.؟!")
@@ -2410,6 +2549,7 @@ def parse_reminder(text):
                "خمسه": "5", "خمس": "5", "خمسة": "5", "اربعه": "4", "اربع": "4", "ثلاثه": "3", "تلاته": "3", "ثلاث": "3", "تلات": "3", "واحد": "1",
                "عشرين": "20", "ثلاثين": "30", "تلاتين": "30", "اربعين": "40", "خمسين": "50", "دقيقه واحده": "1 دقيقه"}
         t = re.sub(r"(?:بعد|كمان)\s+(" + "|".join(sorted(_nw, key=len, reverse=True)) + r")(?=\s+(?:ثانيه|ثواني|ثوان|دقيقه|دقايق|ساعه|ساعات|يوم|ايام))", lambda mo: "بعد " + _nw[mo.group(1)], t)
+        t = re.sub(r"كل\s+(" + "|".join(sorted(_nw, key=len, reverse=True)) + r")(?=\s+(?:ثانيه|ثواني|دقيقه|دقايق|دقائق|ساعه|ساعات))", lambda mo: "كل " + _nw[mo.group(1)], t)
         _hw = {"واحده": "1", "واحدة": "1", "واحد": "1", "اتنين": "2", "اثنين": "2", "تلاته": "3", "ثلاثه": "3", "ثلاثة": "3",
                "اربعه": "4", "اربع": "4", "أربعة": "4", "خمسه": "5", "خمسة": "5", "سته": "6", "ستة": "6", "سبعه": "7", "سبعة": "7",
                "تمانيه": "8", "ثمانيه": "8", "ثمانية": "8", "تسعه": "9", "تسعة": "9", "عشره": "10", "عشرة": "10",
@@ -2437,15 +2577,29 @@ def parse_reminder(text):
                 if cand <= now:
                     cand += timedelta(days=7)
             return (int(cand.timestamp()), clean_rem_txt(text), recur)
-        mh = re.search(r"كل\s+(ساعتين|ساعة|ساعه|(\d+)\s*ساعات|(\d+)\s*ساعة|(\d+)\s*ساعه|دقيقة|دقيقه|اسبوع)", t)
+        mh = re.search(r"كل\s+(ساعتين|ساعة|ساعه|نص\s*ساع(?:ة|ه)|نصف\s*ساع(?:ة|ه)|ربع\s*ساع(?:ة|ه)|تلت\s*ساع(?:ة|ه)|(\d+)\s*(ساعات|ساعة|ساعه|دقيقة|دقيقه|دقايق|دقائق)|دقيقة|دقيقه|دقايق|اسبوع)", t)
         if mh:
             w = mh.group(1)
-            if w in ("دقيقة", "دقيقه"):
+            _nraw = mh.group(2)
+            _unit = mh.group(3) or ""
+            if _nraw:
+                _n = max(1, min(int(_nraw), 1440))
+                if _unit.startswith("ساع"):
+                    recur, step = ("hourly" if _n == 1 else "hours:" + str(_n)), _n * 3600
+                else:
+                    recur, step = ("minutely" if _n == 1 else "minutes:" + str(_n)), _n * 60
+            elif w in ("دقيقة", "دقيقه", "دقايق"):
                 recur, step = "minutely", 60
             elif w in ("ساعة", "ساعه"):
                 recur, step = "hourly", 3600
             elif w == "ساعتين":
                 recur, step = "hours:2", 7200
+            elif "نص" in w:
+                recur, step = "minutes:30", 1800
+            elif "ربع" in w:
+                recur, step = "minutes:15", 900
+            elif "تلت" in w:
+                recur, step = "minutes:20", 1200
             elif w == "اسبوع":
                 wd2 = re.search(r"يوم (الاتنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت|الحد)", t)
                 if wd2:
@@ -2457,9 +2611,6 @@ def parse_reminder(text):
                         cand += timedelta(days=7)
                     return (int(cand.timestamp()), clean_rem_txt(text), recur)
                 recur, step = "weekly", 604800
-            else:
-                n = int(mh.group(2) or mh.group(3) or mh.group(4))
-                recur, step = "hours:" + str(n), n * 3600
             if hm:
                 hh, mm = hour_from(hm)
                 cand = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
@@ -2788,6 +2939,7 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
         return {"messages": [], "now": int(time.time())}
     if not _nk_ok(user_id, request.headers.get("x-nk", "")):
         return JSONResponse(NOTES_DENIED, status_code=403)
+    touch_seen(user_id)
     rows = db_exec(lambda: sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(user_id) + "&id=gt." + str(after) + "&order=id.asc&limit=" + str(min(max(limit, 1), 200)) + "&select=id,role,txt,ts"), "sync") or []
     due = []
     try:
@@ -2795,18 +2947,7 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
         dr = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(user_id) + "&done=eq.false&at=lte." + str(_now) + "&select=id,txt,at,recur&limit=5") or []
         for row in dr:
             due.append({"id": row.get("id"), "txt": row.get("txt") or "", "at": row.get("at")})
-            rec = row.get("recur") or ""
-            step = 0
-            if rec == "daily":
-                step = 86400
-            elif rec in ("mon", "tue", "wed", "thu", "fri", "sat", "sun", "weekly"):
-                step = 7 * 86400
-            elif rec == "hourly":
-                step = 3600
-            elif rec == "minutely":
-                step = 60
-            elif rec.startswith("hours:") and rec[6:].isdigit():
-                step = int(rec[6:]) * 3600
+            step = recur_step(row.get("recur") or "")
             if step:
                 nxt = int(row.get("at") or _now) + step
                 while nxt <= _now:
@@ -2918,6 +3059,23 @@ def chat(m: Msg, request: Request):
     turns.append({"role": "user", "text": text})
     settings = rules(text)
     nq = norm(text)
+    if m.user_id and SB_URL:
+        try:
+            if PROACT_OFF_RX.search(nq):
+                _prid, _pst = _proact_state(m.user_id)
+                if not _pst.get("off"):
+                    _pst["off"] = True
+                    _proact_save(m.user_id, _prid, _pst)
+            elif PROACT_ON_RX.search(nq):
+                _prid, _pst = _proact_state(m.user_id)
+                if _pst.get("off"):
+                    _pst["off"] = False
+                    _pst["streak"] = 0
+                    _pst["count"] = 0
+                    _proact_save(m.user_id, _prid, _pst)
+        except Exception as e:
+            LASTERR.append("proact_opt: " + str(e)[:120])
+        touch_seen(m.user_id)
     pdf_intent = bool(PDF_INTENT_RX.search(nq or "") or FILE_INTENT_RX.search(nq or ""))
     pdf_pick = ""
     if pdf_intent and len(nq) < 80 and re.search(r"ده|دي|اللي فوق|الملخص|الرد|الرسالة|الكلام|اللي قلته|اللي كتبته|البحث|النص", nq or ""):
@@ -2957,7 +3115,7 @@ def chat(m: Msg, request: Request):
                     _out = {"reply": "مقدرتش أسجل التذكير ده عندي ⚠️ ماتعتمدش عليه، جرب تقولي تاني بعد شوية.", "settings": {}, "remember": []}
                     db_save_msg(m.user_id, "model", _out["reply"])
                     return _out
-                every = (" " + (RECUR_AR.get(recur) or ("كل " + recur[6:] + " ساعات" if recur.startswith("hours:") else ""))) if recur else ""
+                every = (" " + recur_label(recur)) if recur else ""
                 _nosub = ""
                 try:
                     if not (sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(m.user_id) + "&select=id&limit=1") or []):
@@ -3771,6 +3929,8 @@ def visit(b: dict = Body(...)):
                     _chg = True
                 if _today and _inf.get("last_day") != _today:
                     _inf["last_day"] = _today
+                    _chg = True
+                if int(time.time()) - int(_inf.get("last_seen") or 0) > 240:
                     _inf["last_seen"] = int(time.time())
                     _chg = True
                 if _chg:
@@ -3813,6 +3973,202 @@ def owner_msgs(request: Request, k: str = "", uid: str = "", limit: int = 40):
         LASTERR.append("owner_msgs: " + str(e)[:120])
         return JSONResponse({"ok": False}, status_code=500)
     return {"ok": True, "count": len(rows), "msgs": list(reversed(rows))}
+
+
+def _proact_compose(uid, away_min, kind, owner):
+    rows = []
+    try:
+        rows = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) + "&select=role,txt,ts&order=id.desc&limit=16") or []
+    except Exception:
+        rows = []
+    rows = list(reversed(rows))
+    last_user = ""
+    for r in rows:
+        if str(r.get("role") or "") == "user" and str(r.get("txt") or "").strip():
+            last_user = str(r.get("txt") or "").strip()[:240]
+    try:
+        _summary, _facts = db_load_mem(uid)
+    except Exception:
+        _summary, _facts = "", []
+    _bits = ([_summary] if _summary else []) + [f for f in (_facts or []) if f][:8]
+    mem = (" معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(_bits) + ". ") if _bits else ""
+    ca = _cairo_dt()
+    h = ca.hour
+    if 5 <= h < 12:
+        when = "الصبح"
+    elif 12 <= h < 16:
+        when = "وقت الضهر"
+    elif 16 <= h < 20:
+        when = "بعد الضهر"
+    elif 20 <= h < 24:
+        when = "بالليل"
+    else:
+        when = "آخر الليل"
+    if away_min < 120:
+        away_txt = str(max(away_min, 1)) + " دقيقة"
+    elif away_min < 2880:
+        away_txt = str(away_min // 60) + " ساعة"
+    else:
+        away_txt = str(away_min // 1440) + " يوم"
+    extra = (" [رسالة من نفسك] المستخدم مش بيكلمك دلوقتي ومفيش رسالة جديدة منه؛ انت اللي بتبدأ الكلام، ورسالتك دي هتوصل إشعار على موبايله. "
+             "اكتب رسالة واحدة قصيرة، جملة أو جملتين بالكتير، بالمصري، دافية وطبيعية زي صاحب بيسأل على صاحبه. "
+             "ممنوع تحية رسمية زي (أهلاً، كيف حالك) وممنوع تعتذر وممنوع تقول إنك بتبعت رسالة تلقائية أو إنك ذكاء اصطناعي أو إنك بتابع، وممنوع أي وسوم أو ماركداون أو أكتر من إيموجي واحد. "
+             "ممنوع تطلب منه حاجة وممنوع تسأله عن الشغل أو المذاكرة، وسؤال واحد خفيف بالكتير. "
+             + ("ناديه (يا نوري) أو (يا صاحبي). " if owner else "من غير أسماء دلع ومن غير ميانة زيادة. ")
+             + _PROACT_KIND.get(kind, ""))
+    turn = ("اكتبلي الرسالة اللي هتبعتها له دلوقتي. السياق: " + when + "، وبقاله " + away_txt + " بعيد عن التطبيق. "
+            + (("آخر حاجة قالها: «" + last_user + "». ") if last_user else "")
+            + "اكتب الرسالة بس من غير أي شرح.")
+    try:
+        reply = call_model([{"role": "user", "text": turn}], [], False, extra, mem)
+    except Exception as e:
+        LASTERR.append("proact_gen: " + str(e)[:150])
+        return ""
+    txt = re.sub(r"\[\[.*?\]\]", "", reply or "", flags=re.S).strip()
+    txt = txt.strip(" \"'«»\n\t")
+    txt = re.sub(r"^(?:HanHub|هان هاب|هانهاب)\s*[:：]\s*", "", txt)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    if len(txt) < 4:
+        return ""
+    if re.search(r"مش قادر|لا أستطيع|مش هقدر|أنا مساعد|كمساعد|ذكاء اصطناعي|رسالة تلقائية", txt):
+        return ""
+    if len(txt) > 240:
+        _parts = re.split(r"(?<=[\.\!\؟])\s", txt)
+        txt = _parts[0] if _parts and len(_parts[0]) <= 240 else txt[:240].rsplit(" ", 1)[0]
+    return txt.strip()[:240]
+
+
+def proactive_user(uid, force=False, dry=False, angle=""):
+    uid = (uid or "").strip()
+    if not uid or not SB_URL or not SB_KEY:
+        return {"ok": False, "reason": "no_db"}
+    now = int(time.time())
+    ca = _cairo_dt()
+    owner = bool(OWNER_UID) and uid == OWNER_UID
+    idle_min = 120 if owner else 360
+    gap_min = 180 if owner else 480
+    day_cap = 4 if owner else 1
+    quiet = set(range(1, 8)) if owner else set(list(range(23, 24)) + list(range(0, 8)))
+    rid, st = _proact_state(uid)
+    if st.get("off") and not force:
+        return {"ok": False, "reason": "off"}
+    today = ca.date().isoformat()
+    if st.get("day") != today:
+        st["day"] = today
+        st["count"] = 0
+    last_user = _proact_last_user(uid)
+    if not last_user:
+        return {"ok": False, "reason": "no_messages"}
+    last_seen = 0
+    try:
+        rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote("user:" + uid) + "&select=body&limit=1") or []
+        if rows:
+            _i = json.loads(rows[0].get("body") or "{}") or {}
+            if isinstance(_i, dict):
+                last_seen = int(_i.get("last_seen") or 0)
+    except Exception:
+        last_seen = 0
+    last = max(last_user, last_seen)
+    away = max(0, now - last)
+    replied = bool(st.get("last")) and last_user > int(st.get("last") or 0)
+    if not force:
+        if ca.hour in quiet:
+            return {"ok": False, "reason": "quiet", "hour": ca.hour}
+        if away < idle_min * 60:
+            return {"ok": False, "reason": "still_here", "away_min": away // 60}
+        if int(st.get("count") or 0) >= day_cap:
+            return {"ok": False, "reason": "day_cap", "count": int(st.get("count") or 0)}
+        _streak = 0 if replied else int(st.get("streak") or 0)
+        _gap = gap_min * (2 ** min(_streak, 2)) * 60
+        if now - int(st.get("last") or 0) < _gap:
+            return {"ok": False, "reason": "gap", "gap_min": _gap // 60}
+    kind = angle if angle in _PROACT_KIND else _PROACT_ORDER[(int(st.get("count") or 0) + ca.hour) % len(_PROACT_ORDER)]
+    txt = _proact_compose(uid, away // 60, kind, owner)
+    if not txt:
+        return {"ok": False, "reason": "empty"}
+    if dry:
+        return {"ok": True, "dry": True, "text": txt, "kind": kind, "away_min": away // 60}
+    db_save_msg(uid, "model", txt)
+    pushed = 0
+    subs = []
+    try:
+        subs = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(uid) + "&select=sub&order=id.desc&limit=3") or []
+    except Exception:
+        subs = []
+    for s in subs:
+        if isinstance(s.get("sub"), dict) and send_push(s["sub"], "HanHub", txt[:170], "/"):
+            pushed += 1
+    st["last"] = now
+    st["count"] = int(st.get("count") or 0) + 1
+    st["streak"] = 0 if replied else int(st.get("streak") or 0) + 1
+    st["kind"] = kind
+    st["day"] = today
+    _proact_save(uid, rid, st)
+    return {"ok": True, "sent": True, "text": txt, "kind": kind, "push": pushed, "subs": len(subs), "away_min": away // 60}
+
+
+def proact_candidates(limit=3):
+    out = []
+    try:
+        rows = sb_req("GET", "notes?title=like.user:*&select=title,body&limit=1000") or []
+        subs = sb_req("GET", "push_subs?select=user_id&limit=300") or []
+    except Exception:
+        return out
+    have = set(str(r.get("user_id") or "") for r in subs)
+    now = int(time.time())
+    ca = _cairo_dt()
+    for r in rows:
+        t = str(r.get("title") or "")
+        if not t.startswith("user:"):
+            continue
+        uid = t[5:]
+        if not uid or uid not in have or uid == "public" or uid.startswith("acct:"):
+            continue
+        info = {}
+        try:
+            info = json.loads(r.get("body") or "{}") or {}
+        except Exception:
+            info = {}
+        if not isinstance(info, dict) or info.get("test"):
+            continue
+        ls = int(info.get("last_seen") or 0)
+        if not ls:
+            continue
+        owner = bool(OWNER_UID) and uid == OWNER_UID
+        idle = 120 if owner else 360
+        if now - ls < idle * 60:
+            continue
+        quiet = set(range(1, 8)) if owner else set(list(range(23, 24)) + list(range(0, 8)))
+        if ca.hour in quiet:
+            continue
+        out.append((now - ls, uid))
+    out.sort()
+    return [u for _a, u in out[:limit]]
+
+
+@app.post("/proact/run")
+def proact_run(request: Request, b: dict = Body(...)):
+    uid = (b.get("user_id") or "").strip()
+    if not uid or not _nk_ok(uid, request.headers.get("x-nk", "")):
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    try:
+        return proactive_user(uid, force=bool(b.get("force")), dry=bool(b.get("dry")), angle=str(b.get("angle") or ""))
+    except Exception as e:
+        LASTERR.append("proact_run: " + str(e)[:150])
+        return {"ok": False, "reason": "error"}
+
+
+@app.get("/diag/proact")
+def diag_proact():
+    out = {"push_users": 0, "owner_push": False, "vapid": bool(VAPID_PRIV and SB_URL)}
+    try:
+        rows = sb_req("GET", "push_subs?select=user_id&limit=300") or []
+        uids = set(str(r.get("user_id") or "") for r in rows)
+        out["push_users"] = len([u for u in uids if u and not u.startswith("acct:") and u != "public"])
+        out["owner_push"] = bool(OWNER_UID) and OWNER_UID in uids
+    except Exception as e:
+        LASTERR.append("diag_proact: " + str(e)[:120])
+    return out
 
 
 @app.get("/owner/push")
@@ -4769,7 +5125,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-18-04:52"
+APP_VER = "2026-12-18-06:40"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")

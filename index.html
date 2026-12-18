@@ -1298,7 +1298,7 @@ async function tload(){tlist.innerHTML="";const d=await tapi("/reminders?user_id
   const dt=new Date((r.at||0)*1000);
   const when=dt.toLocaleString("ar-EG",{weekday:"short",month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"});
   row.appendChild(tel("span","flex:1;font-size:12.5px;color:#e8dfc8",r.txt||""));
-  const meta=when+(r.recur?(" · "+(REC[r.recur]||(r.recur.startsWith("hours:")?"كل "+r.recur.slice(6)+" ساعة":r.recur))):"");
+  const meta=when+(r.recur?(" · "+(REC[r.recur]||(r.recur.startsWith("hours:")?"كل "+r.recur.slice(6)+" ساعة":r.recur.startsWith("minutes:")?"كل "+r.recur.slice(8)+" دقيقة":r.recur))):"");
   row.appendChild(tel("span","font-size:11px;color:#b09a55;white-space:nowrap",meta));
   const del=tel("button",TBTN,"🗑");del.style.padding="2px 7px";del.style.margin="0";
   del.onclick=async()=>{await tapi("/reminders/delete","POST",{user_id:uid(),id:r.id});tload()};
