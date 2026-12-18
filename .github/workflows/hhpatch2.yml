@@ -1,0 +1,67 @@
+name: hhpatch2
+on:
+  push:
+    paths:
+      - .github/workflows/hhpatch2.yml
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          python3 - <<'PYEOF'
+          import json, base64, hashlib
+          P = """
+          {"server.py":{"ops":[[112649,112961,"UFJPQUNUX09GRl9SWCA9IHJlLmNvbXBpbGUociIo2YXYqtio2LnYqtmE2YrYtHz
+          Zhdiq2KjYudiq2LTZhNmKfNmF2KrZg9iq2KjZhNmK2LR82KjZhNin2LRccysoPzrYqtio2LnYqtmE2Yp82LHYs9in2YrZhHzYsdi
+          z2KfYptmEfNiq2LfZhdmK2YZ82KrYt9mF2YYpfNmF2LRccyvYudin2YrYslxzKyg/Otix2LPYp9mK2YR82LHYs9in2KbZhHzYqti
+          32YXZitmGfNiq2LfZhdmGKXwoPzrZiNmC2YF82YjZgtmB2Yp82KjYt9mEfNio2LfZhNmKfNmC2YHZhHzZgtmB2YTZinzYp9mE2Lr
+          ZiXzYp9mE2LrZinzYo9mE2LrZiXzYo9mE2LrZiilccyooPzrYp9mEKT8oPzrYqtio2LnYqtmE2Yp82KrYqNi52KrYtNmE2Yp82LH
+          Ys9in2YrZhHzYsdiz2KfYptmEfNiq2LfZhdmK2YZ82KrYt9mF2YYpKSIsIHJlLkkpClBST0FDVF9PTl9SWCA9IHJlLmNvbXBpbGU
+          ociIoPzrYtNi62YR82LTYutmE2Yp82LTYutmR2YR82LTYutmR2YTZinzYsdis2Ll82LHYrNi52Yp82LHYrNmR2Ll82LHYrNmR2Ln
+          ZinzZgdi52YR82YHYudmE2Yp82YHYudmR2YR82YHYudmR2YTZinzYp9i02KrYutmEfNin2LTYqti62YTZiilccyooPzrYp9mEKT8
+          oPzrYsdiz2KfZitmEfNix2LPYp9im2YR82KrYt9mF2YrZhnzYqti32YXZhil82LfZhdmGXHMr2LnZhNmK2KdccyvZhdmGXHMr2Yb
+          Zgdiz2YMiLCByZS5JKQo="],[179677,179677,"ICAgIF9wcm9hY3RfcmVwbHkgPSAiIgo="],[179951,179951,"ICAgICAgI
+          CAgICAgICAgIF9wcm9hY3RfcmVwbHkgPSAi2KrZhdin2YUg4pyFINmC2YHZhNiqINin2YTYqti32YXZitmG2Iwg2YXYtCDZh9io2
+          LnYqtmE2YMg2LHYs9in2YTYqSDZhdmGINmG2YHYs9mKINmE2K3YryDZhdinINiq2LTYutmE2Ycg2KrYp9mG2YouIgo="],[18026
+          4,180264,"ICAgICAgICAgICAgICAgIGlmIGJvb2woT1dORVJfVUlEKSBhbmQgbS51c2VyX2lkID09IE9XTkVSX1VJRDoKICAgIC
+          AgICAgICAgICAgICAgICBfcHJvYWN0X3JlcGx5ID0gItiq2YXYp9mFIOKchSDYtNi62YTYqiDYp9mE2KrYt9mF2YrZhi4iCiAgIC
+          AgICAgICAgICAgICBlbHNlOgogICAgICAgICAgICAgICAgICAgIF9wcm9hY3RfcmVwbHkgPSAi2KrZhdin2YUg4pyFINi02LrZhN
+          iqINin2YTYqti32YXZitmGOiDZhdmF2YPZhiDYo9io2LnYqtmE2YMg2LHYs9in2YTYqSDZhdmGINmG2YHYs9mKINmE2Ygg2LrYqN
+          iqINi52YYg2KfZhNiq2LfYqNmK2YIg2YHYqtix2Kkg2LfZiNmK2YTYqSDigJQg2YXYsdipINmI2KfYrdiv2Kkg2YHZiiDYp9mE2Y
+          rZiNmFINi52YTZiSDYp9mE2KPZg9ir2LHYjCDZiNmF2LQg2KjZitmGIDExINio2KfZhNmE2YrZhCDZiDcg2KfZhNi12KjYrS4g2K
+          rZgtiv2LEg2KrZgtmB2YTZh9inINmB2Yog2KPZiiDZiNmC2Kog2YXZhiDYstix2KfYsSDCq9ix2LPYp9mE2Kkg2YXZhiDZhtmB2L
+          PZiiDZhNmIINi62KjYqsK7INin2YTZhNmKINmB2YjZgi4iCg=="],[180383,180383,"ICAgICAgICBpZiBfcHJvYWN0X3JlcGx
+          5OgogICAgICAgICAgICBfb3V0ID0geyJyZXBseSI6IF9wcm9hY3RfcmVwbHksICJzZXR0aW5ncyI6IHt9LCAicmVtZW1iZXIiOiB
+          bXX0KICAgICAgICAgICAgZGJfc2F2ZV9tc2cobS51c2VyX2lkLCAibW9kZWwiLCBfb3V0WyJyZXBseSJdKQogICAgICAgICAgICB
+          yZXR1cm4gX291dAo="],[290476,290505,"QVBQX1ZFUiA9ICIyMDI2LTEyLTE4LTEyOjQwIgo="]],"sha":"a1b7e715451ce
+          162476c7d8c13786d45483b6801ff04c6d06326e4c71bd23259"},"index.html":{"ops":[[30342,30669,"d2luZG93Ll9
+          fSEhfQlVJTEQ9Il9fSEhfQlVJTERfXyI7d2luZG93Ll9fSEhfUEFUQ0g9InA1Ijt0cnl7Y29uc29sZS5sb2coIkhhbkh1YiBidWl
+          sZCAiK3dpbmRvdy5fX0hIX0JVSUxEKyIuIit3aW5kb3cuX19ISF9QQVRDSCl9Y2F0Y2goZSl7fXRyeXtmZXRjaCgiL3ZlcnNpb24
+          iLHtjYWNoZToibm8tc3RvcmUifSkudGhlbihmdW5jdGlvbihyKXtyZXR1cm4gci5qc29uKCl9KS50aGVuKGZ1bmN0aW9uKGope3R
+          yeXt3aW5kb3cuX19ISF9MQVRFU1Q9KGomJmoudil8fHdpbmRvdy5fX0hIX0JVSUxEfWNhdGNoKGUpe319KS5jYXRjaChmdW5jdGl
+          vbigpe30pfWNhdGNoKGUpe30K"]],"sha":"9b7aa1289bbca1df62d2e2b1b844efae57a69031a16a49f194bc8d4ef5c0909a
+          "},"VERSION":{"ops":[[0,17,"MjAyNi0xMi0xOC0xMjo0MAo="]],"sha":"e4f8e24a48e84d79b71c6ad2cf9fb28a3e0b9
+          754113a6b49893b2c15e7766344"}}
+          """
+          files = json.loads(P.replace("\n", ""))
+          for name, f in files.items():
+              s = open(name, encoding='utf-8').read()
+              for st, en, txt in sorted(f['ops'], key=lambda x: -x[0]):
+                  s = s[:st] + base64.b64decode(txt).decode() + s[en:]
+              h = hashlib.sha256(s.encode()).hexdigest()
+              assert h == f['sha'], (name, h)
+              open(name, 'w', encoding='utf-8').write(s)
+              print('patched', name, len(s))
+          PYEOF
+      - name: commit
+        run: |
+          git config user.name "hanhub-bot"
+          git config user.email "bot@hanhub.local"
+          git rm -q .github/workflows/hhpatch2.yml
+          git add -A
+          git commit -m "proactive opt-in: catch the common Arabic phrasings and confirm honestly"
+          git push
