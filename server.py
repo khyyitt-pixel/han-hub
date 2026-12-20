@@ -1741,10 +1741,8 @@ def _rem_is_reminder(txt):
     return str(txt or "").startswith("⏰ تذكير:")
 
 def _dedupe_rem_msgs_once():
-    global _REM_DEDUPE_DONE
-    if _REM_DEDUPE_DONE or not SB_URL or not SB_KEY:
+    if not SB_URL or not SB_KEY:
         return
-    _REM_DEDUPE_DONE = True
     try:
         q = "messages?select=id,user_id,txt,ts&txt=like." + urllib.parse.quote("⏰ تذكير:%") + "&order=ts.desc&limit=1000"
         rows = sb_req("GET", q) or []
@@ -2163,6 +2161,7 @@ def tick(request: Request, secret: str = ""):
             _rtxt = str(row.get("txt") or "").strip() or "حاجة فاكرك بيها"
             if row.get("user_id"):
                 _rem_msg_once(str(row.get("user_id")), "⏰ تذكير: " + _rtxt)
+                _dedupe_rem_msgs_once()
             _sub = row.get("sub")
             if not _sub and row.get("user_id"):
                 try:
