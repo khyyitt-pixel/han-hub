@@ -3133,6 +3133,7 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
                 continue
             _rtxt = str(row.get("txt") or "").strip() or "حاجة فاكرك بيها"
             _m = db_save_msg_id(user_id, "model", "⏰ تذكير: " + _rtxt)
+            _dedupe_rem_msgs_once()
             due.append({"id": row.get("id"), "txt": _rtxt, "at": row.get("at")})
             if _m and _m.get("id") and isinstance(rows, list):
                 rows.append({"id": _m.get("id"), "role": "model", "txt": _m.get("txt") or ("⏰ تذكير: " + _rtxt), "ts": _m.get("ts") or _now})
