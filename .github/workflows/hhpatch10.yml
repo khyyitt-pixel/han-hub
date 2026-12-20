@@ -1,0 +1,36 @@
+name: hhpatch10
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: dedupe after insert
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('server.py')
+          s = p.read_text(encoding='utf-8')
+
+          a1 = 'def _dedupe_rem_msgs_once():\n    global _REM_DEDUPE_DONE\n    if _REM_DEDUPE_DONE or not SB_URL or not SB_KEY:\n        return\n    _REM_DEDUPE_DONE = True\n'
+          b1 = 'def _dedupe_rem_msgs_once():\n    if not SB_URL or not SB_KEY:\n        return\n'
+          assert s.count(a1) == 1, ('a1', s.count(a1))
+          s = s.replace(a1, b1, 1)
+
+          a2 = '                _rem_msg_once(str(row.get("user_id")), "⏰ تذكير: " + _rtxt)\n'
+          b2 = a2 + '                _dedupe_rem_msgs_once()\n'
+          assert s.count(a2) == 1, ('a2', s.count(a2))
+          s = s.replace(a2, b2, 1)
+
+          p.write_text(s, encoding='utf-8')
+          print('patched v3', s.count('_dedupe_rem_msgs_once()'))
+          PY
+          python3 -m py_compile server.py
+          git config user.name hhbot
+          git config user.email khyyitt@gmail.com
+          git add server.py
+          git commit -m 'Reminder line: dedupe right after each insert'
+          git push
