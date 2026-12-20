@@ -963,9 +963,9 @@ document.getElementById("mn").onclick=()=>{renderList();dr.classList.add("on")};
 dr.onclick=e=>{if(e.target===dr)dr.classList.remove("on")};
 
 (function(){var mn=document.getElementById("mn");var sb_=document.createElement("button");sb_.type="button";sb_.className="mn";sb_.title="بحث";sb_.textContent="🔍";sb_.style.marginInlineStart="auto";mn.style.marginInlineStart="0";mn.parentNode.insertBefore(sb_,mn);
-var P=document.createElement("div");P.style.cssText="display:none;position:fixed;top:0;left:0;right:0;z-index:60;background:#0d0e14;border-bottom:1px solid #6b5a22;padding:10px;max-height:70vh;overflow:auto";
+var P=document.createElement("div");P.style.cssText="display:none;position:fixed;top:62px;left:0;right:0;z-index:60;background:#0d0e14;border-bottom:1px solid #6b5a22;padding:10px;max-height:70vh;overflow:auto";
 var I=document.createElement("input");I.placeholder="ابحث في المحادثة";I.autocomplete="off";I.style.cssText="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;border:1px solid #3a3322;background:#14141c;color:#f2d77c;font-size:14px";
-var R=document.createElement("div");R.style.cssText="margin-top:8px";P.appendChild(I);P.appendChild(R);document.body.appendChild(P);
+var R=document.createElement("div");R.style.cssText="margin-top:8px";P.appendChild(I);P.appendChild(R);document.body.appendChild(P);I.onkeydown=function(e){if(e.key==="Escape")close()};
 var st=document.createElement("style");st.textContent="#cl,.cs{display:none!important}.hlq{outline:2px solid #d4af37;outline-offset:2px;border-radius:12px;transition:outline-color .6s}";document.head.appendChild(st);
 function close(){P.style.display="none";I.value="";R.innerHTML=""}
 sb_.onclick=function(){if(P.style.display==="block"){close();return}P.style.display="block";I.focus()};
