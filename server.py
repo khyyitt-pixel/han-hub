@@ -1772,14 +1772,26 @@ def _dedupe_rem_msgs_once():
 def _rem_msg_once(user_id, txt):
     if not user_id or not txt:
         return False
+    uid = str(user_id)[:80]
+    rows = []
     try:
-        q = ("messages?user_id=eq." + urllib.parse.quote(str(user_id)[:80]) +
-             "&txt=eq." + urllib.parse.quote(txt) + "&select=id&limit=1")
-        if sb_req("GET", q):
-            return False
+        rows = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) + "&select=id,txt&order=id.desc&limit=200") or []
     except Exception as e:
         LASTERR.append("remonce: " + str(e)[:120])
-    db_save_msg(user_id, "model", txt)
+        rows = []
+    hit = False
+    for r in rows:
+        if str(r.get("txt") or "") != txt:
+            continue
+        if hit:
+            try:
+                sb_req("DELETE", "messages?id=eq." + str(r.get("id")))
+            except Exception:
+                pass
+        hit = True
+    if hit:
+        return False
+    db_save_msg(uid, "model", txt)
     return True
 
 def _claim_rem(rid, at, recur):
