@@ -1735,6 +1735,53 @@ def db_save_msg_id(user_id, role, txt):
         LASTERR.append("savemsg_id: " + str(e)[:120])
         return None
 
+_REM_DEDUPE_DONE = False
+
+def _rem_is_reminder(txt):
+    return str(txt or "").startswith("⏰ تذكير:")
+
+def _dedupe_rem_msgs_once():
+    global _REM_DEDUPE_DONE
+    if _REM_DEDUPE_DONE or not SB_URL or not SB_KEY:
+        return
+    _REM_DEDUPE_DONE = True
+    try:
+        q = "messages?select=id,user_id,txt,ts&txt=like." + urllib.parse.quote("⏰ تذكير:%") + "&order=ts.desc&limit=1000"
+        rows = sb_req("GET", q) or []
+    except Exception as e:
+        LASTERR.append("remdedupe: " + str(e)[:120])
+        return
+    seen = set()
+    kill = []
+    for r in rows:
+        txt = str(r.get("txt") or "")
+        if not _rem_is_reminder(txt):
+            continue
+        key = (str(r.get("user_id") or ""), txt)
+        if key in seen:
+            kill.append(str(r.get("id")))
+        else:
+            seen.add(key)
+    for i in range(0, len(kill), 40):
+        chunk = kill[i:i + 40]
+        try:
+            sb_req("DELETE", "messages?id=in.(" + ",".join(chunk) + ")")
+        except Exception as e:
+            LASTERR.append("remdel: " + str(e)[:120])
+
+def _rem_msg_once(user_id, txt):
+    if not user_id or not txt:
+        return False
+    try:
+        q = ("messages?user_id=eq." + urllib.parse.quote(str(user_id)[:80]) +
+             "&txt=eq." + urllib.parse.quote(txt) + "&select=id&limit=1")
+        if sb_req("GET", q):
+            return False
+    except Exception as e:
+        LASTERR.append("remonce: " + str(e)[:120])
+    db_save_msg(user_id, "model", txt)
+    return True
+
 def _claim_rem(rid, at, recur):
     """Move a due reminder on (or close it) exactly once. True only for the caller that won it."""
     now = int(time.time())
@@ -2092,6 +2139,7 @@ def tick(request: Request, secret: str = ""):
     if not (_new_ok or _cron_ok or _old_ok):
         return JSONResponse({"ok": False}, status_code=403)
     sent = 0
+    _dedupe_rem_msgs_once()
     _owner_reminders_ready = not bool(OWNER_UID) or _owner_reminders_reset()
     if OWNER_UID and not _owner_reminders_ready:
         return JSONResponse({"ok": False}, status_code=503)
@@ -2102,7 +2150,7 @@ def tick(request: Request, secret: str = ""):
                 continue
             _rtxt = str(row.get("txt") or "").strip() or "حاجة فاكرك بيها"
             if row.get("user_id"):
-                db_save_msg(str(row.get("user_id")), "model", "⏰ تذكير: " + _rtxt)
+                _rem_msg_once(str(row.get("user_id")), "⏰ تذكير: " + _rtxt)
             _sub = row.get("sub")
             if not _sub and row.get("user_id"):
                 try:
