@@ -3033,6 +3033,23 @@ def _claim_rem(rid, at, recur):
         return bool(out)
     return bool(out)
 
+def _rem_delivered(rid, at):
+    """Record that this reminder's due moment has been announced. True only for the first caller.
+
+    _claim_rem moves the row on; this marker makes it impossible for a later tick or a second
+    serverless instance to announce the same reminder again."""
+    try:
+        key = "remdone:" + str(rid) + ":" + str(int(at or 0))
+        q = "notes?user_id=eq.public&title=eq." + urllib.parse.quote(key) + "&select=id&limit=1"
+        if sb_req("GET", q) or []:
+            return False
+        sb_req("POST", "notes", {"user_id": "public", "kind": "system", "title": key, "body": "1", "items": []})
+        return bool(sb_req("GET", q) or [])
+    except Exception as e:
+        LASTERR.append("rem_delivered: " + str(e)[:120])
+        return False
+
+
 def _voice_title(uid, aid):
     return "voice:" + str(uid) + ":" + str(aid)
 
@@ -3382,6 +3399,8 @@ def tick(request: Request, secret: str = ""):
         rows = sb_req("GET", "rems?done=eq.false&at=lte." + str(int(time.time())) + "&select=id,txt,sub,at,recur,user_id&limit=20") or []
         for row in rows:
             if not _claim_rem(row.get("id"), row.get("at"), row.get("recur")):
+                continue
+            if not _rem_delivered(row.get("id"), row.get("at")):
                 continue
             _rtxt = str(row.get("txt") or "").strip() or "حاجة فاكرك بيها"
             if row.get("user_id"):
@@ -4394,6 +4413,8 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
         dr = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(user_id) + "&done=eq.false&at=lte." + str(_now) + "&select=id,txt,at,recur&limit=5") or []
         for row in dr:
             if not _claim_rem(row.get("id"), row.get("at"), row.get("recur")):
+                continue
+            if not _rem_delivered(row.get("id"), row.get("at")):
                 continue
             _rtxt = str(row.get("txt") or "").strip() or "حاجة فاكرك بيها"
             _m = db_save_msg_id(user_id, "model", "⏰ تذكير: " + _rtxt)
@@ -6766,7 +6787,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-11:05"
+APP_VER = "2026-12-22-11:25"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
