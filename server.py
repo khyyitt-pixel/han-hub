@@ -1484,10 +1484,14 @@ def _agent_call(txt):
         return None
 
 
-def _agent_web_search(args):
+def _agent_web_search(args, uid=""):
     q = str((args or {}).get("query") or "").strip()[:300]
     if not q:
         return "مفيش كلمة بحث.", []
+    try:
+        TV_UID.set((uid or TV_UID.get() or "anon")[:64])
+    except Exception:
+        pass
     tv = []
     try:
         tv = tavily_search(q, 6) or []
@@ -1508,7 +1512,7 @@ def _agent_web_search(args):
             return "خلاصة بحث: " + txt.strip()[:1400], srcs
     except Exception as e:
         LASTERR.append("agent-search2: " + str(e)[:120])
-    return "مفيش نتايج بحث متاحة دلوقتي.", []
+    return "البحث مش متاح دلوقتي. ممنوع تخترع روابط أو أرقام؛ قول للمستخدم بصراحة إن البحث مش شغال دلوقتي وجرب تاني بعد شوية.", []
 
 
 def _agent_portal(args, uid):
@@ -1665,7 +1669,7 @@ def _agent_recall(args, uid):
 
 def _agent_run_tool(name, args, uid):
     if name == "web_search":
-        return _agent_web_search(args)
+        return _agent_web_search(args, uid)
     if name == "portal":
         return _agent_portal(args, uid)
     if name == "email":
@@ -5850,7 +5854,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-06:57"
+APP_VER = "2026-12-22-06:59"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
