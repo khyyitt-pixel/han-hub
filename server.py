@@ -1468,7 +1468,7 @@ AGENT_GATE_RX = re.compile(
     r"ابحث|بحث|دورلي|دور\s+على|دور\s+في|دور\s+لى|هاتلي|هات\s+لي|جيبلي|جيب\s+لي|شوفلي|شوف\s+لي|"
     r"اخبار|أخبار|اخر\s+اخبار|آخر\s+اخبار|النهاردة\s+في|سعر|بكام|أسعار|اسعار|مواعيد|ميعاد|امتى|إمتى|امتي|"
     r"نتيجة|نتيجه|ماتش|مباراة|مباراه|درجات|درجاتي|واجب|واجبات|اسايمنت|assignments|بوابة|بوابه|moodle|"
-    r"ايميل|إيميل|ايميلات|بريد|رسايل|فكرني|افتكر|إفتكر|متنساش|احفظ|احفظلي|سجل|"
+    r"ايميل|إيميل|ايميلات|إيميلات|ايميلاتي|إيميلاتي|ايميلي|إيميلي|بريد|رسايل|رسائل|رسائلي|mail|inbox|gmail|فكرني|افتكر|إفتكر|متنساش|احفظ|احفظلي|سجل|"
     r"search|look\s*up|latest|news|price|weather|forecast|find\s+me|google|"
     r"ورايا|وراي|اللي ورايا|عندي ايه|عندى ايه|ملخص يومي|ملخص اليوم|deadline|due\b|مستحق|امتحانات|امتحان",
     re.I,
@@ -2613,6 +2613,9 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
         # A summary right after a mail list means the bodies of those emails, not a file problem.
         _plan = {"name": "email", "args": {"mode": "summary"}}
         LASTERR.append("agent-plan-fallback: email bodies on a summary follow-up")
+    if (not _plan) and uid and re.search(r"رسائل|رسائلي|رسايلي|ايميل|إيميل|بريد|mail|inbox|gmail", _utext or "", re.I):
+        _plan = {"name": "email", "args": {}}
+        LASTERR.append("agent-plan-fallback: email on the raw text")
     if (not _plan) and _search_wanted(_utext):
         _plan = {"name": "web_search", "args": {"query": _utext[:200]}}
         LASTERR.append("agent-plan-fallback: search on the raw text")
@@ -7134,7 +7137,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-02:35"
+APP_VER = "2026-12-22-02:50"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
