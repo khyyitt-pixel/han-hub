@@ -1422,7 +1422,7 @@ AGENT_SPEC = (
     "لازم تستخدم web_search في أي سؤال عن سعر، مواعيد، أخبار، نتايج، طقس، أو أي حاجة بتتغير، وقبل أي رقم حقيقي. "
     "أي طلب عن درجاته أو واجباته أو البوابة = portal. أي طلب عن إيميله أو رسايله = email. "
     "أي معلومة عن نفسه هو قالها وتستاهل تفضل = remember، ولو سأل انت فاكر ايه عنه = recall. "
-    "لو طلب تذكير استخدم remind وخلي when باللي هو قاله بالظبط (بعد ساعة، بكرة 9 الصبح، الساعة 8 بالليل). "
+    "لو طلب تذكير استخدم remind وخلي when باللي هو قاله بالظبط (بعد ساعة، بكرة 9 الصبح، الساعة 8 بالليل). ممنوع تقول هفكرك أو هنبهك من غير ما تستخدم remind الأول: التذكير مش بيتسجل غير بالأداة. "
     "ممنوع تعتذر أو تقول مش متأكد أو تسأل المستخدم لو عايز تدور: لو محتاج معلومة من النت ابعت سطر web_search فورا وسيبك من الاعتذار. "
     "لو النتيجة فيها روابط اذكر اسم المصدر والرابط. ردك النهائي بالمصري زي عادتك من غير ما تحكي عن الخطوات. "
 )
@@ -5935,7 +5935,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:17"
+APP_VER = "2026-12-22-07:19"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
