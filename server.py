@@ -1415,10 +1415,11 @@ AGENT_STATUS = {
     "code_write": "بكتب الكود…",
     "code_run": "بشغل الكود وبقرا النتيجة…",
     "code_read": "براجع الكود…",
+    "app_publish": "بنشر التطبيق…",
 }
 
 AGENT_TOOL_NAMES = ("web_search", "portal", "email", "remember", "recall", "remind",
-                    "code_write", "code_run", "code_read")
+                    "code_write", "code_run", "code_read", "app_publish")
 
 AGENT_SPEC = (
     " [وضع الوكيل] انت مش شات بس، عندك أدوات بتنفذها بنفسك وبترجعلك النتيجة. لو الطلب محتاج معلومة حقيقية من النت، "
@@ -1438,6 +1439,7 @@ AGENT_SPEC = (
     "- code_write: {\"path\":\"main.py\",\"content\":\"الكود كامل\"} بيكتب ملف في مشروع المستخدم.\n"
     "- code_run: {\"entry\":\"main.py\"} بيشغل المشروع فعلا على مشغل حقيقي وبيرجعلك الخرج والأخطاء.\n"
     "- code_read: {\"path\":\"main.py\"} بيرجع محتوى ملف من المشروع.\n"
+    "- app_publish: {\"path\":\"index.html\"} بينشر تطبيق ويب في ملف واحد وبيرجع لينك شغال يفتح في المتصفح.\n"
     "قواعد الكود: لو المستخدم طلب برنامج أو سكريبت أو تطبيق أو لعبة أو حاسبة، اكتب الملف الأول بـ code_write وبعدها شغله بـ code_run. "
     "لو رجع خطأ اقرا الخطأ وصلح الملف بنفسك وشغله تاني لحد ما يشتغل. متقولش ان الكود شغال قبل ما code_run يرجع نجاح. "
     "الكود لازم يكون كامل وشغال لوحده، بايثون من غير مكتبات خارجية، من غير نت، وكل النتايج تطلع بـ print. "
@@ -1759,6 +1761,8 @@ def _agent_run_tool(name, args, uid):
         return _code_run(args, uid)
     if name == "code_read":
         return _code_read(args, uid)
+    if name == "app_publish":
+        return _app_publish_tool(args, uid)
     return "أداة مش معروفة.", []
 
 
@@ -1976,6 +1980,78 @@ def _code_build(text, uid, lang="python"):
     return False, code, runtext, 3
 
 
+APP_BUILD_RX = re.compile(
+    r"(?:اعمل|اعملي|اعمللي|اكتب|اكتبلي|سوي|سوّي|صمم|صممي|برمج|برمجلي|عايز|عاوز|محتاج)\s+.{0,25}"
+    r"(?:تطبيق|موقع|صفحة|لعبة|لعبه|ويب|web|app|site|page|game)",
+    re.I)
+
+
+def _code_run_wanted(text):
+    t = (text or "")
+    return bool(re.search(r"برنامج|سكريبت|سكربت|كود|python|بايثون|حاسبة|حاسبه|يحسب|يعد|يطبع", t, re.I))
+
+
+def _app_build_wanted(text):
+    t = (text or "").strip()
+    if not t or len(t) > 800:
+        return False
+    return bool(APP_BUILD_RX.search(t) or APP_BUILD_RX.search(norm(t)))
+
+
+def _app_publish(html, uid, title=""):
+    """Publish a single-file web app under the app's own domain: a real link, no card, no token."""
+    if not (uid and SB_URL):
+        return ""
+    html = (html or "").strip()
+    if "<html" not in html.lower() and "<body" not in html.lower():
+        return ""
+    slug = secrets.token_urlsafe(8).replace("-", "").replace("_", "")[:10]
+    try:
+        sb_req("POST", "notes", {"user_id": uid[:80], "kind": "project", "title": "publish:" + slug,
+                                 "body": html[:220000], "items": [{"title": (title or "تطبيق")[:80]}], "status": "live"})
+        return "/a/" + slug
+    except Exception as e:
+        LASTERR.append("app-publish: " + str(e)[:150])
+        return ""
+
+
+def _app_build(text, uid):
+    """One-file web app: write it, publish it, return (ok, html, url)."""
+    prompt = ("اكتب تطبيق ويب كامل في ملف واحد HTML فيه CSS و JavaScript مع بعض، يحقق الطلب ده بالظبط: «" + text[:400] + "». "
+              "قواعد: عربي RTL، تصميم شيك بسيط يشتغل على الموبايل، من غير أي مكتبة خارجية ولا أي طلب نت، كل المنطق جوه الصفحة، "
+              "بيانات تجريبية واقعية لو محتاج. ارجع الملف كامل من <!DOCTYPE html> لـ </html> جوه ```html``` وبس من غير أي كلام.")
+    html = ""
+    for attempt in range(2):
+        raw = _agent_llm(prompt if attempt == 0 else (prompt + "\n\nالملف اللي كتبته قبل كده مش فيه <html> أو <body> كامل. اكتب الملف كامل تاني جوه ```html```."),
+                         max_tokens=2400)
+        m = re.search(r"```(?:html)?\s*(.*?)```", raw or "", re.S)
+        html = (m.group(1) if m else (raw or "")).strip()
+        if "<html" in html.lower() or "<body" in html.lower():
+            break
+    if "<html" not in html.lower() and "<body" not in html.lower():
+        return False, "", ""
+    rid, files = _code_load(uid)
+    files = dict(files or {})
+    files["index.html"] = html[:200000]
+    _code_save(uid, rid, files)
+    url = _app_publish(html, uid, text[:60])
+    return bool(url), html, url
+
+
+def _app_publish_tool(args, uid):
+    rid, files = _code_load(uid)
+    path = _code_clean_path((args or {}).get("path") or "index.html")
+    html = str((args or {}).get("html") or "")
+    if not html and path in (files or {}):
+        html = files[path]
+    if not html:
+        return "مفيش ملف HTML للنشر. اكتب index.html الأول.", []
+    url = _app_publish(html, uid, str((args or {}).get("title") or ""))
+    if not url:
+        return "مقدرتش أنشر التطبيق دلوقتي.", []
+    return "التطبيق اتنشر فعلا وله لينك شغال: " + url + " — ابعته للمستخدم كده بالظبط.", []
+
+
 def _agent_llm(prompt, max_tokens=140):
     """One small, focused call for the tool decision: no persona, no history."""
     for md in (MODELS[0], MODELS[1]):
@@ -2055,7 +2131,22 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
     ctx = ""
     _utext = (turns[-1].get("text") or "") if turns else ""
     cap = AGENT_MAX_STEPS_CODE if _code_wanted(_utext) else AGENT_MAX_STEPS
-    if _code_build_wanted(_utext) and uid:
+    if _app_build_wanted(_utext) and uid and not _code_run_wanted(_utext):
+        yield ("s", "بكتب التطبيق…")
+        try:
+            _aok, _ahtml, _aurl = _app_build(_utext, uid)
+        except Exception as e:
+            LASTERR.append("app-build-crash: " + str(e)[:150])
+            _aok, _ahtml, _aurl = False, "", ""
+        if _aok:
+            yield ("s", "بنشره وبجيب اللينك…")
+            ctx += ("\n[انت كتبت تطبيق ويب كامل في ملف واحد ونشرته فعلا على استضافة حقيقية]:\n```html\n" +
+                    (_ahtml or "")[:2500] + "\n```\n[اللينك الشغال]: https://han-hub-omega.vercel.app" + _aurl +
+                    "\n[قول للمستخدم ان التطبيق جاهز وشغال واديله اللينك ده بالظبط، وقول انه يقدر يفتحه من الموبايل. اعرض وصف قصير بس من غير الكود كله.]")
+        else:
+            ctx += "\n[مقدرتش أبني التطبيق أو أنشره المرة دي. قول للمستخدم بصراحة ان النشر مش ناجح دلوقتي ومتقولش ان فيه لينك.]"
+        spec = AGENT_SPEC_FORCE
+    elif _code_build_wanted(_utext) and uid:
         yield ("s", "بكتب البرنامج…")
         try:
             _ok, _code, _run, _tries = _code_build(_utext, uid)
@@ -3088,7 +3179,7 @@ def _strip_foreign_scripts(text):
     has_ar = re.search(r"[\u0600-\u06FF]", text)
     if not has_ar:
         return text
-    cleaned = re.sub(r"[\u3000-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]+", " ", text)
+    cleaned = re.sub(r"[\u0E00-\u0E7F\u0E80-\u0EFF\u1000-\u109F\u0900-\u097F\u3000-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]+", " ", text)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r" +([،.!؟:؛])", r"\1", cleaned)
     return cleaned.strip()
@@ -5942,6 +6033,22 @@ def md_html(t):
     txt = re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m.group(1))], txt)
     return txt
 
+@app.get("/a/{slug}", response_class=HTMLResponse)
+def published_app(slug: str):
+    """A published single-file app: a real link on the app's own free host."""
+    slug = re.sub(r"[^A-Za-z0-9]", "", slug or "")[:24]
+    if not slug or not SB_URL:
+        return HTMLResponse("<meta charset='utf-8'><h3>اللينك ده مش موجود</h3>", status_code=404)
+    try:
+        rows = sb_req("GET", "notes?kind=eq.project&title=eq." + urllib.parse.quote("publish:" + slug) + "&select=body&limit=1") or []
+    except Exception as e:
+        LASTERR.append("published_app: " + str(e)[:150])
+        rows = []
+    if not rows:
+        return HTMLResponse("<meta charset='utf-8'><h3>اللينك ده مش موجود</h3>", status_code=404)
+    return HTMLResponse(rows[0].get("body") or "")
+
+
 @app.get("/s/{sid}", response_class=HTMLResponse)
 def share_page(sid: str):
     try:
@@ -6212,7 +6319,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:30"
+APP_VER = "2026-12-22-07:38"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
