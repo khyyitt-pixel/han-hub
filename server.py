@@ -1998,6 +1998,32 @@ def _app_build_wanted(text):
     return bool(APP_BUILD_RX.search(t) or APP_BUILD_RX.search(norm(t)))
 
 
+APP_LTR_RX = re.compile(r"keypad|calc|حاسب|كيباد|جدول|table|chart|رسم بياني|dashboard|داشبورد|عداد|counter|"
+                          r"grid-template|display:grid|matrix|مصفوفة", re.I)
+APP_LTR_CSS = ("<style id='hh-ltr'>html,body{direction:ltr}"
+               ".calculator,.calc,.keypad,.buttons,.grid,table,canvas,.counter,.display{"
+               "direction:ltr !important;unicode-bidi:isolate}"
+               "p,h1,h2,h3,h4,li,label,.title,.note{unicode-bidi:plaintext;text-align:start}</style>")
+
+
+def _app_force_ltr(html, req=""):
+    """A numeric, code or dashboard layout reads left to right even inside an Arabic app."""
+    if not html:
+        return html
+    if not (APP_LTR_RX.search(req or "") or APP_LTR_RX.search(html[:4000])):
+        return html
+    out = re.sub(r'(<html[^>]*?)\sdir\s*=\s*["\']rtl["\']', r'\1 dir="ltr"', html, count=1, flags=re.I)
+    if out == html and not re.search(r"<html[^>]*\sdir\s*=", out, re.I):
+        out = re.sub(r"<html", '<html dir="ltr"', out, count=1, flags=re.I)
+    if "</head>" in out:
+        out = out.replace("</head>", APP_LTR_CSS + "</head>", 1)
+    elif "<body" in out:
+        out = re.sub(r"(<body[^>]*>)", r"\1" + APP_LTR_CSS, out, count=1, flags=re.I)
+    else:
+        out = APP_LTR_CSS + out
+    return out
+
+
 def _app_publish(html, uid, title=""):
     """Publish a single-file web app under the app's own domain: a real link, no card, no token."""
     if not (uid and SB_URL):
@@ -2034,6 +2060,7 @@ def _app_build(text, uid):
             break
     if "<html" not in html.lower() and "<body" not in html.lower():
         return False, "", ""
+    html = _app_force_ltr(html, text)
     rid, files = _code_load(uid)
     files = dict(files or {})
     files["index.html"] = html[:200000]
@@ -2050,7 +2077,7 @@ def _app_publish_tool(args, uid):
         html = files[path]
     if not html:
         return "مفيش ملف HTML للنشر. اكتب index.html الأول.", []
-    url = _app_publish(html, uid, str((args or {}).get("title") or ""))
+    url = _app_publish(_app_force_ltr(html, str((args or {}).get("title") or "")), uid, str((args or {}).get("title") or ""))
     if not url:
         return "مقدرتش أنشر التطبيق دلوقتي.", []
     return "التطبيق اتنشر فعلا وله لينك شغال: " + url + " — ابعته للمستخدم كده بالظبط.", []
@@ -6325,7 +6352,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-08:00"
+APP_VER = "2026-12-22-08:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
