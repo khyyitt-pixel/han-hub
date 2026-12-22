@@ -5286,8 +5286,11 @@ def connect_cb_google(code: str = "", state: str = "", error: str = ""):
             except Exception:
                 pass
         if not email:
-            prof = http_json("https://www.googleapis.com/oauth2/v2/userinfo", {"Authorization": "Bearer " + tok["access_token"]})
-            email = prof.get("email", "")
+            # The scope is gmail.readonly only, so there is no id_token and the userinfo endpoint
+            # is not authorised. Gmail's own profile call answers with the address we linked.
+            prof = http_json("https://gmail.googleapis.com/gmail/v1/users/me/profile",
+                             {"Authorization": "Bearer " + str(tok.get("access_token") or "")})
+            email = prof.get("emailAddress", "") or prof.get("email", "")
         subj = _google_newest_subject(tok.get("access_token") or "")
         if not _mail_open_for(user_id):
             # Only the owner's mailbox is kept. Anyone else gets the reader's proof and nothing
@@ -6763,7 +6766,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-10:45"
+APP_VER = "2026-12-22-11:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
