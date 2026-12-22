@@ -2682,6 +2682,10 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
         _forced = {"name": "portal", "args": {"kind": "assignments"}}
     elif uid and re.search(r"رسائل|رسائلي|رسايلي|ايميل|إيميل|بريد|mail|inbox|gmail", _utext or "", re.I):
         _forced = {"name": "email", "args": {}}
+    if (not _forced) and uid and re.match(r"^\s*(?:لخص|لخصها|لخصهم|لخصلي|ملخص|summarize)(?:ها|هم|هم\s*كلهم|ها\s*كلها)?\s*(?:كلها|كلهم|الإيميلات|الايميلات|الرسايل)?\s*[.؟!]*\s*$", _utext or "", re.I):
+        # A bare summary with no mail in this conversation must not touch his accounts at all.
+        _allow["tools"] = ("__none__",)
+        LASTERR.append("agent-tools-blocked: bare summary without mail context")
     if _forced:
         _plan = _forced
         if str(_forced.get("name")) == "email":
@@ -7240,7 +7244,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-05:10"
+APP_VER = "2026-12-22-05:40"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
