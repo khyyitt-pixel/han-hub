@@ -2151,7 +2151,7 @@ def _agent_plan(turns, mem=""):
     return None
 
 
-def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=None):
+def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=None, meta=None):
     """The agent loop: the model asks for one tool, the server runs it, the result goes back, up to a cap.
 
     Yields ("s", status) while a tool runs and ("t", chunk) for reply text. Tool results go into the
@@ -2171,10 +2171,12 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             _aok, _ahtml, _aurl = False, "", ""
         if _aok:
             yield ("s", "بنشره وبجيب اللينك…")
-            ctx += ("\n[ممنوع تكتب أي لينك من عندك: لا localhost ولا أي دومين. اللينك الوحيد المسموح هو اللي في السطر اللي تحت.]"
-                    "\n[انت كتبت تطبيق ويب كامل في ملف واحد ونشرته فعلا على استضافة حقيقية]:\n```html\n" +
-                    (_ahtml or "")[:2500] + "\n```\n[اللينك الشغال]: https://han-hub-omega.vercel.app" + _aurl +
-                    "\n[قول للمستخدم ان التطبيق جاهز وشغال واديله اللينك ده بالظبط، وقول انه يقدر يفتحه من الموبايل. اعرض وصف قصير بس من غير الكود كله.]")
+            if meta is not None:
+                meta["app_url"] = _aurl
+            ctx += ("\n[انت كتبت تطبيق ويب كامل في ملف واحد ونشرته فعلا على استضافة حقيقية. "
+                    "اللينك بيتحط تحت ردك تلقائي، فممنوع تكتب أي لينك بنفسك: لا localhost ولا أي دومين ولا /a/... "
+                    "قول بس ان التطبيق جاهز وشغال وانه هيلاقي اللينك تحت الرد.]"
+                    "\n[كود التطبيق]:\n```html\n" + (_ahtml or "")[:2500] + "\n```")
         else:
             ctx += "\n[مقدرتش أبني التطبيق أو أنشره المرة دي. قول للمستخدم بصراحة ان النشر مش ناجح دلوقتي ومتقولش ان فيه لينك.]"
         spec = AGENT_SPEC_FORCE
@@ -4312,9 +4314,10 @@ def chat(m: Msg, request: Request):
                 if _uk_ctx:
                     USER_KEY.set(_uk_ctx)
                 _asrc = []
+                _ameta = {}
                 try:
                     if agent_wanted(m.text or text):
-                        for _kind, _val in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc):
+                        for _kind, _val in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc, _ameta):
                             if _kind == "s":
                                 yield json.dumps({"s": _val}, ensure_ascii=False) + "\n"
                             else:
@@ -4343,6 +4346,8 @@ def chat(m: Msg, request: Request):
                 if _asrc:
                     sources.extend(_asrc)
                 fout = add_sources(post_process(full, settings, m), sources)
+                if _ameta.get("app_url"):
+                    fout["reply"] = (fout.get("reply") or "").rstrip() + "\n\n🔗 التطبيق شغال على اللينك ده:\nhttps://han-hub-omega.vercel.app" + str(_ameta["app_url"])
                 fout = _attach_pdf(fout, pdf_intent, pdf_pick, extracted_docs, _gtext)
                 if job_id:
                     _bg(db_exec, lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
@@ -4351,7 +4356,10 @@ def chat(m: Msg, request: Request):
         try:
             if agent_wanted(m.text or text):
                 _asrc2 = []
-                reply = "".join(_v for _k, _v in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc2) if _k == "t")
+                _ameta2 = {}
+                reply = "".join(_v for _k, _v in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc2, _ameta2) if _k == "t")
+                if _ameta2.get("app_url"):
+                    reply = reply.rstrip() + "\n\n🔗 التطبيق شغال على اللينك ده:\nhttps://han-hub-omega.vercel.app" + str(_ameta2["app_url"])
                 if _asrc2:
                     sources.extend(_asrc2)
                 if not reply.strip():
@@ -6352,7 +6360,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-08:05"
+APP_VER = "2026-12-22-08:12"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
