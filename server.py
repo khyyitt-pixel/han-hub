@@ -2019,7 +2019,8 @@ def _app_build(text, uid):
     """One-file web app: write it, publish it, return (ok, html, url)."""
     prompt = ("اكتب تطبيق ويب كامل في ملف واحد HTML فيه CSS و JavaScript مع بعض، يحقق الطلب ده بالظبط: «" + text[:400] + "». "
               "قواعد: عربي RTL، تصميم شيك بسيط يشتغل على الموبايل، من غير أي مكتبة خارجية ولا أي طلب نت، كل المنطق جوه الصفحة، "
-              "بيانات تجريبية واقعية لو محتاج. ارجع الملف كامل من <!DOCTYPE html> لـ </html> جوه ```html``` وبس من غير أي كلام.")
+              "بيانات تجريبية واقعية لو محتاج. خلي أي لوحة أرقام أو أزرار رقمية direction:ltr عشان متتعكسش في RTL، "
+              "وخلي النصوص عربي RTL. ارجع الملف كامل من <!DOCTYPE html> لـ </html> جوه ```html``` وبس من غير أي كلام.")
     html = ""
     for attempt in range(2):
         raw = _agent_llm(prompt if attempt == 0 else (prompt + "\n\nالملف اللي كتبته قبل كده مش فيه <html> أو <body> كامل. اكتب الملف كامل تاني جوه ```html```."),
@@ -6321,7 +6322,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:52"
+APP_VER = "2026-12-22-07:56"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
