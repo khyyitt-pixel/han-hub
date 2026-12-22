@@ -1925,6 +1925,57 @@ def _paiza_run(src, lang, stdin=""):
         return None
 
 
+CODE_BUILD_RX = re.compile(
+    r"(?:اعمل|اعملي|اعمللي|اكتب|اكتبلي|اكتب لي|سوي|سوّي|صمم|صممي|برمج|برمجلي|عايز|عاوز|محتاج)\s+.{0,25}"
+    r"(?:برنامج|سكريبت|سكربت|تطبيق|لعبة|لعبه|حاسبة|حاسبه|كود|موقع|أداة|اداة)",
+    re.I)
+
+
+def _code_build_wanted(text):
+    """A request to build and run a program, not a question about code."""
+    t = (text or "").strip()
+    if not t or len(t) > 800:
+        return False
+    return bool(CODE_BUILD_RX.search(t) or CODE_BUILD_RX.search(norm(t)))
+
+
+def _code_extract(txt):
+    m = re.search(r"```(?:python|py|javascript|js)?\s*(.*?)```", txt or "", re.S)
+    code = (m.group(1) if m else (txt or "")).strip()
+    if code.lower().startswith(("python\n", "javascript\n", "js\n")):
+        code = code.split("\n", 1)[1]
+    return code.strip()
+
+
+def _code_build(text, uid, lang="python"):
+    """Write it, run it, read the error, fix it, run it again. Returns (ok, code, runtext, attempts)."""
+    rid, files = _code_load(uid)
+    files = dict(files or {})
+    entry = "main.py" if lang == "python" else "main.js"
+    code, runtext = "", ""
+    base = ("اكتب برنامج " + ("بايثون 3" if lang == "python" else "جافاسكريبت (Node)") +
+            " كامل وشغال لوحده يحقق الطلب ده بالظبط: «" + text[:500] + "». "
+            "قواعد: مكتبات ستاندرد بس، ممنوع أي اتصال بالنت أو مفاتيح، كل النتايج تطلع بـ print (أو console.log في جافاسكريبت)، "
+            "بيانات تجريبية واقعية لو المستخدم مدّاكش بيانات، والكود يشتغل من غير أي إدخال من المستخدم. "
+            "ارجع الكود الكامل بس جوه ``` وبعدها مفيش أي كلام.")
+    for attempt in range(3):
+        prompt = base if attempt == 0 else (
+            base + "\n\nالكود اللي كتبته قبل كده طلع منه خطأ لما شغلناه فعلا:\n«" + runtext[:900] +
+            "»\nصلح الخطأ وارجع الكود الكامل جوه ``` وبس.")
+        raw = _agent_llm(prompt, max_tokens=1600)
+        code = _code_extract(raw)
+        if not code:
+            LASTERR.append("code-build: empty attempt " + str(attempt))
+            continue
+        files[entry] = code
+        _code_save(uid, rid, files)
+        runtext, _ = _code_run({"entry": entry}, uid)
+        LASTERR.append("code-build try" + str(attempt) + ": " + runtext[:120])
+        if "— نجح" in runtext:
+            return True, code, runtext, attempt + 1
+    return False, code, runtext, 3
+
+
 def _agent_llm(prompt, max_tokens=140):
     """One small, focused call for the tool decision: no persona, no history."""
     for md in (MODELS[0], MODELS[1]):
@@ -2002,7 +2053,24 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
     seen = set()
     spec = AGENT_SPEC
     ctx = ""
-    cap = AGENT_MAX_STEPS_CODE if _code_wanted((turns[-1].get("text") or "") if turns else "") else AGENT_MAX_STEPS
+    _utext = (turns[-1].get("text") or "") if turns else ""
+    cap = AGENT_MAX_STEPS_CODE if _code_wanted(_utext) else AGENT_MAX_STEPS
+    if _code_build_wanted(_utext) and uid:
+        yield ("s", "بكتب البرنامج…")
+        try:
+            _ok, _code, _run, _tries = _code_build(_utext, uid)
+        except Exception as e:
+            LASTERR.append("code-build-crash: " + str(e)[:150])
+            _ok, _code, _run, _tries = False, "", "مشغل الكود مش متاح دلوقتي.", 0
+        yield ("s", "بشغله وبجرّب…")
+        ctx += ("\n[انت كتبت البرنامج ده بنفسك وشغلته على مشغل حقيقي]:\n```\n" + (_code or "")[:3000] +
+                "\n```\n[نتيجة التشغيل الحقيقية]:\n" + (_run or "")[:1600])
+        if _ok:
+            ctx += "\n[البرنامج اشتغل بنجاح بعد " + str(_tries) + " محاولة. اعرض الكود والخرج الحقيقي في ردك، وقول انك شغلته فعلا.]"
+        else:
+            ctx += ("\n[البرنامج لسه فيه خطأ بعد 3 محاولات. قول للمستخدم بصراحة ان فيه خطأ لسه واعرض آخر رسالة خطأ، "
+                    "ومتقولش انه شغال.]")
+        spec = AGENT_SPEC_FORCE
 
     def _run(name, args):
         nonlocal step, ctx, spec
@@ -6144,7 +6212,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:25"
+APP_VER = "2026-12-22-07:30"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
