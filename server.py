@@ -1092,6 +1092,7 @@ def provider_status():
     return {"requested": want, "active": p.name, "fell_back": p.name != want,
             "models": list(p.models), "chain": [x.name for x in provider_chain()],
             "keys": len(_ks), "key_i": (_KEY_I[0] % len(_ks)) + 1 if _ks else 0,
+            "last_model": LAST_MODEL.get("m", ""),
             "known": sorted(PROVIDERS), "errs": LASTERR[-6:]}
 
 
@@ -1155,6 +1156,11 @@ def _hedge_stream(models, contents, cfg, ttft=6.0):
         if win is None:
             if kind == "t":
                 win = idx
+                try:
+                    LAST_MODEL["m"] = str(pairs[idx][0]) + " (hedge)"
+                    LAST_MODEL["t"] = int(time.time())
+                except Exception:
+                    pass
                 for other, ev in stops.items():
                     if other != idx:
                         ev.set()
@@ -1231,6 +1237,8 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None, agent="", 
                     t = ch.text or ""
                     if t:
                         got = True
+                        LAST_MODEL["m"] = str(model)
+                        LAST_MODEL["t"] = int(time.time())
                         yield t
                 if got:
                     return
@@ -1252,7 +1260,11 @@ def pool_call(turns, voice=False, extra="", mem="", atts=None):
         if not prov.available():
             continue
         try:
-            return prov.complete(turns, atts, voice, extra, mem)
+            _o = prov.complete(turns, atts, voice, extra, mem)
+            if _o:
+                LAST_MODEL["m"] = name + " (pool)"
+                LAST_MODEL["t"] = int(time.time())
+            return _o
         except Exception as e:
             last = str(e)[:150]
     raise RuntimeError(last)
@@ -1387,7 +1399,9 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
 # ---------------- agent: the model picks a tool, the server runs it, the result goes back ----------------
 
 AGENT_MAX_STEPS = 3
+AGENT_MAX_STEPS_CODE = 8
 AGENT_LAST_RESULTS = []
+LAST_MODEL = {"m": "", "t": 0}
 AGENT_MARK = "<hh:tool>"
 AGENT_MARK_END = "</hh:tool>"
 
@@ -1398,9 +1412,13 @@ AGENT_STATUS = {
     "remember": "بحفظ المعلومة دي…",
     "recall": "براجع اللي فاكره عنك…",
     "remind": "بظبط التذكير…",
+    "code_write": "بكتب الكود…",
+    "code_run": "بشغل الكود وبقرا النتيجة…",
+    "code_read": "براجع الكود…",
 }
 
-AGENT_TOOL_NAMES = ("web_search", "portal", "email", "remember", "recall", "remind")
+AGENT_TOOL_NAMES = ("web_search", "portal", "email", "remember", "recall", "remind",
+                    "code_write", "code_run", "code_read")
 
 AGENT_SPEC = (
     " [وضع الوكيل] انت مش شات بس، عندك أدوات بتنفذها بنفسك وبترجعلك النتيجة. لو الطلب محتاج معلومة حقيقية من النت، "
@@ -1417,6 +1435,13 @@ AGENT_SPEC = (
     "- remember: {\"fact\":\"...\"} بيحفظ معلومة عن المستخدم تفضل معاه بعدين.\n"
     "- recall: {\"query\":\"...\"} بيرجع اللي محفوظ عن المستخدم.\n"
     "- remind: {\"when\":\"بعد ساعة\" أو \"بكرة 8 مساء\",\"text\":\"نص التذكير\"} بيسجل تذكير حقيقي بإشعار.\n"
+    "- code_write: {\"path\":\"main.py\",\"content\":\"الكود كامل\"} بيكتب ملف في مشروع المستخدم.\n"
+    "- code_run: {\"entry\":\"main.py\"} بيشغل المشروع فعلا على مشغل حقيقي وبيرجعلك الخرج والأخطاء.\n"
+    "- code_read: {\"path\":\"main.py\"} بيرجع محتوى ملف من المشروع.\n"
+    "قواعد الكود: لو المستخدم طلب برنامج أو سكريبت أو تطبيق أو لعبة أو حاسبة، اكتب الملف الأول بـ code_write وبعدها شغله بـ code_run. "
+    "لو رجع خطأ اقرا الخطأ وصلح الملف بنفسك وشغله تاني لحد ما يشتغل. متقولش ان الكود شغال قبل ما code_run يرجع نجاح. "
+    "الكود لازم يكون كامل وشغال لوحده، بايثون من غير مكتبات خارجية، من غير نت، وكل النتايج تطلع بـ print. "
+    "لما يشتغل، اعرض في ردك أهم جزء من الكود والخرج الحقيقي اللي رجع.\n"
     "قواعد صارمة: سطر الأداة ممنوع يكون جوه كود أو بعد كلام. ممنوع تقول للمستخدم انك بتستخدم أدوات أو سيرفر أو أي تفاصيل تقنية عن نفسك. "
     "ممنوع تقول مش قادر تعمل حاجة من اللي الأدوات دي بتعملها. لو الأداة رجعت نتيجة استخدمها هي بس، ولو رجعت فاضية قول بصراحة انك ملقتش. "
     "لازم تستخدم web_search في أي سؤال عن سعر، مواعيد، أخبار، نتايج، طقس، أو أي حاجة بتتغير، وقبل أي رقم حقيقي. "
@@ -1442,13 +1467,26 @@ AGENT_GATE_RX = re.compile(
 )
 
 
+CODE_GATE_RX = re.compile(
+    r"برنامج|برمج|برمجة|كود|سكريبت|تطبيق|لعبة|لعبه|حاسبة|حاسبه|الة حاسبة|سكربت|موقع|code|script|program|app\b|python|javascript|بايثون",
+    re.I)
+
+
+def _code_wanted(text):
+    try:
+        t = (text or "").strip()
+        return bool(t) and bool(CODE_GATE_RX.search(t) or CODE_GATE_RX.search(norm(t)))
+    except Exception:
+        return False
+
+
 def agent_wanted(text):
     """Turn the agent on only for turns that can need a tool, so normal chat keeps its speed."""
     try:
         t = (text or "").strip()
         if not t or len(t) > 1500:
             return False
-        return bool(AGENT_GATE_RX.search(t) or AGENT_GATE_RX.search(norm(t)))
+        return bool(AGENT_GATE_RX.search(t) or AGENT_GATE_RX.search(norm(t)) or CODE_GATE_RX.search(t))
     except Exception:
         return False
 
@@ -1715,7 +1753,176 @@ def _agent_run_tool(name, args, uid):
         return _agent_recall(args, uid)
     if name == "remind":
         return _agent_remind(args, uid)
+    if name == "code_write":
+        return _code_write(args, uid)
+    if name == "code_run":
+        return _code_run(args, uid)
+    if name == "code_read":
+        return _code_read(args, uid)
     return "أداة مش معروفة.", []
+
+
+CODE_PROJ = "code:p1"
+CODE_MAX_FILES = 12
+CODE_MAX_TOTAL = 60000
+CODE_MAX_OUT = 2600
+CODE_RUN_DEADLINE = 22
+CODE_PAIZA = "https://api.paiza.io/runners/"
+CODE_LANG = {"py": "python3", "python": "python3", "js": "javascript", "javascript": "javascript", "node": "javascript"}
+
+
+def _code_clean_path(p):
+    p = (p or "").strip().replace("\\", "/")
+    p = re.sub(r"^[a-zA-Z]:", "", p)
+    parts = [x for x in p.split("/") if x not in ("", ".", "..")]
+    if not parts:
+        return ""
+    return "/".join(parts)[:120]
+
+
+def _code_load(uid):
+    """One project per user, kept in the notes table the app already has."""
+    if not (uid and SB_URL):
+        return None, {}
+    try:
+        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(uid) + "&kind=eq.project&title=eq." +
+                      urllib.parse.quote(CODE_PROJ) + "&select=id,body&limit=1") or []
+    except Exception as e:
+        LASTERR.append("code-load: " + str(e)[:120])
+        return None, {}
+    if not rows:
+        return None, {}
+    try:
+        d = json.loads(rows[0].get("body") or "{}")
+    except Exception:
+        d = {}
+    files = d.get("files") if isinstance(d, dict) else {}
+    return rows[0].get("id"), (files if isinstance(files, dict) else {})
+
+
+def _code_save(uid, rid, files):
+    if not (uid and SB_URL):
+        return False
+    try:
+        body = json.dumps({"files": files}, ensure_ascii=False)[:120000]
+        if rid:
+            sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(rid)), {"body": body})
+        else:
+            sb_req("POST", "notes", {"user_id": uid[:80], "kind": "project", "title": CODE_PROJ, "body": body, "items": []})
+        return True
+    except Exception as e:
+        LASTERR.append("code-save: " + str(e)[:150])
+        return False
+
+
+def _code_write(args, uid):
+    path = _code_clean_path((args or {}).get("path") or (args or {}).get("file") or "")
+    content = str((args or {}).get("content") or (args or {}).get("code") or "")
+    if not path:
+        return "مفيش اسم ملف صحيح.", []
+    if not content.strip():
+        return "مفيش محتوى للكتابة.", []
+    rid, files = _code_load(uid)
+    if not (uid and SB_URL):
+        return "مفيش حساب، مش هعرف أحفظ الملفات.", []
+    if len(files) >= CODE_MAX_FILES and path not in files:
+        return "الحد الأقصى " + str(CODE_MAX_FILES) + " ملف في المشروع.", []
+    files[path] = content[:20000]
+    total = sum(len(v) for v in files.values())
+    if total > CODE_MAX_TOTAL:
+        files[path] = content[:max(200, CODE_MAX_TOTAL - (total - len(files[path])))]
+    ok = _code_save(uid, rid, files)
+    if not ok:
+        return "مقدرتش أحفظ الملف، جرب تاني.", []
+    return ("اتكتب الملف «" + path + "» (" + str(len(files[path].splitlines())) + " سطر). ملفات المشروع: " +
+            "، ".join(sorted(files.keys()))), []
+
+
+def _code_read(args, uid):
+    path = _code_clean_path((args or {}).get("path") or "")
+    rid, files = _code_load(uid)
+    if path:
+        if path not in files:
+            return "الملف «" + path + "» مش موجود. الموجود: " + "، ".join(sorted(files.keys())), []
+        return files[path][:6000], []
+    if not files:
+        return "المشروع فاضي.", []
+    return "\n".join("— " + k + " (" + str(len(v.splitlines())) + " سطر)" for k, v in sorted(files.items())), []
+
+
+def _code_shim(files, entry):
+    payload = json.dumps(files, ensure_ascii=False)
+    head = (
+        "import json, os, pathlib, runpy, sys\n"
+        "_F = json.loads(" + repr(payload) + ")\n"
+        "for _n, _c in _F.items():\n"
+        "    _p = pathlib.Path(_n)\n"
+        "    _p.parent.mkdir(parents=True, exist_ok=True)\n"
+        "    _p.write_text(_c, encoding='utf-8')\n"
+        "sys.path.insert(0, os.getcwd())\n"
+        "runpy.run_path(" + repr(entry) + ", run_name='__main__')\n"
+    )
+    return head
+
+
+def _code_run(args, uid):
+    rid, files = _code_load(uid)
+    if not files:
+        return "مفيش ملفات في المشروع. اكتب ملف الأول بـ code_write.", []
+    entry = _code_clean_path((args or {}).get("entry") or (args or {}).get("file") or "")
+    if entry not in files:
+        pys = [k for k in files if k.endswith(".py")]
+        jss = [k for k in files if k.endswith(".js")]
+        entry = (pys or jss or sorted(files.keys()))[0]
+    lang = "javascript" if entry.endswith(".js") else "python3"
+    src = _code_shim(files, entry) if lang == "python3" else files[entry]
+    if len(src) > 90000:
+        return "المشروع كبير أوي على التشغيل.", []
+    out = _paiza_run(src, lang, str((args or {}).get("stdin") or "")[:2000])
+    if out is None:
+        return "مشغل الكود مش متاح دلوقتي، جرب تاني بعد شوية.", []
+    so, se, code, status = out
+    parts = []
+    if so.strip():
+        parts.append("الخرج:\n" + so[:CODE_MAX_OUT])
+    if se.strip():
+        parts.append("الأخطاء:\n" + se[:CODE_MAX_OUT])
+    if not parts:
+        parts.append("البرنامج اشتغل من غير أي خرج (مفيش print).")
+    head = "شغلت «" + entry + "» — " + ("نجح" if str(code) == "0" else ("فشل (exit " + str(code) + ")"))
+    return head + "\n" + "\n".join(parts), []
+
+
+def _paiza_run(src, lang, stdin=""):
+    """Run code on the free public runner: a clean container per run, nothing of the user's exposed."""
+    try:
+        data = urllib.parse.urlencode({"source_code": src, "language": lang, "api_key": "guest",
+                                       "input": stdin or "", "longpoll": "true", "longpoll_timeout": "10"}).encode()
+        req = urllib.request.Request(CODE_PAIZA + "create", data=data,
+                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            j = json.loads(r.read().decode("utf-8", "ignore"))
+        rid = j.get("id") or ""
+        if not rid:
+            LASTERR.append("paiza-create: " + str(j)[:150])
+            return None
+        deadline = time.time() + CODE_RUN_DEADLINE
+        d = {}
+        while time.time() < deadline:
+            time.sleep(1.0)
+            u = CODE_PAIZA + "get_details?" + urllib.parse.urlencode({"id": rid, "api_key": "guest"})
+            with urllib.request.urlopen(u, timeout=12) as r2:
+                d = json.loads(r2.read().decode("utf-8", "ignore"))
+            if str(d.get("status")) in ("completed", "failure"):
+                break
+        so = str(d.get("stdout") or "")
+        se = str(d.get("stderr") or "")
+        if str(d.get("build_stderr") or "").strip():
+            se = str(d.get("build_stderr")) + "\n" + se
+        return so, se, d.get("exit_code", ""), d.get("status")
+    except Exception as e:
+        LASTERR.append("paiza: " + str(e)[:180])
+        return None
 
 
 def _agent_llm(prompt, max_tokens=140):
@@ -1760,6 +1967,7 @@ def _agent_plan(turns, mem=""):
         "- remember: حفظ معلومة عن المستخدم.\n"
         "- recall: قراية اللي محفوظ عن المستخدم.\n"
         "- remind: تسجيل تذكير بإشعار (لو المستخدم طلب يفتكره بحاجة في وقت معين).\n"
+        "- code_write / code_run / code_read: كتابة وتشغيل برنامج (لو المستخدم طلب برنامج، سكريبت، تطبيق، لعبة، حاسبة، أو كود يشتغل).\n"
         "لو محتاجة أداة: اكتب سطر JSON واحد بس بالشكل ده ومفيش أي كلام تاني: "
         '{"name":"web_search","args":{"query":"كلمات البحث"}}\n'
         "لو مش محتاجة أداة: اكتب none وبس.\n"
@@ -1794,6 +2002,7 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
     seen = set()
     spec = AGENT_SPEC
     ctx = ""
+    cap = AGENT_MAX_STEPS_CODE if _code_wanted((turns[-1].get("text") or "") if turns else "") else AGENT_MAX_STEPS
 
     def _run(name, args):
         nonlocal step, ctx, spec
@@ -1814,7 +2023,7 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
                 "واذكر اسم المصدر أو رابطه، وممنوع تخترع أرقام أو روابط، وممنوع تقول مش متأكد وفيه نتيجة هنا]:\n"
                 + (res or "مفيش نتيجة")[:2200])
         step += 1
-        if step >= AGENT_MAX_STEPS:
+        if step >= cap:
             spec = AGENT_SPEC_FORCE
 
     _plan = _agent_plan(turns, mem)
@@ -1888,7 +2097,7 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             sig = name + ":" + json.dumps(args, ensure_ascii=False, sort_keys=True)[:220]
         except Exception:
             sig = name + ":?"
-        bad = (not call) or (name not in AGENT_TOOL_NAMES) or (sig in seen) or (step >= AGENT_MAX_STEPS)
+        bad = (not call) or (name not in AGENT_TOOL_NAMES) or (sig in seen) or (step >= cap)
         if bad and spec == AGENT_SPEC_FORCE:
             for ch in call_model_stream(turns, voice, (extra or "") + ctx, mem, atts, ""):
                 yield ("t", ch)
@@ -5935,7 +6144,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:19"
+APP_VER = "2026-12-22-07:25"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
