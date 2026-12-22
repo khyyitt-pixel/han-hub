@@ -1397,9 +1397,10 @@ AGENT_STATUS = {
     "email": "ببص على إيميلك…",
     "remember": "بحفظ المعلومة دي…",
     "recall": "براجع اللي فاكره عنك…",
+    "remind": "بظبط التذكير…",
 }
 
-AGENT_TOOL_NAMES = ("web_search", "portal", "email", "remember", "recall")
+AGENT_TOOL_NAMES = ("web_search", "portal", "email", "remember", "recall", "remind")
 
 AGENT_SPEC = (
     " [وضع الوكيل] انت مش شات بس، عندك أدوات بتنفذها بنفسك وبترجعلك النتيجة. لو الطلب محتاج معلومة حقيقية من النت، "
@@ -1415,11 +1416,13 @@ AGENT_SPEC = (
     "- email: {\"query\":\"...\"} بيقرا آخر رسايل إيميل المستخدم المتوصل بيه.\n"
     "- remember: {\"fact\":\"...\"} بيحفظ معلومة عن المستخدم تفضل معاه بعدين.\n"
     "- recall: {\"query\":\"...\"} بيرجع اللي محفوظ عن المستخدم.\n"
+    "- remind: {\"when\":\"بعد ساعة\" أو \"بكرة 8 مساء\",\"text\":\"نص التذكير\"} بيسجل تذكير حقيقي بإشعار.\n"
     "قواعد صارمة: سطر الأداة ممنوع يكون جوه كود أو بعد كلام. ممنوع تقول للمستخدم انك بتستخدم أدوات أو سيرفر أو أي تفاصيل تقنية عن نفسك. "
     "ممنوع تقول مش قادر تعمل حاجة من اللي الأدوات دي بتعملها. لو الأداة رجعت نتيجة استخدمها هي بس، ولو رجعت فاضية قول بصراحة انك ملقتش. "
     "لازم تستخدم web_search في أي سؤال عن سعر، مواعيد، أخبار، نتايج، طقس، أو أي حاجة بتتغير، وقبل أي رقم حقيقي. "
     "أي طلب عن درجاته أو واجباته أو البوابة = portal. أي طلب عن إيميله أو رسايله = email. "
     "أي معلومة عن نفسه هو قالها وتستاهل تفضل = remember، ولو سأل انت فاكر ايه عنه = recall. "
+    "لو طلب تذكير استخدم remind وخلي when باللي هو قاله بالظبط (بعد ساعة، بكرة 9 الصبح، الساعة 8 بالليل). "
     "ممنوع تعتذر أو تقول مش متأكد أو تسأل المستخدم لو عايز تدور: لو محتاج معلومة من النت ابعت سطر web_search فورا وسيبك من الاعتذار. "
     "لو النتيجة فيها روابط اذكر اسم المصدر والرابط. ردك النهائي بالمصري زي عادتك من غير ما تحكي عن الخطوات. "
 )
@@ -1640,6 +1643,33 @@ def _agent_email(args, uid):
     return "آخر رسايل الإيميل:\n" + "\n".join(out)[:2200], []
 
 
+def _agent_remind(args, uid):
+    when = str((args or {}).get("when") or "").strip()[:80]
+    what = str((args or {}).get("text") or (args or {}).get("what") or "").strip()[:160]
+    if not when:
+        return "مفيش وقت للتذكير.", []
+    if not (uid and SB_URL):
+        return "مفيش حساب مستخدم، مش هعرف أسجل التذكير.", []
+    try:
+        pr = parse_reminder("فكرني " + when + " بـ" + (what or "اللي طلبه"))
+    except Exception as e:
+        LASTERR.append("agent-remind-parse: " + str(e)[:120])
+        pr = None
+    if not pr:
+        return "مش قادر أفهم المعاد «" + when + "». اسأل المستخدم يحدده بشكل واضح زي: بعد ساعة، بكرة 9 الصبح، السبت 8 مساء.", []
+    try:
+        at, rtxt, recur = pr
+        rtxt = (rtxt or what or "اللي طلبه")[:200]
+        ok = _store_rem(uid, at, rtxt, recur or "")
+    except Exception as e:
+        LASTERR.append("agent-remind-store: " + str(e)[:150])
+        ok = False
+    if not ok:
+        return "مقدرتش أسجل التذكير دلوقتي. قول للمستخدم انك مش مسجل وماتأكدوش انه اتسجل.", []
+    every = (" " + recur_label(recur)) if recur else ""
+    return "التذكير اتسجل فعلا: " + fmt_when(at) + every + " — «" + rtxt[:80] + "». أكد للمستخدم المعاد بالعربي.", []
+
+
 def _agent_remember(args, uid):
     fact = str((args or {}).get("fact") or "").strip()[:280]
     if not fact:
@@ -1683,6 +1713,8 @@ def _agent_run_tool(name, args, uid):
         return _agent_remember(args, uid)
     if name == "recall":
         return _agent_recall(args, uid)
+    if name == "remind":
+        return _agent_remind(args, uid)
     return "أداة مش معروفة.", []
 
 
@@ -1727,6 +1759,7 @@ def _agent_plan(turns, mem=""):
         "- email: قراية رسايل إيميل المستخدم.\n"
         "- remember: حفظ معلومة عن المستخدم.\n"
         "- recall: قراية اللي محفوظ عن المستخدم.\n"
+        "- remind: تسجيل تذكير بإشعار (لو المستخدم طلب يفتكره بحاجة في وقت معين).\n"
         "لو محتاجة أداة: اكتب سطر JSON واحد بس بالشكل ده ومفيش أي كلام تاني: "
         '{"name":"web_search","args":{"query":"كلمات البحث"}}\n'
         "لو مش محتاجة أداة: اكتب none وبس.\n"
@@ -5902,7 +5935,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:12"
+APP_VER = "2026-12-22-07:17"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
