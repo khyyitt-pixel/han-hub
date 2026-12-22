@@ -2006,8 +2006,16 @@ APP_LTR_CSS = ("<style id='hh-ltr'>html,body{direction:ltr}"
                "p,h1,h2,h3,h4,li,label,.title,.note{unicode-bidi:plaintext;text-align:start}</style>")
 
 
+def _app_strip_fence(html):
+    h = (html or "").strip()
+    h = re.sub(r"^\s*```[A-Za-z]*\s*", "", h)
+    h = re.sub(r"\s*```\s*$", "", h)
+    return h.strip()
+
+
 def _app_force_ltr(html, req=""):
     """A numeric, code or dashboard layout reads left to right even inside an Arabic app."""
+    html = _app_strip_fence(html)
     if not html:
         return html
     if not (APP_LTR_RX.search(req or "") or APP_LTR_RX.search(html[:4000])):
@@ -6360,7 +6368,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-08:12"
+APP_VER = "2026-12-22-08:16"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
