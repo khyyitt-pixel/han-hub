@@ -2660,6 +2660,24 @@ def extract_file_text(mime, raw, name):
                 return ""
         if mime.startswith("text/") or nm.endswith((".txt", ".md", ".json", ".log", ".py", ".js", ".html", ".css")):
             return raw.decode("utf-8", "ignore")
+        if nm.endswith((".xlsx", ".pptx")):
+            import zipfile, io
+            z = zipfile.ZipFile(io.BytesIO(raw))
+            chunks = []
+            for n in [x for x in z.namelist() if x.startswith(("xl/sharedStrings.xml", "xl/worksheets/sheet", "ppt/slides/slide"))][:40]:
+                try:
+                    xml = z.read(n).decode("utf-8", "ignore")
+                except Exception:
+                    continue
+                xml = re.sub(r"</(w:p|a:p|row|si)>", "\n", xml)
+                chunks.append(htmllib.unescape(re.sub(r"<[^>]+>", " ", xml)))
+            if chunks:
+                return "\n".join(chunks)
+        if nm.endswith(".rtf"):
+            t = raw.decode("utf-8", "ignore")
+            t = re.sub(r"\\'[0-9a-fA-F]{2}", " ", t)
+            t = re.sub(r"\\[a-zA-Z]+-?\d* ?", " ", t)
+            return re.sub(r"[{}]", "", t)
         if nm.endswith(".docx") or mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
             import zipfile, io
             z = zipfile.ZipFile(io.BytesIO(raw))
@@ -4539,6 +4557,8 @@ def chat(m: Msg, request: Request):
             ftxt = extract_file_text(f.mime, raw, f.name)
             if f.mime == "application/pdf" and not (ftxt or "").strip():
                 text = (text + " [مرفق PDF من غير نص مقروء: اقرا محتواه من الملف المرفق نفسه. لو مفيش محتوى واضح قول بصراحة ان الملف صور مش نص، ومتقولوش يرفعه تاني.]").strip()
+            if not (ftxt or "").strip() and not f.mime.startswith(("image/", "audio/")):
+                text = (text + " [الملف «" + (f.name or "ملف") + "» وصلني بس مش قادر أقرا نصه. قول للمستخدم بصراحة ان الملف ده مش مقروء عندي، ومتقولوش يلصق المحتوى بيده — لو عنده نسخة PDF أو صورة يبعتها.]").strip()
             if ftxt and ftxt.strip():
                 extracted_docs.append(ftxt.strip()[:6000])
                 text = (text + "\n\n[محتوى الملف «" + (f.name or "ملف") + "»]:\n" + ftxt.strip()[:6000]).strip()
@@ -6839,7 +6859,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-11:45"
+APP_VER = "2026-12-22-12:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
