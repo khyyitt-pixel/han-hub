@@ -1612,6 +1612,23 @@ def _agent_portal(args, uid):
         _msg = str(e)[:150]
         LASTERR.append("agent-portal-" + kind + ": " + _msg)
         return "مقدرتش أقرا من البوابة دلوقتي (" + _moodle_err_code(_msg) + ").", []
+    if kind == "assignments" and isinstance(data, list):
+        # Reading the brief is the step that cannot be skipped: open the assignment itself.
+        _tok = vault_dec(acc.get("enc_secret")) if (acc.get("scopes") or "").endswith("|token") else ""
+        for _e in data[:3]:
+            if not isinstance(_e, dict):
+                continue
+            try:
+                if not _e.get("brief") and _e.get("url"):
+                    _b, _fs = _moodle_assign_page(acc, base, _e.get("url"), _tok or "")
+                    _e["brief"] = _b
+                    if _fs and not _e.get("files"):
+                        _e["files"] = _fs
+                _fs2 = _e.get("files") or []
+                if _fs2 and not _e.get("file_text"):
+                    _e["file_text"] = _moodle_file_text(acc, base, _fs2[0], _tok or "")
+            except Exception as _ee:
+                LASTERR.append("agent-portal-brief: " + str(_ee)[:120])
     return _agent_portal_text(kind, data), []
 
 
@@ -1703,7 +1720,16 @@ def _agent_portal_text(kind, data):
                 continue
             out.append("- " + str(e.get("name") or "")[:100] + " | الكورس: " + str(e.get("course") or "")[:50] +
                        " | التسليم: " + day(e.get("due")))
-        return "الواجبات والمواعيد من البوابة:\n" + "\n".join(out)[:2000] if out else "مفيش واجبات أو مواعيد ظاهرة على البوابة دلوقتي."
+            _br = str(e.get("brief") or "").strip()
+            if _br:
+                out.append("  المطلوب: " + _br[:600].replace("\n", " "))
+            _fl = e.get("files") or []
+            if _fl:
+                out.append("  ملفات الواجب: " + "، ".join(str((x or {}).get("name") or "")[:60] for x in _fl[:5]))
+            _txt = str(e.get("file_text") or "").strip()
+            if _txt:
+                out.append("  نص أول ملف في الواجب: " + _txt[:900].replace("\n", " "))
+        return "الواجبات والمواعيد من البوابة:\n" + "\n".join(out)[:3500] if out else "مفيش واجبات أو مواعيد ظاهرة على البوابة دلوقتي."
     except Exception as e:
         LASTERR.append("agent-portal-fmt: " + str(e)[:120])
         return "قريت من البوابة بس التنسيق وقع."
@@ -5359,6 +5385,24 @@ def http_json(url, headers=None, method="GET", payload=None, timeout=20):
     req = urllib.request.Request(url, data=data, headers=h, method=method)
     return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
 
+def http_get_text(url, timeout=15):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "HanHub/1.0 (+read-only)"})
+        return urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
+    except Exception as e:
+        LASTERR.append("http_get_text: " + str(e)[:120])
+        return ""
+
+
+def http_get_bytes(url, timeout=20):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "HanHub/1.0 (+read-only)"})
+        return urllib.request.urlopen(req, timeout=timeout).read()
+    except Exception as e:
+        LASTERR.append("http_get_bytes: " + str(e)[:120])
+        return b""
+
+
 def b64url_json(seg):
     seg += "=" * (-len(seg) % 4)
     return json.loads(base64.urlsafe_b64decode(seg.encode()))
@@ -6994,7 +7038,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-12:45"
+APP_VER = "2026-12-22-01:55"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -7386,6 +7430,87 @@ def _moodle_events_cookie(sess):
     raise RuntimeError(err or "no_events")
 
 
+def _html_text(html):
+    """The readable text of a portal page fragment: tags out, entities decoded, lines kept."""
+    t = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", html or "")
+    t = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</h[1-6]>", "\n", t)
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = _hu(t)
+    t = re.sub(r"[ \t\xa0]+", " ", t)
+    t = re.sub(r"\n\s*\n+", "\n", t)
+    return t.strip()
+
+
+def _assign_files_from_html(html, base):
+    """Attachments that live inside an assignment page (pluginfile links)."""
+    out, seen = [], set()
+    for m in re.finditer(r'href="([^"]*pluginfile\.php[^"]*)"[^>]*>(.*?)</a>', html or "", re.S | re.I):
+        url = _hu(m.group(1))
+        name = _html_text(m.group(2))[:120]
+        if not (url and name) or url in seen:
+            continue
+        seen.add(url)
+        out.append({"name": name, "url": urllib.parse.urljoin((base or "") + "/", url)})
+    return out[:8]
+
+
+def _moodle_assign_page(acc, base, rel_url, token=""):
+    """Open one assignment page and return its brief text plus its attached files."""
+    brief, files = "", []
+    if not rel_url:
+        return brief, files
+    url = urllib.parse.urljoin((base or "") + "/", rel_url)
+    try:
+        if (acc.get("scopes") or "").endswith("|token") and token:
+            html = http_get_text(url + ("&" if "?" in url else "?") + "token=" + urllib.parse.quote(token), timeout=15)
+        else:
+            sess = _MoodleSession(base, acc.get("email") or "", pw_dec(acc.get("enc_secret")))
+            html = sess.get(url[len(base):] if url.startswith(base) else url)
+    except Exception as e:
+        LASTERR.append("assign_page: " + str(e)[:150])
+        return brief, files
+    if not html:
+        return brief, files
+    m = re.search(r'(?is)<div[^>]+class="[^"]*assignintro[^"]*"[^>]*>(.*?)</div>\s*<', html)
+    if not m:
+        m = re.search(r'(?is)<div[^>]+id="intro"[^>]*>(.*?)</div>', html)
+    brief = _html_text(m.group(1))[:1800] if m else ""
+    if not brief:
+        m2 = re.search(r'(?is)<div[^>]+role="main"[^>]*>(.*?)<div[^>]+id="intro"', html)
+        if m2:
+            brief = _html_text(m2.group(1))[:1800]
+    files = _assign_files_from_html(html, base)
+    return brief, files
+
+
+def _moodle_file_text(acc, base, f, token=""):
+    """Download one assignment attachment through his own session and read its text."""
+    try:
+        url = str((f or {}).get("url") or "")
+        name = str((f or {}).get("name") or "file")
+        if not url:
+            return ""
+        raw = b""
+        if (acc.get("scopes") or "").endswith("|token") and token:
+            sep = "&" if "?" in url else "?"
+            if "token=" not in url:
+                url = url + sep + "token=" + urllib.parse.quote(token)
+            raw = http_get_bytes(url, timeout=20)
+        else:
+            sess = _MoodleSession(base, acc.get("email") or "", pw_dec(acc.get("enc_secret")))
+            raw = sess.op.open(url, timeout=20).read() if url.startswith("http") else sess.op.open(base + url, timeout=20).read()
+        if not raw:
+            return ""
+        low = name.lower()
+        mime = ("application/pdf" if low.endswith(".pdf") else
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" if low.endswith(".docx") else
+                "text/plain")
+        return (extract_file_text(mime, raw, name) or "").strip()[:3000]
+    except Exception as e:
+        LASTERR.append("assign_file: " + str(e)[:150])
+        return ""
+
+
 def _moodle_events_ws(base, token, courses):
     out = []
     for c in courses:
@@ -7393,11 +7518,20 @@ def _moodle_events_ws(base, token, courses):
             j = _moodle_ws(base, token, "mod_assign_get_assignments", {"courseids[0]": c["id"]})
             for a in ((j or {}).get("courses") or []):
                 for asg in (a.get("assignments") or []):
+                    _atts = []
+                    for _f in ((asg.get("introattachments") or []) + (asg.get("introfiles") or [])):
+                        _fn = _hu(_f.get("filename") or "")[:120]
+                        _fu = _hu(_f.get("fileurl") or "")
+                        if _fn and _fu:
+                            _atts.append({"name": _fn, "url": _fu})
                     out.append({"name": _hu(asg.get("name") or "")[:120],
                                 "course": _hu(a.get("fullname") or "")[:80],
                                 "due": asg.get("duedate") or 0,
                                 "url": "",
-                                "type": "assign"})
+                                "type": "assign",
+                                "brief": _html_text(asg.get("intro") or "")[:1500],
+                                "files": _atts[:8],
+                                "cmid": asg.get("cmid") or 0})
         except Exception:
             continue
     try:
