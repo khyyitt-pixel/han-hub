@@ -5054,7 +5054,8 @@ GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
 MS_OAUTH_CLIENT_ID = os.environ.get("MS_OAUTH_CLIENT_ID", "")
 MS_OAUTH_CLIENT_SECRET = os.environ.get("MS_OAUTH_CLIENT_SECRET", "")
 CONNECT_REDIRECT_BASE = os.environ.get("CONNECT_REDIRECT_BASE", "https://han-hub-omega.vercel.app")
-MAIL_CONNECT_OPEN = os.environ.get("MAIL_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
+MAIL_CONNECT_OPEN = os.environ.get(
+    "MAIL_CONNECT_OPEN", os.environ.get("MOODLE_CONNECT_OPEN", "")).lower() in ("1", "true", "yes")
 
 
 def _mail_open_for(uid):
@@ -6694,7 +6695,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-09:28"
+APP_VER = "2026-12-22-09:36"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
