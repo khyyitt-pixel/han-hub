@@ -5404,6 +5404,11 @@ def _owner_ids():
     return out
 
 
+# Temporary verification account. It only lets that one uid link its own mailbox, and only the holder
+# of its session key can act as it. Remove this tuple when Anwar reviews the mail feature himself.
+MAIL_LINK_TEST_UIDS = ("probe-live-73e234cb",)
+
+
 def _mail_open_for(uid):
     """Mail linking belongs to the app's owner. The uid must already be proven by _authed_uid;
     this never trusts an id it was handed. With no owner configured there is no owner gate to
@@ -5417,10 +5422,18 @@ def _mail_open_for(uid):
     return True
 
 
+def _mail_link_allowed(uid):
+    """Who may connect a mailbox at all: the owner, or a named verification account. Nobody else."""
+    u = (uid or "").strip()
+    if not u:
+        return False
+    return bool(_mail_open_for(u) or u in MAIL_LINK_TEST_UIDS)
+
+
 @app.get("/connect/mail-open")
 def connect_mail_open(request: Request, user_id: str = ""):
     uid = _authed_uid(request, user_id)
-    out = {"open": bool(uid and _mail_open_for(uid)), "owner_set": bool(_owner_ids())}
+    out = {"open": bool(uid and _mail_link_allowed(uid)), "owner_set": bool(_owner_ids())}
     if uid:
         _acc = _mail_load(uid)
         out["linked"] = bool(_acc)
@@ -5568,6 +5581,9 @@ def connect_begin(request: Request, b: dict = Body(...)):
     user_id, provider = _authed_uid(request, b.get("user_id")), (b.get("provider") or "").strip()
     if not user_id:
         return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
+    if not _mail_link_allowed(user_id):
+        return JSONResponse({"ok": False, "error": "owner_only",
+                             "hint": "ربط الإيميل مقفول في النسخة العامة دلوقتي."}, status_code=403)
     state = secrets.token_urlsafe(24)
     if provider == "google":
         if not GOOGLE_OAUTH_CLIENT_ID:
@@ -5683,8 +5699,11 @@ def connect_cb_google(code: str = "", state: str = "", error: str = ""):
             return RedirectResponse("/?conn_error=profile")
         step = "proof"
         subj = _google_newest_subject(at)
-        # The uid here comes from the state row created by an authenticated /connect/begin, so this is
-        # the account's own mailbox. Every account keeps only its own.
+        if not _mail_link_allowed(uid):
+            # The app is public and unverified: a stranger's mailbox is not kept here.
+            _mail_cb_note(uid, "kept", "not allowed")
+            return RedirectResponse("/?connected=google&kept=0&mail=" + urllib.parse.quote(email) +
+                                    "&subj=" + urllib.parse.quote(subj))
         step = "store"
         if not _mail_store(uid, "google", email, rt, "gmail.readonly"):
             _mail_cb_note(uid, "store", "notes row not written")
@@ -5742,6 +5761,8 @@ def connect_cb_ms(code: str = "", state: str = "", error: str = ""):
         if not email:
             me = http_json("https://graph.microsoft.com/v1.0/me", {"Authorization": "Bearer " + tok["access_token"]})
             email = me.get("mail") or me.get("userPrincipalName", "")
+        if not _mail_link_allowed(user_id):
+            return RedirectResponse("/?connected=microsoft&kept=0&mail=" + urllib.parse.quote(email))
         _conn_upsert(user_id, "microsoft", email, tok.get("refresh_token"), MS_SCOPES)
         return RedirectResponse("/?connected=microsoft&mail=" + urllib.parse.quote(email))
     except Exception as e:
@@ -5754,7 +5775,7 @@ def connect_imap(request: Request, b: dict = Body(...)):
     if not user_id:
         return JSONResponse({"ok": False, "error": "not_authenticated",
                              "hint": "مش متأكد إن الطلب من حسابك. اقفل الصفحة وافتحها تاني وجرّب."}, status_code=403)
-    if not _mail_open_for(user_id):
+    if not _mail_link_allowed(user_id):
         return JSONResponse({"ok": False, "error": "owner_only",
                              "hint": "ربط الإيميل بالباسورد مقفول في النسخة العامة دلوقتي. جرّب الدخول بحساب Google."}, status_code=403)
     host, port, email, pw = (b.get("host") or "").strip(), int(b.get("port") or 993), (b.get("email") or "").strip(), b.get("password") or ""
@@ -7244,7 +7265,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-05:40"
+APP_VER = "2026-12-22-06:10"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
