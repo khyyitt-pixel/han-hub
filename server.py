@@ -1173,7 +1173,7 @@ def _hedge_stream(models, contents, cfg, ttft=6.0):
             yield val
         else:
             return
-def call_model_stream(turns, voice=False, extra="", mem="", att=None, agent=""):
+def call_model_stream(turns, voice=False, extra="", mem="", att=None, agent="", grounded=False, fast_ok=False):
     primary = primary_provider()
     if primary.name != "gemini":
         try:
@@ -1200,7 +1200,7 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None, agent=""):
                 extra = (extra or "") + "\n" + "\n".join(_blk)
         except Exception as _e:
             LASTERR.append("live-fetch: " + str(_e)[:100])
-    need_search = bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price", ntxt))
+    need_search = (not grounded) and bool(re.search(r"النهارده|النهاردة|اخبار|سعر|دلوقتي|اخر |الطقس|نتيجة|مباراة|ابحث|دور على|search|latest|today|news|price", ntxt))
     if "[وضع دعم نفسي]" in (extra or "") or "[وضع دعم نفسي]" in (mem or ""):
         need_search = False
     try:
@@ -1216,7 +1216,7 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None, agent=""):
     attempts = max(2, len(get_keys()) + 1)
     started = time.time()
     _t_last = (turns[-1].get("text") or "").strip()
-    _fastq = (not att) and len(_t_last) <= 60 and len(extra or "") < 300 and not need_search
+    _fastq = (not att) and (fast_ok or (len(_t_last) <= 60 and len(extra or "") < 300 and not need_search))
     if _fastq:
         for ch in _hedge_stream([MODELS[0], MODELS[1]] + MODELS_EXTRA[:1], contents, cfg, 6.0):
             yield ch
@@ -1799,7 +1799,7 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
         buf, tool, decided = "", "", False
         _emitted = []
         try:
-            stream = call_model_stream(turns, voice, (extra or "") + ctx, mem, atts, spec)
+            stream = call_model_stream(turns, voice, (extra or "") + ctx, mem, atts, spec, bool(ctx), bool(ctx))
         except Exception as _e0:
             LASTERR.append("agent-open: " + str(_e0)[:150])
             stream = iter(())
@@ -5902,7 +5902,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:08"
+APP_VER = "2026-12-22-07:12"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
