@@ -923,7 +923,10 @@ class Msg(BaseModel):
     user_id: str = ""
     stream: bool = False
 
-OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json")
+OK_MIME = ("image/", "audio/", "text/", "application/pdf", "application/json",
+           "application/vnd.openxmlformats-officedocument", "application/vnd.ms-excel",
+           "application/vnd.ms-powerpoint", "application/msword", "application/rtf",
+           "application/octet-stream")
 MAX_BYTES = 3_000_000
 AUDIO_MAX = 3_200_000
 
@@ -1716,6 +1719,15 @@ def _agent_email(args, uid):
     except Exception as e:
         LASTERR.append("agent-mail: " + str(e)[:120])
         rows = []
+    if not rows:
+        # One account shape: whatever the link wrote, read it, as long as it is not the portal.
+        try:
+            _any = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(uid) +
+                          "&provider=neq.moodle&select=id,provider,email,enc_secret,scopes,status&limit=1") or []
+            rows = [r for r in _any if str(r.get("provider") or "") != "moodle"]
+        except Exception as e:
+            LASTERR.append("agent-mail-any: " + str(e)[:120])
+            rows = []
     if not rows:
         return "المستخدم مش رابط إيميله في التطبيق.", []
     acc = rows[0]
@@ -5391,13 +5403,18 @@ def connect_cb_google(code: str = "", state: str = "", error: str = ""):
             return RedirectResponse("/?connected=google&kept=0&mail=" + urllib.parse.quote(email) +
                                     "&subj=" + urllib.parse.quote(subj))
         gkey = secrets.token_urlsafe(24)
-        _conn_upsert(user_id, "google", email, tok.get("refresh_token") or tok.get("access_token"), GMAIL_SCOPES, key_hash=_key_hash(gkey))
+        # A short scope marker: the long URL overflowed the column and the row never landed,
+        # which is why the app could say "connected" and then answer "email is not connected".
+        _conn_upsert(user_id, "google", email, tok.get("refresh_token") or tok.get("access_token"), "gmail.readonly", key_hash=_key_hash(gkey))
         gid = ""
         try:
             rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&provider=eq.google&email=eq." + urllib.parse.quote(email) + "&select=id&limit=1") or []
             gid = rows[0]["id"] if rows else ""
         except Exception:
             pass
+        if not gid:
+            # Never tell him it is connected when the row is not there to read.
+            return RedirectResponse("/?conn_error=store")
         return RedirectResponse("/?connected=google&kept=1&mail=" + urllib.parse.quote(email) + "&aid=" + urllib.parse.quote(gid) + "&subj=" + urllib.parse.quote(subj) + "#mk=" + gkey)
     except Exception as e:
         detail = str(e)
@@ -6859,7 +6876,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-12:05"
+APP_VER = "2026-12-22-12:25"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")

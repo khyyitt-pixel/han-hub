@@ -1070,7 +1070,10 @@ window.__put=(function(){let row=null;function getRow(){try{if(row&&row.isConnec
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function toast(t){try{add(t,"a")}catch(e){}}
 const qs=new URLSearchParams(location.search);
-if(qs.get("connected")){const _s=(qs.get("subj")||"").trim();const _m=qs.get("mail")||"الايميل";try{localStorage.setItem("mailproof",JSON.stringify({mail:_m,subj:_s,at:Date.now()}))}catch(e){};toast("تم ربط "+_m+" ✅"+(_s?" آخر رسالة عندك: "+_s:"")+" — تقدر تسألني عن ايميلاتك في اي وقت");history.replaceState({},"","/")}
+if(qs.get("connected")){const _s=(qs.get("subj")||"").trim();const _m=qs.get("mail")||"الايميل";
+  try{const _hs=new URLSearchParams((location.hash||"").replace(/^#/,""));const _mk=_hs.get("mk")||"";const _aid=qs.get("aid")||"";
+   if(_aid){const _l=JSON.parse(localStorage.getItem("mailaccts")||"[]");localStorage.setItem("mailaccts",JSON.stringify(_l.filter(z=>z.id!==_aid).concat([{id:_aid,key:_mk,email:_m,provider:"google"}])));if(_mk)localStorage.setItem("mailkey:"+_aid,_mk);localStorage.setItem("mailacc",_aid)}}catch(e){}
+  if(qs.get("conn_error")){}try{localStorage.setItem("mailproof",JSON.stringify({mail:_m,subj:_s,at:Date.now()}))}catch(e){};toast("تم ربط "+_m+" ✅"+(_s?" آخر رسالة عندك: "+_s:"")+" — تقدر تسألني عن ايميلاتك في اي وقت");history.replaceState({},"","/")}
 if(qs.get("conn_error")){const e=qs.get("conn_error");toast(e==="state"?"جلسة الربط انتهت صلاحيتها، جرب تربط تاني من زرار 📧":"الربط ماكتملش ("+e+"). جرب تاني او قولي وانا اساعدك");history.replaceState({},"","/")}
 const cb=document.createElement("button");cb.textContent="📧 الايميلات";cb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
 let panel=null;
