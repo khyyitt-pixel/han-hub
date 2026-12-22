@@ -5054,21 +5054,40 @@ GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
 MS_OAUTH_CLIENT_ID = os.environ.get("MS_OAUTH_CLIENT_ID", "")
 MS_OAUTH_CLIENT_SECRET = os.environ.get("MS_OAUTH_CLIENT_SECRET", "")
 CONNECT_REDIRECT_BASE = os.environ.get("CONNECT_REDIRECT_BASE", "https://han-hub-omega.vercel.app")
-MAIL_CONNECT_OPEN = os.environ.get(
-    "MAIL_CONNECT_OPEN", os.environ.get("MOODLE_CONNECT_OPEN", "")).lower() in ("1", "true", "yes")
+MAIL_CONNECT_OPEN = os.environ.get("MAIL_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
+
+
+def _authed_uid(request, supplied=""):
+    """The uid this request has proven it owns: the x-nk secret must match that id.
+
+    A uid a caller merely supplies proves nothing, so it is only a hint here. Empty result
+    means "not proven", and every caller must refuse rather than fall back to the hint.
+    """
+    u = (supplied or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{12,64}", u):
+        return ""
+    try:
+        return u if _nk_ok(u, request.headers.get("x-nk", "")) else ""
+    except Exception:
+        return ""
 
 
 def _mail_open_for(uid):
-    """Password linking is open when the flag is set, and always for the app's owner."""
-    if MAIL_CONNECT_OPEN:
-        return True
+    """Mail linking belongs to the app's owner. The uid must already be proven by _authed_uid;
+    this never trusts an id it was handed. With no owner configured there is no owner gate to
+    keep, and a request that proved its own uid may link its own mailbox."""
     u = (uid or "").strip()
-    return bool(OWNER_UID and u and u == OWNER_UID)
+    if not u:
+        return False
+    if OWNER_UID:
+        return u == OWNER_UID
+    return True
 
 
 @app.get("/connect/mail-open")
-def connect_mail_open(user_id: str = ""):
-    return {"open": _mail_open_for(user_id)}
+def connect_mail_open(request: Request, user_id: str = ""):
+    uid = _authed_uid(request, user_id)
+    return {"open": bool(uid and _mail_open_for(uid)), "owner_set": bool(OWNER_UID)}
 GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly"
 MS_SCOPES = "offline_access Mail.Read"
 
@@ -5136,11 +5155,13 @@ def b64url_json(seg):
     return json.loads(base64.urlsafe_b64decode(seg.encode()))
 
 @app.get("/connect/probe")
-def connect_probe(user_id: str = ""):
-    if not _mail_open_for((b.get("user_id") or "").strip()):
+def connect_probe(request: Request, user_id: str = ""):
+    uid = _authed_uid(request, user_id)
+    if not uid:
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
+    if not _mail_open_for(uid):
         return JSONResponse({"ok": False, "error": "owner_only"}, status_code=403)
-    if not user_id:
-        return {"ok": False, "error": "no_user"}
+    user_id = uid
     try:
         _conn_upsert(user_id, "imap", "probe-hanhub@example.com", "x", "probe")
     except Exception as e:
@@ -5286,11 +5307,14 @@ def connect_cb_ms(code: str = "", state: str = "", error: str = ""):
         return RedirectResponse("/?conn_error=exchange")
 
 @app.post("/connect/imap")
-def connect_imap(b: dict = Body(...)):
-    if not _mail_open_for((b.get("user_id") or "").strip()):
+def connect_imap(request: Request, b: dict = Body(...)):
+    user_id = _authed_uid(request, b.get("user_id"))
+    if not user_id:
+        return JSONResponse({"ok": False, "error": "not_authenticated",
+                             "hint": "مش متأكد إن الطلب من حسابك. اقفل الصفحة وافتحها تاني وجرّب."}, status_code=403)
+    if not _mail_open_for(user_id):
         return JSONResponse({"ok": False, "error": "owner_only",
                              "hint": "ربط الإيميل بالباسورد مقفول في النسخة العامة دلوقتي. جرّب الدخول بحساب Google."}, status_code=403)
-    user_id = (b.get("user_id") or "").strip()
     host, port, email, pw = (b.get("host") or "").strip(), int(b.get("port") or 993), (b.get("email") or "").strip(), b.get("password") or ""
     if not (user_id and host and email and pw):
         return JSONResponse({"ok": False, "error": "missing_fields"}, status_code=400)
@@ -5309,13 +5333,20 @@ def connect_imap(b: dict = Body(...)):
         return JSONResponse({"ok": False, "error": "vault_not_configured"}, status_code=500)
     key = secrets.token_urlsafe(24)
     _conn_upsert(user_id, "imap", email, pw, "imap:" + host + ":" + str(port), key_hash=_key_hash(key))
-    acc_id = ""
+    acc_id, latest = "", ""
     try:
-        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&provider=eq.imap&email=eq." + urllib.parse.quote(email) + "&select=id&limit=1") or []
+        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(user_id) + "&provider=eq.imap&email=eq." + urllib.parse.quote(email) + "&select=id,user_id,provider,email,scopes,enc_secret&limit=1") or []
         acc_id = rows[0]["id"] if rows else ""
-    except Exception:
-        pass
-    return {"ok": True, "email": email, "account_id": acc_id, "mail_key": key}
+        if rows:
+            # Read the newest inbox item now, with the same reader the daily brief uses.
+            # A link only counts if a real message comes back through it.
+            got = mail_list(rows[0], "", 1)
+            if got:
+                latest = (got[0].get("subject") or "").strip()[:120]
+    except Exception as e:
+        LASTERR.append("imap_proof: " + str(e)[:150])
+    return {"ok": True, "email": email, "account_id": acc_id, "mail_key": key,
+            "latest_subject": latest, "proof": bool(latest)}
 
 CONNECT_LAST_ERR = {"where": "", "msg": ""}
 
@@ -6695,7 +6726,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-09:36"
+APP_VER = "2026-12-22-09:50"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")

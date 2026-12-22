@@ -1075,7 +1075,7 @@ if(qs.get("conn_error")){const e=qs.get("conn_error");toast(e==="state"?"جلس�
 const cb=document.createElement("button");cb.textContent="📧 الايميلات";cb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
 let panel=null;
 function el(t,s,txt){const d=document.createElement(t);d.style.cssText=s;if(txt!=null)d.textContent=txt;return d}
-async function api(p,m,b){const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});return r.json()}
+async function api(p,m,b){const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json","x-nk":window.hhnk()},body:b?JSON.stringify(b):undefined});return r.json()}
 async function render(c){
  c.innerHTML="";
  c.appendChild(el("div","font-size:14px;margin-bottom:6px;color:#f2d77c;font-weight:700","عايزني أقرا إيميلك وأقولك الجديد؟"));c.appendChild(el("div","font-size:12.5px;line-height:1.8;color:#cbbf9e;margin-bottom:10px","بقرا الجديد بس وألخصهولك — مش ببعت ومش برد عنك."));
@@ -1116,18 +1116,19 @@ async function render(c){
  cbtn.onclick=async()=>{const mail=(iem.value||"").trim(),pw=ipw.value||"";if(!mail){toast("اكتب إيميلك الأول");return}if(!pw){toast("اكتب الباسورد (أو باسورد التطبيق) جنب الإيميل");return}
   const host=hostFor(mail);cbtn.disabled=true;cbtn.textContent="بجرّب أربط…";
   try{const d=await api("/connect/imap","POST",{user_id:uid(),host:host,port:993,email:mail,password:pw});
-   if(d.ok){try{const _m=JSON.parse(localStorage.getItem("mailaccts")||"[]");localStorage.setItem("mailaccts",JSON.stringify(_m.filter(z=>z.id!==d.account_id).concat([{id:d.account_id,key:d.mail_key,email:d.email,provider:"imap"}])));localStorage.setItem("mailkey:"+d.account_id,d.mail_key||"")}catch(e){}toast("تم ربط "+mail+" — هقرا رسايلك وأقولك الجديد");ipw.value="";render(c)}
+   if(d.ok){try{const _m=JSON.parse(localStorage.getItem("mailaccts")||"[]");localStorage.setItem("mailaccts",JSON.stringify(_m.filter(z=>z.id!==d.account_id).concat([{id:d.account_id,key:d.mail_key,email:d.email,provider:"imap"}])));localStorage.setItem("mailkey:"+d.account_id,d.mail_key||"")}catch(e){}toast(d.latest_subject?("اتربط ✓ آخر رسالة عندك: "+d.latest_subject):("تم ربط "+mail+" — هقرا رسايلك وأقولك الجديد"));ipw.value="";render(c)}
    else{const dd=domOf(mail),g=(dd==="gmail.com"||dd==="googlemail.com");
     if(d.error==="auth_failed")toast(g?"جوجل رفضت الباسورد. لازم باسورد التطبيق (16 حرف) مش باسوردك العادي — اعمله من الرابط اللي فوق.":"الإيميل أو الباسورد مش صح. جرّب تكتبهم تاني بالهدوء.");
     else if(d.error==="unreachable")toast("مش قادر أوصل لإيميلك. اتأكد إن الإيميل مكتوب صح (زي name@gmail.com).");
+    else if(d.error==="owner_only"||d.error==="not_authenticated")toast("الربط مش مفتوح للحساب ده.");
     else toast("حصلت مشكلة مؤقتة، جرّب تاني بعد شوية.");}}
   catch(e){toast("النت قطع في النص. جرّب تاني.")}
   cbtn.disabled=false;cbtn.textContent="اربط إيميلك"};
  const _own=()=>{try{return !!localStorage.getItem("ukey")||/[?&]owner=1/.test(location.search)}catch(e){return false}};
  const _showForm=()=>{cf.appendChild(iem);cf.appendChild(hint);cf.appendChild(ipw);cf.appendChild(cbtn);c.appendChild(cf)};
- if(_own()||window.__mailOpen){_showForm()}
+ if(window.__mailOpen){_showForm()}
  else{const _ph=el("div","font-size:12.5px;color:#9a8f6f","ثواني…");c.appendChild(_ph);
-  fetch("/connect/mail-open?user_id="+encodeURIComponent(uid())+"&t="+Date.now()).then(r=>r.json()).then(j=>{
+  fetch("/connect/mail-open?user_id="+encodeURIComponent(uid())+"&t="+Date.now(),{headers:{"x-nk":window.hhnk()}}).then(r=>r.json()).then(j=>{
    try{_ph.remove()}catch(e){}
    if(j&&j.open){window.__mailOpen=true;_showForm()}
    else{c.appendChild(el("div","font-size:12.5px;line-height:1.9;color:#cbbf9e;border:1px dashed #3a3322;border-radius:10px;padding:9px","ربط الإيميل هيتفتح قريب. لما يتفتح هقرا الجديد بس وأقولك الملخص، من غير ما أبعت أو أرد عنك."))}
