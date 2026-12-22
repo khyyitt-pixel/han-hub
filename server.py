@@ -1760,6 +1760,19 @@ def _agent_email(args, uid):
     if not rows:
         return "المستخدم مش رابط إيميله في التطبيق.", []
     acc = rows[0]
+    if str((args or {}).get("mode") or "").strip().lower() == "summary" or (args or {}).get("bodies"):
+        try:
+            got = mail_bodies(acc, 5, q)
+        except Exception as e:
+            LASTERR.append("agent-mail-bodies: " + str(e)[:150])
+            return "مقدرتش أقرا محتوى الرسايل دلوقتي.", []
+        if not got:
+            return "مفيش رسايل أقدر أقرا محتواها في الإيميل دلوقتي.", []
+        out = []
+        for m in got:
+            out.append("- من: " + str(m.get("from") or "")[:60] + " | " + str(m.get("subject") or "")[:100] +
+                       " | " + str(m.get("date") or "")[:30] + "\n  " + str(m.get("body") or "")[:600])
+        return "نص آخر رسايل الإيميل (ده اللي هتلخصه):\n" + "\n".join(out)[:3200], []
     try:
         got = mail_list(acc, q, 6) or []
     except Exception as e:
@@ -2596,6 +2609,10 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
         # The portal is the only place the brief lives, so this one does not depend on the planner.
         _plan = {"name": "portal", "args": {"kind": "assignments"}}
         LASTERR.append("agent-plan-fallback: portal assignments on the raw text")
+    if (not _plan) and uid and re.match(r"^\s*(?:لخص|لخصها|لخصهم|لخصلي|ملخص|summarize)(?:ها|هم|هم\s*كلهم|ها\s*كلها)?\s*(?:كلها|كلهم|الإيميلات|الايميلات|الرسايل)?\s*[.؟!]*\s*$", _utext or "", re.I):
+        # A summary right after a mail list means the bodies of those emails, not a file problem.
+        _plan = {"name": "email", "args": {"mode": "summary"}}
+        LASTERR.append("agent-plan-fallback: email bodies on a summary follow-up")
     if (not _plan) and _search_wanted(_utext):
         _plan = {"name": "web_search", "args": {"query": _utext[:200]}}
         LASTERR.append("agent-plan-fallback: search on the raw text")
@@ -6324,7 +6341,7 @@ def _imap_parts(acc):
         return None
     return host, port, pw
 
-def imap_list(acc, q="", maxn=8):
+def imap_list(acc, q="", maxn=8, body_bytes=400):
     """Read the newest messages over IMAP (read-only, INBOX only)."""
     out = []
     parts = _imap_parts(acc)
@@ -6347,7 +6364,7 @@ def imap_list(acc, q="", maxn=8):
         for uid in reversed(ids):
             if got >= maxn:
                 break
-            typ, md = M.fetch(uid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)] BODY.PEEK[TEXT]<0.400>)")
+            typ, md = M.fetch(uid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)] BODY.PEEK[TEXT]<0." + str(int(body_bytes)) + ">)")
             hdr, body = b"", b""
             for chunk in (md or []):
                 if not (isinstance(chunk, tuple) and len(chunk) > 1):
@@ -6418,6 +6435,81 @@ def imap_list(acc, q="", maxn=8):
         except Exception:
             pass
     return out
+
+def _mail_body_clean(t):
+    """Drop the quoted reply chain so a summary reads his own message, not the whole thread."""
+    t = (t or "").replace("\r", "")
+    lines = []
+    for ln in t.split("\n"):
+        if ln.strip().startswith(">"):
+            continue
+        if re.match(r"^(On .+wrote:|في .+كتب:|-----Original Message-----)", ln.strip(), re.I):
+            break
+        lines.append(ln)
+    out = "\n".join(lines)
+    out = re.sub(r"\n{3,}", "\n\n", out).strip()
+    return out
+
+
+def _gmail_part_text(part):
+    """The first text/plain body inside a Gmail payload tree."""
+    try:
+        if (part.get("mimeType") or "") == "text/plain":
+            data = ((part.get("body") or {}).get("data") or "")
+            if data:
+                return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "ignore")
+        for sub in (part.get("parts") or []):
+            got = _gmail_part_text(sub)
+            if got:
+                return got
+    except Exception:
+        pass
+    return ""
+
+
+def mail_bodies(acc, maxn=5, q=""):
+    """The newest messages with real body text, for a summary. Never invents a body."""
+    out = []
+    if not acc:
+        return out
+    if acc.get("provider") == "google":
+        at = _google_access(acc)
+        if not at:
+            return out
+        url = "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=" + str(max(1, min(maxn, 8)))
+        if q:
+            url += "&q=" + urllib.parse.quote(q)
+        for m in (http_json(url, {"Authorization": "Bearer " + at}, timeout=10).get("messages") or []):
+            try:
+                msg = http_json("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + m["id"] + "?format=full",
+                                {"Authorization": "Bearer " + at}, timeout=12)
+                hd = {h["name"]: h["value"] for h in ((msg.get("payload") or {}).get("headers") or [])}
+                body = _mail_body_clean(_gmail_part_text(msg.get("payload") or {}))
+                if not body:
+                    body = msg.get("snippet") or ""
+                out.append({"id": m["id"], "from": hd.get("From", "")[:80], "subject": hd.get("Subject", "")[:140],
+                            "date": hd.get("Date", "")[:40], "body": body[:900]})
+            except Exception as e:
+                LASTERR.append("mail_bodies-g: " + str(e)[:120])
+        return out
+    if acc.get("provider") == "microsoft":
+        at = _ms_access(acc)
+        if not at:
+            return out
+        url = ("https://graph.microsoft.com/v1.0/me/messages?$top=" + str(max(1, min(maxn, 8))) +
+               "&$select=id,subject,from,receivedDateTime,body")
+        for m in (http_json(url, {"Authorization": "Bearer " + at}, timeout=12).get("value") or []):
+            body = _html_text((m.get("body") or {}).get("content") or "")[:900]
+            out.append({"id": m.get("id", ""), "from": ((m.get("from") or {}).get("emailAddress") or {}).get("address", ""),
+                        "subject": (m.get("subject") or "")[:140], "date": (m.get("receivedDateTime") or "")[:40],
+                        "body": _mail_body_clean(body)})
+        return out
+    # IMAP: the same reader, with a longer body slice
+    for m in (imap_list(acc, q, max(1, min(maxn, 6)), body_bytes=2600) or []):
+        out.append({"id": m.get("id", ""), "from": m.get("from", ""), "subject": m.get("subject", ""),
+                    "date": m.get("date", ""), "body": _mail_body_clean(m.get("snippet") or "")[:900]})
+    return out
+
 
 def mail_list(acc, q="", maxn=8):
     out = []
@@ -7042,7 +7134,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-02:10"
+APP_VER = "2026-12-22-02:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
