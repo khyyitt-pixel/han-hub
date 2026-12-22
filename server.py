@@ -1416,10 +1416,11 @@ AGENT_STATUS = {
     "code_run": "بشغل الكود وبقرا النتيجة…",
     "code_read": "براجع الكود…",
     "app_publish": "بنشر التطبيق…",
+    "brief": "بجمع اللي وراك…",
 }
 
 AGENT_TOOL_NAMES = ("web_search", "portal", "email", "remember", "recall", "remind",
-                    "code_write", "code_run", "code_read", "app_publish")
+                    "code_write", "code_run", "code_read", "app_publish", "brief")
 
 AGENT_SPEC = (
     " [وضع الوكيل] انت مش شات بس، عندك أدوات بتنفذها بنفسك وبترجعلك النتيجة. لو الطلب محتاج معلومة حقيقية من النت، "
@@ -1440,6 +1441,7 @@ AGENT_SPEC = (
     "- code_run: {\"entry\":\"main.py\"} بيشغل المشروع فعلا على مشغل حقيقي وبيرجعلك الخرج والأخطاء.\n"
     "- code_read: {\"path\":\"main.py\"} بيرجع محتوى ملف من المشروع.\n"
     "- app_publish: {\"path\":\"index.html\"} بينشر تطبيق ويب في ملف واحد وبيرجع لينك شغال يفتح في المتصفح.\n"
+    "- brief: {} بيجمع اللي ورا المستخدم فعلا: واجبات ومواعيد تسليم من بوابة الجامعة، آخر إيميلاته، والتذكيرات الجاية.\n"
     "قواعد الكود: لو المستخدم طلب برنامج أو سكريبت أو تطبيق أو لعبة أو حاسبة، اكتب الملف الأول بـ code_write وبعدها شغله بـ code_run. "
     "لو رجع خطأ اقرا الخطأ وصلح الملف بنفسك وشغله تاني لحد ما يشتغل. متقولش ان الكود شغال قبل ما code_run يرجع نجاح. "
     "الكود لازم يكون كامل وشغال لوحده، بايثون من غير مكتبات خارجية، من غير نت، وكل النتايج تطلع بـ print. "
@@ -1464,7 +1466,8 @@ AGENT_GATE_RX = re.compile(
     r"اخبار|أخبار|اخر\s+اخبار|آخر\s+اخبار|النهاردة\s+في|سعر|بكام|أسعار|اسعار|مواعيد|ميعاد|امتى|إمتى|امتي|"
     r"نتيجة|نتيجه|ماتش|مباراة|مباراه|درجات|درجاتي|واجب|واجبات|اسايمنت|assignments|بوابة|بوابه|moodle|"
     r"ايميل|إيميل|ايميلات|بريد|رسايل|فكرني|افتكر|إفتكر|متنساش|احفظ|احفظلي|سجل|"
-    r"search|look\s*up|latest|news|price|weather|forecast|find\s+me|google",
+    r"search|look\s*up|latest|news|price|weather|forecast|find\s+me|google|"
+    r"ورايا|وراي|اللي ورايا|عندي ايه|عندى ايه|ملخص يومي|ملخص اليوم|deadline|due\b|مستحق|امتحانات|امتحان",
     re.I,
 )
 
@@ -1763,6 +1766,8 @@ def _agent_run_tool(name, args, uid):
         return _code_read(args, uid)
     if name == "app_publish":
         return _app_publish_tool(args, uid)
+    if name == "brief":
+        return _agent_brief(args, uid)
     return "أداة مش معروفة.", []
 
 
@@ -2114,6 +2119,9 @@ def _app_ok(html):
         return "no_script"
     if "<button" not in low and "onclick" not in low and "addEventListener" not in low:
         return "no_controls"
+    _k = _app_kind_check(html)
+    if _k:
+        return _k
     return _app_static_check(html)
 
 
@@ -2197,6 +2205,166 @@ def _app_publish_tool(args, uid):
     return "التطبيق اتنشر فعلا وله لينك شغال: " + url + " — ابعته للمستخدم كده بالظبط.", []
 
 
+APP_KIND_RX = {"calc": re.compile(r"حاسب|حاسبة|حاسبه|calculator", re.I),
+               "counter": re.compile(r"عداد|عدّاد|تسبيح|counter", re.I)}
+
+
+def _app_kind_check(html, req=""):
+    """Cheap type-aware check: a calculator needs an equals control and a display it writes to."""
+    try:
+        low = html.lower()
+        kind = ""
+        for k, rx in APP_KIND_RX.items():
+            if rx.search(req or "") or rx.search(low[:3000]):
+                kind = k
+                break
+        if not kind:
+            return ""
+        labels = [re.sub(r"\s+", " ", x).strip() for x in re.findall(r">([^<>]{1,24})<", html)]
+        if kind == "calc":
+            if not any(l in ("=", "يساوي", "يساوى", "احسب", "النتيجة", "نتيجة", "حساب") for l in labels):
+                return "calc_no_equals"
+            if not (re.search(r'id\s*=\s*["\'][^"\']*(display|result|screen|output|res)', low) or
+                    re.search(r'class\s*=\s*["\'][^"\']*(display|result|screen|output)', low)):
+                return "calc_no_display"
+        else:
+            if not any(re.search(r"تسبيح|سبح|زود|زيادة|عداد|\+|plus|inc", l, re.I) for l in labels):
+                return "counter_no_increment"
+            if not (re.search(r'id\s*=\s*["\'][^"\']*(count|display|num|result)', low) or
+                    re.search(r'class\s*=\s*["\'][^"\']*(count|display|num|result)', low)):
+                return "counter_no_display"
+        return ""
+    except Exception as e:
+        LASTERR.append("app-kind: " + str(e)[:120])
+        return ""
+
+
+BRIEF_HOUR = 7
+
+
+def _brief_once_key(uid, day):
+    return "brief:" + str(uid)[:40] + ":" + day
+
+
+def _brief_claim(uid, day):
+    """True once per user per day: a notes row is the marker, same trick the search cap uses."""
+    try:
+        key = _brief_once_key(uid, day)
+        rows = sb_req("GET", "notes?title=eq." + urllib.parse.quote(key) + "&select=id&limit=1") or []
+        if rows:
+            return False
+        sb_req("POST", "notes", {"user_id": str(uid)[:80], "kind": "note", "title": key, "body": "1", "items": []})
+        return True
+    except Exception as e:
+        LASTERR.append("brief-claim: " + str(e)[:120])
+        return False
+
+
+def _daily_brief_tick():
+    """One short Arabic brief a day, from his own linked data, before he asks for it."""
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("Africa/Cairo"))
+        if now.hour != BRIEF_HOUR:
+            return 0
+        day = now.strftime("%Y-%m-%d")
+        sent = 0
+        uids = []
+        if OWNER_UID:
+            uids.append(OWNER_UID)
+        try:
+            rows = sb_req("GET", "conn_accounts?status=eq.active&select=user_id&limit=40") or []
+            for r in rows:
+                u = str(r.get("user_id") or "").strip()
+                if u and u not in uids:
+                    uids.append(u)
+        except Exception:
+            pass
+        for uid in uids[:2]:
+            if not _brief_claim(uid, day):
+                continue
+            txt, _ = _agent_brief({}, uid)
+            txt = (txt or "").strip()
+            if not txt or ("مش رابط" in txt and "مش متاح" in txt and "تذكيرات" not in txt):
+                continue
+            body = "☀️ صباح الخير، ده اللي وراك النهاردة:\n\n" + txt[:1200]
+            if _rem_msg_once(uid, body):
+                sent += 1
+                try:
+                    _sr = sb_req("GET", "push_subs?user_id=eq." + urllib.parse.quote(uid) + "&select=sub&order=id.desc&limit=1") or []
+                    if _sr:
+                        send_push(_sr[0]["sub"], "HanHub ☀️", "اللي وراك النهاردة جاهز في الشات", "/")
+                except Exception:
+                    pass
+        return sent
+    except Exception as e:
+        LASTERR.append("daily-brief: " + str(e)[:150])
+        return 0
+
+
+BRIEF_TAGS = (("مقابلة", r"interview|مقابل"),
+              ("قبول/عرض", r"offer|congratulat|selected|accepted|تم قبول"),
+              ("رفض", r"regret|unfortunately|not selected|unsuccessful|نعتذر"),
+              ("استلام الطلب", r"received your|application received|thank you for applying|تم استلام"))
+
+
+def _brief_mail_tags(mailtext):
+    """Sort his latest mail into what a job hunter actually cares about."""
+    try:
+        lines = [x.strip("- ").strip() for x in (mailtext or "").splitlines() if x.strip().startswith("- ")]
+        if not lines:
+            return ""
+        buckets = {}
+        for ln in lines:
+            for label, rx in BRIEF_TAGS:
+                if re.search(rx, ln, re.I):
+                    buckets.setdefault(label, []).append(ln[:140])
+                    break
+        if not buckets:
+            return ""
+        out = ["آخر إيميلاتك مصنفة:"]
+        for label, _rx in BRIEF_TAGS:
+            if label in buckets:
+                out.append("• " + label + ":")
+                for ln in buckets[label][:2]:
+                    out.append("   - " + ln)
+        return "\n".join(out)
+    except Exception:
+        return ""
+
+
+def _agent_brief(args, uid):
+    """What is actually due and what is still unanswered, gathered from his own linked data."""
+    if not (uid and SB_URL):
+        return "مفيش حساب مستخدم، فمش هعرف أجيب بياناته.", []
+    out = []
+    due = ""
+    try:
+        due, _ = _agent_portal({"kind": "assignments"}, uid)
+    except Exception as e:
+        LASTERR.append("brief-portal: " + str(e)[:120])
+    if due and "مش رابط" not in due and "مقدرتش" not in due:
+        out.append(due)
+    else:
+        out.append("بوابة الجامعة: " + (due or "مش متاحة"))
+    mail = ""
+    try:
+        mail, _ = _agent_email({"query": ""}, uid)
+    except Exception as e:
+        LASTERR.append("brief-mail: " + str(e)[:120])
+    if mail and "مش رابط" not in mail:
+        out.append(_brief_mail_tags(mail) or mail)
+    else:
+        out.append("الإيميل: " + (mail or "مش متاح"))
+    try:
+        rows = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(uid) + "&done=eq.false&select=txt,at&order=at.asc&limit=8") or []
+        if rows:
+            out.append("تذكيرات جاية:\n" + "\n".join("- " + str(r.get("txt") or "")[:90] + " | " + fmt_when(int(r.get("at") or 0)) for r in rows[:6]))
+    except Exception as e:
+        LASTERR.append("brief-rem: " + str(e)[:120])
+    return "\n\n".join(out)[:4000], []
+
+
 def _agent_llm(prompt, max_tokens=140):
     """One small, focused call for the tool decision: no persona, no history."""
     for md in (MODELS[0], MODELS[1]):
@@ -2240,6 +2408,7 @@ def _agent_plan(turns, mem=""):
         "- recall: قراية اللي محفوظ عن المستخدم.\n"
         "- remind: تسجيل تذكير بإشعار (لو المستخدم طلب يفتكره بحاجة في وقت معين).\n"
         "- code_write / code_run / code_read: كتابة وتشغيل برنامج (لو المستخدم طلب برنامج، سكريبت، تطبيق، لعبة، حاسبة، أو كود يشتغل).\n"
+        "- brief: ملخص اللي وراه (واجبات ومواعيد الجامعة، الإيميلات، التذكيرات) لما يسأل: ايه اللي ورايا، ملخص يومي، عندي ايه.\n"
         "لو محتاجة أداة: اكتب سطر JSON واحد بس بالشكل ده ومفيش أي كلام تاني: "
         '{"name":"web_search","args":{"query":"كلمات البحث"}}\n'
         "لو مش محتاجة أداة: اكتب none وبس.\n"
@@ -3201,6 +3370,10 @@ def tick(request: Request, secret: str = ""):
     if not (_new_ok or _cron_ok or _old_ok):
         return JSONResponse({"ok": False}, status_code=403)
     sent = 0
+    try:
+        _daily_brief_tick()
+    except Exception as _be:
+        LASTERR.append("tick-brief: " + str(_be)[:150])
     _dedupe_rem_msgs_once()
     _owner_reminders_ready = not bool(OWNER_UID) or _owner_reminders_reset()
     if OWNER_UID and not _owner_reminders_ready:
@@ -6508,7 +6681,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-08:52"
+APP_VER = "2026-12-22-09:08"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
