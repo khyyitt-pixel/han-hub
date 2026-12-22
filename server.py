@@ -1612,6 +1612,53 @@ def _agent_portal(args, uid):
     return _agent_portal_text(kind, data), []
 
 
+EXAMS_SCHEDULE = [
+    ("OOP", "2026-12-27", "الأحد 27 ديسمبر 2026", ["oop", "برمجة", "كائنية"]),
+    ("Microprocessor", "2026-12-30", "الأربعاء 30 ديسمبر 2026", ["microprocessor", "معالجات", "ميكرو"]),
+    ("Prob & Stats", "2027-01-03", "الأحد 3 يناير 2027", ["prob", "stat", "احتمالات", "احصاء"]),
+    ("Logic", "2027-01-09", "السبت 9 يناير 2027", ["logic", "منطق"]),
+    ("Discrete", "2027-01-12", "الثلاثاء 12 يناير 2027", ["discrete", "متقطعة"]),
+    ("Algorithms", "2027-01-16", "السبت 16 يناير 2027", ["algorithms", "algorithm", "خوارزميات", "الجوريزم"]),
+]
+
+_EXAM_RX = re.compile(r"امتحان|امتحانات|فاينل|فينال|quiz|exam|final|midterm", re.I)
+_EXAM_WHEN_RX = re.compile(r"امتى|إمتى|امتي|فين|مواعيد|جدول|اول|أول|اخر|آخر|قبل|بعد|when", re.I)
+
+
+def _exams_rows(uid):
+    """His finals. The portal has no exam table, so the stored schedule is the source of truth."""
+    rows = EXAMS_SCHEDULE
+    try:
+        if uid and SB_URL:
+            got = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(uid) +
+                         "&title=eq." + urllib.parse.quote("exams:" + uid) + "&select=body&limit=1") or []
+            if got:
+                data = json.loads(got[0].get("body") or "[]")
+                if isinstance(data, list) and data:
+                    rows = [(str(x.get("name") or ""), str(x.get("date") or ""), str(x.get("label") or x.get("date") or ""), list(x.get("aliases") or []))
+                            for x in data if isinstance(x, dict) and x.get("name")]
+    except Exception as e:
+        LASTERR.append("exams_store: " + str(e)[:120])
+    return rows
+
+
+def _exams_reply(text, uid):
+    """An exam question answered from the schedule. Deterministic: no model, no invented date."""
+    raw = text or ""
+    t = raw + " " + norm(raw)
+    if not (_EXAM_RX.search(t) and _EXAM_WHEN_RX.search(t)):
+        return None
+    tl = t.lower()
+    rows = _exams_rows(uid)
+    for name, iso, label, aliases in rows:
+        keys = [str(name).lower()] + [str(a).lower() for a in (aliases or [])]
+        if any(k and k in tl for k in keys):
+            return "امتحان " + name + " يوم " + (label or iso) + "."
+    if not rows:
+        return None
+    return "جدول امتحاناتك:\n" + "\n".join("• " + n + " — " + (lb or iso) for n, iso, lb, _a in rows)
+
+
 def _agent_portal_text(kind, data):
     try:
         from zoneinfo import ZoneInfo
@@ -4524,6 +4571,11 @@ def chat(m: Msg, request: Request):
         _out = {"reply": _greet_reply(), "settings": {}, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
         return _out
+    if not atts and not m.persona and len(nq0) <= 120:
+        _ex = _exams_reply(text, m.user_id or "")
+        if _ex:
+            db_save_msg(m.user_id, "model", _ex)
+            return {"reply": _ex, "settings": {}, "remember": []}
     if SELFHARM_RX.search(nq0):
         _out = {"reply": "حشتني، وأنا معاك اسمعك لأي حاجة. اللي بتحس بيه ده صعب فعلا، ومحدش يستاهل يحمله لوحده. لو سمحت اعمل حاجتين دلوقتي: كلم حد قريب منك تثق فيه حالا ومتفضلش لوحدك، ولو الأفكار دي قوية أو في خطر قريب اتصل بالإسعاف فورا على 123. كمان في خط ساخن للصحة النفسية في مصر شغال 24 ساعة: 08008880700، ورقم تاني 0220816831 (المصدر: منظمة الصحة العالمية - المكتب الإقليمي لشرق المتوسط). أنا فاضيلك تحكيلي، بس دي خطوة تستاهل تعملها لنفسك.", "settings": {}, "remember": []}
         db_save_msg(m.user_id, "model", _out["reply"])
@@ -6787,7 +6839,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-11:25"
+APP_VER = "2026-12-22-11:45"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
