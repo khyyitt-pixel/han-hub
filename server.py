@@ -2064,6 +2064,41 @@ def _app_selfcheck(path):
         return False
 
 
+def _app_static_check(html):
+    """Catch a page whose buttons call nothing, whose ids do not exist, or whose script is cut."""
+    try:
+        low = html.lower()
+        scripts = " ".join(re.findall(r"<script[^>]*>(.*?)</script>", html, re.S | re.I))
+        if not scripts.strip():
+            return "no_script_body"
+        for ch, cl in (("{", "}"), ("(", ")"), ("[", "]")):
+            if scripts.count(ch) != scripts.count(cl):
+                return "unbalanced" + ch
+        defined = set(re.findall(r"function\s+([A-Za-z_$][\w$]*)", scripts))
+        defined |= set(re.findall(r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:function|\()", scripts))
+        defined |= set(re.findall(r"([A-Za-z_$][\w$]*)\s*[:=]\s*(?:async\s*)?function", scripts))
+        defined |= set(re.findall(r"window\.([A-Za-z_$][\w$]*)\s*=", scripts))
+        called = set()
+        for attr in re.findall(r"on(?:click|change|input|submit|keyup|keydown)\s*=\s*[\"']([^\"']{1,200})[\"']", html, re.I):
+            for fn in re.findall(r"([A-Za-z_$][\w$]*)\s*\(", attr):
+                if fn not in ("if", "return", "this", "event", "alert", "console", "parseInt", "parseFloat", "Number", "String", "eval", "setTimeout", "function"):
+                    called.add(fn)
+        missing = [f for f in called if f not in defined]
+        if missing:
+            return "undefined_handler:" + ",".join(sorted(missing)[:3])
+        ids = set(re.findall(r"id\s*=\s*[\"']([^\"']{1,60})[\"']", html, re.I))
+        wanted = set(re.findall(r"getElementById\s*\(\s*[\"']([^\"']{1,60})[\"']\s*\)", scripts))
+        absent = [i for i in wanted if i not in ids]
+        if absent:
+            return "missing_id:" + ",".join(sorted(absent)[:3])
+        if re.search(r"(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*$", scripts.strip()[-80:]):
+            return "cut_statement"
+        return ""
+    except Exception as e:
+        LASTERR.append("app-static: " + str(e)[:120])
+        return ""
+
+
 def _app_ok(html):
     """A page worth publishing: complete, big enough, no leaked fence, has behaviour."""
     if not html:
@@ -2079,7 +2114,7 @@ def _app_ok(html):
         return "no_script"
     if "<button" not in low and "onclick" not in low and "addEventListener" not in low:
         return "no_controls"
-    return ""
+    return _app_static_check(html)
 
 
 def _app_publish_checked(html, uid, title=""):
@@ -6473,7 +6508,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-08:44"
+APP_VER = "2026-12-22-08:52"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
