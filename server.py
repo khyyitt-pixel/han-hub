@@ -1102,7 +1102,6 @@ def _hedge_stream(models, contents, cfg, ttft=6.0):
     becomes the visitor's error. A key that answers with quota moves to the back of the list."""
     import queue as _q, threading as _th
     out = _q.Queue()
-    stop = _th.Event()
     keys = []
     if USER_KEY.get():
         keys.append(USER_KEY.get())
@@ -1113,16 +1112,18 @@ def _hedge_stream(models, contents, cfg, ttft=6.0):
         keys = [""]
     pairs = [(m, k) for m in models for k in keys]
     state = {"i": 0}
-    def run(md, ky):
+    stops = {}
+    def run(idx, md, ky):
+        mine = stops[idx]
         try:
             cl = client_for(ky)
             for ch in cl.models.generate_content_stream(model=md, contents=contents, config=cfg):
-                if stop.is_set():
+                if mine.is_set():
                     return
                 t = ch.text or ""
                 if t:
-                    out.put(("t", t))
-            out.put(("ok", md))
+                    out.put((idx, "t", t))
+            out.put((idx, "ok", md))
         except Exception as e:
             try:
                 if ky and _is_quota(e):
@@ -1130,38 +1131,47 @@ def _hedge_stream(models, contents, cfg, ttft=6.0):
                 _gem_log(e, "hedge:" + str(md))
             except Exception:
                 pass
-            out.put(("e", str(e)[:150]))
+            out.put((idx, "e", str(e)[:150]))
     def launch():
         if state["i"] >= len(pairs):
             return False
-        md, ky = pairs[state["i"]]
+        idx = state["i"]
+        md, ky = pairs[idx]
         state["i"] += 1
-        _th.Thread(target=run, args=(md, ky), daemon=True).start()
+        stops[idx] = _th.Event()
+        _th.Thread(target=run, args=(idx, md, ky), daemon=True).start()
         return True
     launch()
-    got = False
+    win = None
     while True:
         try:
-            kind, val = out.get(timeout=(12.0 if got else ttft))
+            idx, kind, val = out.get(timeout=(15.0 if win is not None else ttft))
         except _q.Empty:
-            if not got and launch():
-                continue
-            if not got:
+            if win is None:
+                if launch():
+                    continue
                 raise Exception("stream: no first token")
-            stop.set()
             return
-        if kind == "t":
-            got = True
-            yield val
-        elif kind == "ok":
-            stop.set()
-            return
-        else:
-            if not got and launch():
+        if win is None:
+            if kind == "t":
+                win = idx
+                for other, ev in stops.items():
+                    if other != idx:
+                        ev.set()
+                yield val
                 continue
-            if not got:
-                raise Exception(val)
-            stop.set()
+            if kind == "ok":
+                if launch():
+                    continue
+                raise Exception("stream: empty")
+            if launch():
+                continue
+            raise Exception(val)
+        if idx != win:
+            continue
+        if kind == "t":
+            yield val
+        else:
             return
 def call_model_stream(turns, voice=False, extra="", mem="", att=None):
     primary = primary_provider()

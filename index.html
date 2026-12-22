@@ -471,6 +471,17 @@ function poemPoster(b64,mime,reply){
     }catch(e){res(null)}
   });
 }
+function mdStream(t){
+  let s=String(t==null?"":t);
+  s=s.replace(/\[\[[^\]]*\]\]/g,"").replace(/\[\[[^\]]*$/,"");
+  s=s.replace(/^[ \t]*\|?[ \t:|-]{3,}\|?[ \t]*$/gm,"");
+  s=s.replace(/^[ \t]*\|/gm,"").replace(/[ \t]*\|[ \t]*$/gm,"").replace(/[ \t]*\|[ \t]*/g," \u00b7 ");
+  s=s.replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm,"").replace(/^[ \t]*>[ \t]?/gm,"");
+  s=s.replace(/^[ \t]*[-*\u2022][ \t]+/gm,"\u2022 ");
+  s=s.replace(/\*\*([^*\n]+)\*\*/g,"$1").replace(/__([^_\n]+)__/g,"$1").replace(/`([^`\n]*)`/g,"$1");
+  s=s.replace(/(^|\n)[ \t]*```[^\n]*/g,"$1").replace(/\*{2,}/g,"");
+  return s;
+}
 function mdx(t){try{return String(t==null?"":t).replace(/\*\*([^*]+)\*\*/g,"$1").replace(/__([^_]+)__/g,"$1").replace(/`([^`]+)`/g,"$1").replace(/^[ \t]*[*\u2022][ \t]+/gm,"\u2022 ").replace(/^#{1,6}[ \t]*/gm,"").replace(/\*{2,}/g,"")}catch(e){return String(t||"")}}
 function add(txt,c,time){const r=document.createElement("div");r.className="row "+c;const m=document.createElement("div");m.className="m";
   m.innerHTML='<div class="tx"></div>'+meta(c,time||hm(new Date()),c==="u");m.firstChild.textContent=mdx(txt);r.appendChild(m);log.appendChild(r);scroll();return m.firstChild}
@@ -910,11 +921,13 @@ async function sendInner(v,fl,voice){
     if(!navigator.onLine){w.classList.remove("typing");setw("📶 مفيش نت دلوقتي — رسالتك محفوظة وهتتبعت لوحدها أول ما النت يرجع 🙏");scroll();return}
     let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();window.__ac=ac;const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
       if(r.status===413||r.status===400){clearTimeout(to);try{const _ej=await r.json();if(_ej&&_ej.reply)j=_ej}catch(_e){}if(!j){w.classList.remove("typing");setw("🎙️ الريكورد/الملف طويل شوية ومارضيش يتبعت — جرب حاجة أقصر شوية 🙏");scroll();return}}
-      if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true;
+      if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true,sraw="",stq=null;
+        const paint=()=>{stq=null;if(sameChat()){w.textContent=mdStream(sraw);scroll()}};
         for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
           while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line)continue;try{const o=JSON.parse(line);
-            if(o.t){gotTok=true;if(first){first=false;if(sameChat()){w.classList.remove("typing");w.textContent=""}}if(sameChat()){w.textContent=(w.textContent+o.t).replace(/\[\[(SET|MODE):\w+\]\]/g,"");scroll()}}
+            if(o.t){gotTok=true;if(first){first=false;if(sameChat()){w.classList.remove("typing");w.textContent=""}}sraw+=o.t;if(sameChat()&&!stq)stq=setTimeout(paint,90)}
             if(o.final)fj=o.final}catch(e){}}}
+        if(stq){clearTimeout(stq);paint()}
         clearTimeout(to);if(fj&&(fj.reply||fj.image_prompt||fj.anim_prompt)&&!(fj.reply||"").startsWith("السيرفر مشغول"))j=fj;else if(at===3&&fj&&fj.reply)j=fj}
       else{clearTimeout(to);const jj=await r.json();if(r.ok&&jj&&(jj.reply||jj.image_prompt||jj.anim_prompt)&&!(jj.reply||"").startsWith("السيرفر مشغول")){j=jj}else if(at===3&&jj&&jj.reply){j=jj}}}catch(e){}
       if(!j&&at<3){setw("لحظة، بحاول تاني...");await new Promise(z=>setTimeout(z,1500+at*1500))}}
