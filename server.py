@@ -2042,6 +2042,40 @@ def _app_force_ltr(html, req=""):
     return out
 
 
+def _app_selfcheck(path):
+    """Fetch the page we just published: 200, real HTML, no leaked code fence."""
+    try:
+        if not path:
+            return False
+        req = urllib.request.Request("https://han-hub-omega.vercel.app" + path,
+                                     headers={"User-Agent": "HanHub/1.0 (+selfcheck)"})
+        with urllib.request.urlopen(req, timeout=9) as r:
+            if int(getattr(r, "status", 0) or 0) != 200:
+                return False
+            body = r.read(240000).decode("utf-8", "ignore")
+        low = body.lower()
+        if "```" in low[:400]:
+            return False
+        if "<script" not in low and "<button" not in low:
+            return False
+        return len(body) > 400
+    except Exception as e:
+        LASTERR.append("app-selfcheck: " + str(e)[:150])
+        return False
+
+
+def _app_publish_checked(html, uid, title=""):
+    """Publish, then verify the live page before any link is handed out."""
+    for _ in range(2):
+        path = _app_publish(html, uid, title)
+        if not path:
+            continue
+        if _app_selfcheck(path):
+            return path
+        LASTERR.append("app-publish-check-failed: " + path)
+    return ""
+
+
 def _app_publish(html, uid, title=""):
     """Publish a single-file web app under the app's own domain: a real link, no card, no token."""
     if not (uid and SB_URL):
@@ -2085,7 +2119,7 @@ def _app_build(text, uid):
     files = dict(files or {})
     files["index.html"] = html[:200000]
     _code_save(uid, rid, files)
-    url = _app_publish(html, uid, text[:60])
+    url = _app_publish_checked(html, uid, text[:60])
     return bool(url), html, url
 
 
@@ -2097,7 +2131,7 @@ def _app_publish_tool(args, uid):
         html = files[path]
     if not html:
         return "مفيش ملف HTML للنشر. اكتب index.html الأول.", []
-    url = _app_publish(_app_force_ltr(html, str((args or {}).get("title") or "")), uid, str((args or {}).get("title") or ""))
+    url = _app_publish_checked(_app_force_ltr(html, str((args or {}).get("title") or "")), uid, str((args or {}).get("title") or ""))
     if not url:
         return "مقدرتش أنشر التطبيق دلوقتي.", []
     return "التطبيق اتنشر فعلا وله لينك شغال: " + url + " — ابعته للمستخدم كده بالظبط.", []
@@ -6411,7 +6445,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-08:28"
+APP_VER = "2026-12-22-08:36"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
