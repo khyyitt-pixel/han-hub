@@ -5528,6 +5528,33 @@ def connect_probe(request: Request, user_id: str = ""):
         return {"ok": True, "stored": True, "row": rows[0]}
     return {"ok": False, "stage": "readback", "error": "row not found after upsert"}
 
+@app.post("/connect/unlink")
+def connect_unlink(request: Request, b: dict = Body(...)):
+    """Remove this account's stored mailbox: the notes row and any account rows for the same uid."""
+    uid = _authed_uid(request, (b or {}).get("user_id"))
+    if not uid:
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
+    gone = {"note": False, "rows": 0}
+    try:
+        q = ("notes?user_id=eq." + urllib.parse.quote(uid) + "&title=eq." +
+             urllib.parse.quote(_mail_note_title(uid)) + "&select=id&limit=1")
+        got = sb_req("GET", q) or []
+        if got:
+            sb_req("DELETE", "notes?id=eq." + str(got[0]["id"]))
+            gone["note"] = not bool(sb_req("GET", q) or [])
+    except Exception as e:
+        LASTERR.append("unlink-note: " + str(e)[:120])
+    try:
+        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(uid) + "&select=id") or []
+        for r in rows:
+            sb_req("DELETE", "conn_accounts?id=eq." + str(r.get("id")))
+        gone["rows"] = len(rows)
+    except Exception as e:
+        LASTERR.append("unlink-rows: " + str(e)[:120])
+    _mail_cb_note(uid, "unlinked", "")
+    return {"ok": True, "cleared": gone}
+
+
 @app.get("/connect/health")
 def connect_health():
     return {"ok": True}
@@ -5652,11 +5679,8 @@ def connect_cb_google(code: str = "", state: str = "", error: str = ""):
             return RedirectResponse("/?conn_error=profile")
         step = "proof"
         subj = _google_newest_subject(at)
-        if not _mail_open_for(uid):
-            # Only the owner's mailbox is kept: anyone else gets the reader's proof, nothing stored.
-            _mail_cb_note(uid, "kept", "not owner")
-            return RedirectResponse("/?connected=google&kept=0&mail=" + urllib.parse.quote(email) +
-                                    "&subj=" + urllib.parse.quote(subj))
+        # The uid here comes from the state row created by an authenticated /connect/begin, so this is
+        # the account's own mailbox. Every account keeps only its own.
         step = "store"
         if not _mail_store(uid, "google", email, rt, "gmail.readonly"):
             _mail_cb_note(uid, "store", "notes row not written")
@@ -7216,7 +7240,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-04:20"
+APP_VER = "2026-12-22-05:10"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
