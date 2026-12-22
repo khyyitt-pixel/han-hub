@@ -1124,8 +1124,14 @@ async function render(c){
   catch(e){toast("النت قطع في النص. جرّب تاني.")}
   cbtn.disabled=false;cbtn.textContent="اربط إيميلك"};
  const _own=()=>{try{return !!localStorage.getItem("ukey")||/[?&]owner=1/.test(location.search)}catch(e){return false}};
- if(_own()){cf.appendChild(iem);cf.appendChild(hint);cf.appendChild(ipw);cf.appendChild(cbtn);c.appendChild(cf)}
- else{c.appendChild(el("div","font-size:12.5px;line-height:1.9;color:#cbbf9e;border:1px dashed #3a3322;border-radius:10px;padding:9px","ربط الإيميل هيتفتح قريب. لما يتفتح هقرا الجديد بس وأقولك الملخص، من غير ما أبعت أو أرد عنك."))}
+ const _showForm=()=>{cf.appendChild(iem);cf.appendChild(hint);cf.appendChild(ipw);cf.appendChild(cbtn);c.appendChild(cf)};
+ if(_own()||window.__mailOpen){_showForm()}
+ else{const _ph=el("div","font-size:12.5px;color:#9a8f6f","ثواني…");c.appendChild(_ph);
+  fetch("/connect/mail-open?user_id="+encodeURIComponent(uid())+"&t="+Date.now()).then(r=>r.json()).then(j=>{
+   try{_ph.remove()}catch(e){}
+   if(j&&j.open){window.__mailOpen=true;_showForm()}
+   else{c.appendChild(el("div","font-size:12.5px;line-height:1.9;color:#cbbf9e;border:1px dashed #3a3322;border-radius:10px;padding:9px","ربط الإيميل هيتفتح قريب. لما يتفتح هقرا الجديد بس وأقولك الملخص، من غير ما أبعت أو أرد عنك."))}
+  }).catch(()=>{try{_ph.textContent="مش قادر أتأكد من حالة الربط دلوقتي، جرّب تفتح القايمة تاني."}catch(e){}})}
 }
 cb.onclick=()=>{if(panel){panel.remove();panel=null;return}panel=el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain");cb.after(panel);render(panel)};
 document.getElementById("cl").after(cb);

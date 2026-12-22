@@ -2346,8 +2346,7 @@ def _agent_brief(args, uid):
     if due and "مش رابط" not in due and "مقدرتش" not in due:
         out.append(due)
     else:
-        out.append("بوابة الجامعة: مش مربوطة في التطبيق. قول للمستخدم يربطها من القائمة (قسم بوابة الجامعة) "
-                   "عشان أقدر أقولّه الواجبات والمواعيد الجاية بنفسي.")
+        out.append("بوابة الجامعة مش مربوطة. لو ربطها من القائمة (قسم بوابة الجامعة) هنقدر نقولّه الواجبات والمواعيد الجاية أول بأول.")
     mail = ""
     try:
         mail, _ = _agent_email({"query": ""}, uid)
@@ -2356,7 +2355,7 @@ def _agent_brief(args, uid):
     if mail and "مش رابط" not in mail:
         out.append(_brief_mail_tags(mail) or mail)
     else:
-        out.append("الإيميل: مش مربوط في التطبيق. قول للمستخدم يربطه من قسم الإيميل عشان أقدر أقولّه اللي محتاج رد.")
+        out.append("الإيميل مش مربوط. لو ربطه من قسم الإيميل هنقدر نقولّه اللي محتاج رد.")
     try:
         rows = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(uid) + "&done=eq.false&select=txt,at&order=at.asc&limit=8") or []
         if rows:
@@ -5056,6 +5055,19 @@ MS_OAUTH_CLIENT_ID = os.environ.get("MS_OAUTH_CLIENT_ID", "")
 MS_OAUTH_CLIENT_SECRET = os.environ.get("MS_OAUTH_CLIENT_SECRET", "")
 CONNECT_REDIRECT_BASE = os.environ.get("CONNECT_REDIRECT_BASE", "https://han-hub-omega.vercel.app")
 MAIL_CONNECT_OPEN = os.environ.get("MAIL_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
+
+
+def _mail_open_for(uid):
+    """Password linking is open when the flag is set, and always for the app's owner."""
+    if MAIL_CONNECT_OPEN:
+        return True
+    u = (uid or "").strip()
+    return bool(OWNER_UID and u and u == OWNER_UID)
+
+
+@app.get("/connect/mail-open")
+def connect_mail_open(user_id: str = ""):
+    return {"open": _mail_open_for(user_id)}
 GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly"
 MS_SCOPES = "offline_access Mail.Read"
 
@@ -5124,7 +5136,7 @@ def b64url_json(seg):
 
 @app.get("/connect/probe")
 def connect_probe(user_id: str = ""):
-    if not MAIL_CONNECT_OPEN:
+    if not _mail_open_for((b.get("user_id") or "").strip()):
         return JSONResponse({"ok": False, "error": "owner_only"}, status_code=403)
     if not user_id:
         return {"ok": False, "error": "no_user"}
@@ -5274,7 +5286,7 @@ def connect_cb_ms(code: str = "", state: str = "", error: str = ""):
 
 @app.post("/connect/imap")
 def connect_imap(b: dict = Body(...)):
-    if not MAIL_CONNECT_OPEN:
+    if not _mail_open_for((b.get("user_id") or "").strip()):
         return JSONResponse({"ok": False, "error": "owner_only",
                              "hint": "ربط الإيميل بالباسورد مقفول في النسخة العامة دلوقتي. جرّب الدخول بحساب Google."}, status_code=403)
     user_id = (b.get("user_id") or "").strip()
@@ -6682,7 +6694,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-09:14"
+APP_VER = "2026-12-22-09:28"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
