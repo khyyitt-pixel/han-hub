@@ -1986,6 +1986,16 @@ APP_BUILD_RX = re.compile(
     re.I)
 
 
+SEARCH_WANT_RX = re.compile(
+    r"ابحث|بحث|دورلي|دور\s+على|هاتلي|جيبلي|اخبار|أخبار|سعر|بكام|أسعار|اسعار|مواعيد|امتى|إمتى|امتي|"
+    r"نتيجة|نتيجه|ماتش|مباراة|مباراه|الطقس|درجة الحرارة|search|news|price|weather|latest", re.I)
+
+
+def _search_wanted(text):
+    t = (text or "").strip()
+    return bool(t) and len(t) <= 400 and bool(SEARCH_WANT_RX.search(t) or SEARCH_WANT_RX.search(norm(t)))
+
+
 def _code_run_wanted(text):
     t = (text or "")
     return bool(re.search(r"برنامج|سكريبت|سكربت|كود|python|بايثون|حاسبة|حاسبه|يحسب|يعد|يطبع", t, re.I))
@@ -2057,6 +2067,8 @@ def _app_build(text, uid):
               "قاعدة اتجاه صارمة: أي تطبيق محتواه أرقام أو لوحة مفاتيح (كيباد) أو جدول أو كود أو رسم بياني أو داشبورد، اعمله direction:ltr، "
               "والأرقام والأزرار من الشمال لليمين (7 8 9 أول صف من الشمال، وعمود العمليات على اليمين)، والنصوص العربي بس هي اللي direction:rtl. "
               "التطبيقات النصية العربي العادية بس هي اللي تبقى rtl. "
+              "نص كل زرار لازم يوصف اللي بيعمله بالظبط بالمصري اللي هو بيتكلم بيه (تصفير للتصفير، ناقص واحد للنقص، زيادة للتسبيح)، "
+              "وممنوع كلمات مش واضحة زي تصغير. "
               "ارجع الملف كامل من <!DOCTYPE html> لـ </html> جوه ```html``` وبس من غير أي كلام.")
     html = ""
     for attempt in range(2):
@@ -2229,6 +2241,9 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             spec = AGENT_SPEC_FORCE
 
     _plan = _agent_plan(turns, mem)
+    if (not _plan) and _search_wanted(_utext):
+        _plan = {"name": "web_search", "args": {"query": _utext[:200]}}
+        LASTERR.append("agent-plan-fallback: search on the raw text")
     if _plan:
         _nm = str(_plan.get("name") or "")
         _ar = _plan.get("args") or {}
@@ -3302,6 +3317,33 @@ def _live_number_guard(q, reply):
     except Exception:
         return reply
 
+def _pool_guard(reply, q=""):
+    """On a fallback model, prefer a short honest answer over a confident wrong one."""
+    try:
+        if "(pool)" not in (LAST_MODEL.get("m") or ""):
+            return reply
+        if time.time() - int(LAST_MODEL.get("t") or 0) > 180:
+            return reply
+        tool = " ".join(AGENT_LAST_RESULTS)
+        if not tool:
+            return reply
+
+        def _keep(m):
+            u = m.group(0)
+            return u if u.split("//", 1)[-1][:26] in tool else ""
+
+        out = re.sub(r"https?://[^\s\)\]\"'<>]+", _keep, reply)
+        out = re.sub(r"[ \t]{2,}", " ", out).strip()
+        if _BIG_NUM.search(out):
+            for n in re.findall(r"\d[\d,\.]{2,}", out):
+                k = n.strip(",. ")
+                if k and k not in tool and k not in (q or ""):
+                    return "مش متأكد من الأرقام دي دلوقتي، ومش عايز أقولك رقم غلط. تحب أدورلك عليها تاني؟"
+        return out
+    except Exception:
+        return reply
+
+
 def _drop_user_echo(clean, user_text):
     u = re.sub(r"\s+", " ", str(user_text or "").strip())
     if len(u) < 12:
@@ -3339,6 +3381,7 @@ def post_process(reply, settings, m):
     clean = _strip_placeholders(clean)
     clean = _drop_user_echo(clean, getattr(m, "text", "") or "")
     clean = _live_number_guard(getattr(m, "text", "") or "", clean)
+    clean = _pool_guard(clean, getattr(m, "text", "") or "")
     if not clean and not img:
         clean = last_resort()
     rm = re.search(r"\[\[REMIND:(\d{1,5})\|(.*?)\]\]", reply, re.S)
@@ -6368,7 +6411,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-08:16"
+APP_VER = "2026-12-22-08:28"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
