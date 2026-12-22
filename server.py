@@ -2583,6 +2583,8 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
                     "ومتقولش انه شغال.]")
         spec = AGENT_SPEC_FORCE
 
+    _hard = {"msg": ""}
+
     def _run(name, args):
         nonlocal step, ctx, spec
         try:
@@ -2591,6 +2593,9 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             LASTERR.append("agent-tool-" + name + ": " + str(e)[:150])
             res, urls = "الأداة مقدرتش تنفذ الطلب دلوقتي.", []
         LASTERR.append("agent-res " + name + ": " + str(len(res or "")) + "ch | " + (res or "")[:100])
+        if name in ("email", "portal") and str(res or "").startswith(("المستخدم مش رابط إيميله", "مفيش حساب مستخدم")):
+            # Never let a model improvise over "not connected": say it plainly, once.
+            _hard["msg"] = str(res or "").strip()
         try:
             AGENT_LAST_RESULTS.append((res or "")[:4000])
             del AGENT_LAST_RESULTS[:-4]
@@ -2631,6 +2636,9 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             seen.add(_nm)
         yield ("s", AGENT_STATUS.get(_nm) or "ثواني…")
         _run(_nm, _ar)
+        if _hard["msg"]:
+            yield ("t", _hard["msg"])
+            return
 
     while True:
         buf, tool, decided = "", "", False
@@ -2707,6 +2715,9 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
         seen.add(sig)
         yield ("s", AGENT_STATUS.get(name) or "ثواني…")
         _run(name, args)
+        if _hard["msg"]:
+            yield ("t", _hard["msg"])
+            return
 
 
 def norm(x):
@@ -7140,7 +7151,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-03:20"
+APP_VER = "2026-12-22-03:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
