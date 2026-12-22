@@ -2064,8 +2064,30 @@ def _app_selfcheck(path):
         return False
 
 
+def _app_ok(html):
+    """A page worth publishing: complete, big enough, no leaked fence, has behaviour."""
+    if not html:
+        return "empty"
+    low = html.lower()
+    if "```" in html:
+        return "fence"
+    if len(html) < 2000:
+        return "too_small"
+    if "</body>" not in low or "</html>" not in low:
+        return "truncated"
+    if "<script" not in low:
+        return "no_script"
+    if "<button" not in low and "onclick" not in low and "addEventListener" not in low:
+        return "no_controls"
+    return ""
+
+
 def _app_publish_checked(html, uid, title=""):
-    """Publish, then verify the live page before any link is handed out."""
+    """Publish only a valid page, then verify the live URL before any link is handed out."""
+    why = _app_ok(html)
+    if why:
+        LASTERR.append("app-publish-reject: " + why + " (" + str(len(html or "")) + " bytes)")
+        return ""
     for _ in range(2):
         path = _app_publish(html, uid, title)
         if not path:
@@ -2106,14 +2128,17 @@ def _app_build(text, uid):
               "ارجع الملف كامل من <!DOCTYPE html> لـ </html> جوه ```html``` وبس من غير أي كلام.")
     html = ""
     for attempt in range(2):
-        raw = _agent_llm(prompt if attempt == 0 else (prompt + "\n\nالملف اللي كتبته قبل كده مش فيه <html> أو <body> كامل. اكتب الملف كامل تاني جوه ```html```."),
-                         max_tokens=2400)
+        raw = _agent_llm(prompt if attempt == 0 else (prompt + "\n\nالملف اللي كتبته قبل كده ناقص أو مقطوع (مفيش </body> أو مفيش <script>). "
+                                                          "اكتب الملف كامل تاني، وخليه أقصر من 300 سطر، جوه ```html``` وبس."),
+                         max_tokens=6000)
         m = re.search(r"```(?:html)?\s*(.*?)```", raw or "", re.S)
         html = (m.group(1) if m else (raw or "")).strip()
-        if "<html" in html.lower() or "<body" in html.lower():
+        html = _app_strip_fence(html)
+        if "<html" in html.lower() and "</body>" in html.lower() and "<script" in html.lower():
             break
-    if "<html" not in html.lower() and "<body" not in html.lower():
-        return False, "", ""
+    if _app_ok(html):
+        LASTERR.append("app-build-reject: " + _app_ok(html))
+        return False, html, ""
     html = _app_force_ltr(html, text)
     rid, files = _code_load(uid)
     files = dict(files or {})
@@ -4432,7 +4457,10 @@ def chat(m: Msg, request: Request):
                     sources.extend(_asrc)
                 fout = add_sources(post_process(full, settings, m), sources)
                 if _ameta.get("app_url"):
-                    fout["reply"] = (fout.get("reply") or "").rstrip() + "\n\n🔗 التطبيق شغال على اللينك ده:\nhttps://han-hub-omega.vercel.app" + str(_ameta["app_url"])
+                    _r0 = re.sub(r"https?://\S*vercel\.app\S*", "", fout.get("reply") or "")
+                    _r0 = re.sub(r"/a/[A-Za-z0-9]{6,}", "", _r0)
+                    _r0 = re.sub(r"[ \t]{2,}", " ", _r0).strip()
+                    fout["reply"] = _r0 + "\n\n🔗 التطبيق شغال على اللينك ده:\nhttps://han-hub-omega.vercel.app" + str(_ameta["app_url"])
                 fout = _attach_pdf(fout, pdf_intent, pdf_pick, extracted_docs, _gtext)
                 if job_id:
                     _bg(db_exec, lambda: sb_req("PATCH", "jobs?id=eq." + str(job_id), {"status": "done"}), "jobdone")
@@ -6445,7 +6473,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-08:36"
+APP_VER = "2026-12-22-08:44"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
