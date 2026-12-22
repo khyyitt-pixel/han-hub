@@ -2605,18 +2605,20 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
         if step >= cap:
             spec = AGENT_SPEC_FORCE
 
-    _plan = _agent_plan(turns, mem)
-    if (not _plan) and uid and re.search(r"واجب|واجبات|اسايمنت|assignment|تسليم|ديدلاين|deadline", _utext or "", re.I):
-        # The portal is the only place the brief lives, so this one does not depend on the planner.
-        _plan = {"name": "portal", "args": {"kind": "assignments"}}
-        LASTERR.append("agent-plan-fallback: portal assignments on the raw text")
-    if (not _plan) and uid and re.match(r"^\s*(?:لخص|لخصها|لخصهم|لخصلي|ملخص|summarize)(?:ها|هم|هم\s*كلهم|ها\s*كلها)?\s*(?:كلها|كلهم|الإيميلات|الايميلات|الرسايل)?\s*[.؟!]*\s*$", _utext or "", re.I):
-        # A summary right after a mail list means the bodies of those emails, not a file problem.
-        _plan = {"name": "email", "args": {"mode": "summary"}}
-        LASTERR.append("agent-plan-fallback: email bodies on a summary follow-up")
-    if (not _plan) and uid and re.search(r"رسائل|رسائلي|رسايلي|ايميل|إيميل|بريد|mail|inbox|gmail", _utext or "", re.I):
-        _plan = {"name": "email", "args": {}}
-        LASTERR.append("agent-plan-fallback: email on the raw text")
+    # These three are decided here, before the planner: a wrong planner answer must not be able to
+    # turn a mail summary into an answer about files, or an assignment into a search.
+    _forced = None
+    if uid and re.match(r"^\s*(?:لخص|لخصها|لخصهم|لخصلي|ملخص|summarize)(?:ها|هم|هم\s*كلهم|ها\s*كلها)?\s*(?:كلها|كلهم|الإيميلات|الايميلات|الرسايل)?\s*[.؟!]*\s*$", _utext or "", re.I):
+        _forced = {"name": "email", "args": {"mode": "summary"}}
+    elif uid and re.search(r"واجب|واجبات|اسايمنت|assignment|تسليم|ديدلاين|deadline", _utext or "", re.I):
+        _forced = {"name": "portal", "args": {"kind": "assignments"}}
+    elif uid and re.search(r"رسائل|رسائلي|رسايلي|ايميل|إيميل|بريد|mail|inbox|gmail", _utext or "", re.I):
+        _forced = {"name": "email", "args": {}}
+    if _forced:
+        _plan = _forced
+        LASTERR.append("agent-plan-forced: " + str(_forced.get("name")))
+    else:
+        _plan = _agent_plan(turns, mem)
     if (not _plan) and _search_wanted(_utext):
         _plan = {"name": "web_search", "args": {"query": _utext[:200]}}
         LASTERR.append("agent-plan-fallback: search on the raw text")
@@ -7138,7 +7140,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-03:05"
+APP_VER = "2026-12-22-03:20"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
