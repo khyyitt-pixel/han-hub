@@ -2346,7 +2346,8 @@ def _agent_brief(args, uid):
     if due and "مش رابط" not in due and "مقدرتش" not in due:
         out.append(due)
     else:
-        out.append("بوابة الجامعة: " + (due or "مش متاحة"))
+        out.append("بوابة الجامعة: مش مربوطة في التطبيق. قول للمستخدم يربطها من القائمة (قسم بوابة الجامعة) "
+                   "عشان أقدر أقولّه الواجبات والمواعيد الجاية بنفسي.")
     mail = ""
     try:
         mail, _ = _agent_email({"query": ""}, uid)
@@ -2355,7 +2356,7 @@ def _agent_brief(args, uid):
     if mail and "مش رابط" not in mail:
         out.append(_brief_mail_tags(mail) or mail)
     else:
-        out.append("الإيميل: " + (mail or "مش متاح"))
+        out.append("الإيميل: مش مربوط في التطبيق. قول للمستخدم يربطه من قسم الإيميل عشان أقدر أقولّه اللي محتاج رد.")
     try:
         rows = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(uid) + "&done=eq.false&select=txt,at&order=at.asc&limit=8") or []
         if rows:
@@ -6681,7 +6682,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-09:08"
+APP_VER = "2026-12-22-09:14"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
