@@ -2592,6 +2592,10 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             spec = AGENT_SPEC_FORCE
 
     _plan = _agent_plan(turns, mem)
+    if (not _plan) and uid and re.search(r"واجب|واجبات|اسايمنت|assignment|تسليم|ديدلاين|deadline", _utext or "", re.I):
+        # The portal is the only place the brief lives, so this one does not depend on the planner.
+        _plan = {"name": "portal", "args": {"kind": "assignments"}}
+        LASTERR.append("agent-plan-fallback: portal assignments on the raw text")
     if (not _plan) and _search_wanted(_utext):
         _plan = {"name": "web_search", "args": {"query": _utext[:200]}}
         LASTERR.append("agent-plan-fallback: search on the raw text")
@@ -7038,7 +7042,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-01:55"
+APP_VER = "2026-12-22-02:10"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
