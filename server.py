@@ -1419,6 +1419,7 @@ AGENT_SPEC = (
     "لازم تستخدم web_search في أي سؤال عن سعر، مواعيد، أخبار، نتايج، طقس، أو أي حاجة بتتغير، وقبل أي رقم حقيقي. "
     "أي طلب عن درجاته أو واجباته أو البوابة = portal. أي طلب عن إيميله أو رسايله = email. "
     "أي معلومة عن نفسه هو قالها وتستاهل تفضل = remember، ولو سأل انت فاكر ايه عنه = recall. "
+    "ممنوع تعتذر أو تقول مش متأكد أو تسأل المستخدم لو عايز تدور: لو محتاج معلومة من النت ابعت سطر web_search فورا وسيبك من الاعتذار. "
     "لو النتيجة فيها روابط اذكر اسم المصدر والرابط. ردك النهائي بالمصري زي عادتك من غير ما تحكي عن الخطوات. "
 )
 
@@ -1676,6 +1677,62 @@ def _agent_run_tool(name, args, uid):
     return "أداة مش معروفة.", []
 
 
+def _agent_llm(prompt, max_tokens=140):
+    """One small, focused call for the tool decision: no persona, no history."""
+    for md in (MODELS[0], MODELS[1]):
+        try:
+            r = client().models.generate_content(model=md, contents=prompt,
+                                                 config=types.GenerateContentConfig(temperature=0, max_output_tokens=max_tokens))
+            t = (r.text or "").strip()
+            if t:
+                return t
+        except Exception as e:
+            LASTERR.append("agent-plan-" + str(md) + ": " + str(e)[:120])
+    return ""
+
+
+def _agent_plan(turns, mem=""):
+    """Ask a small model whether this turn needs a tool, and which. None = answer directly."""
+    q = (turns[-1].get("text") or "").strip()[:600]
+    if not q:
+        return None
+    facts = ""
+    try:
+        facts = (" ".join(str(x) for x in mem[:6]) if isinstance(mem, list) else str(mem or ""))[:300]
+    except Exception:
+        facts = ""
+    prompt = (
+        "انت بتقرر بس: الرسالة دي محتاجة أداة ولا لأ. الأدوات المتاحة:\n"
+        "- web_search: بحث حقيقي في النت (أسعار، مواعيد، أخبار، نتايج، طقس، أي رقم أو معلومة حديثة).\n"
+        "- portal: بوابة الجامعة بتاعة المستخدم (واجبات، مواعيد تسليم، درجات، ملفات).\n"
+        "- email: قراية رسايل إيميل المستخدم.\n"
+        "- remember: حفظ معلومة عن المستخدم.\n"
+        "- recall: قراية اللي محفوظ عن المستخدم.\n"
+        "لو محتاجة أداة: اكتب سطر JSON واحد بس بالشكل ده ومفيش أي كلام تاني: "
+        '{"name":"web_search","args":{"query":"كلمات البحث"}}\n'
+        "لو مش محتاجة أداة: اكتب none وبس.\n"
+        + ("معلومات محفوظة عن المستخدم: " + facts + "\n" if facts else "")
+        + "الرسالة: «" + q + "»\nالجواب:"
+    )
+    txt = _agent_llm(prompt)
+    if not txt:
+        return None
+    if "none" in txt.lower() and "{" not in txt:
+        return None
+    m = re.search(r"\{.*\}", txt, re.S)
+    if not m:
+        return None
+    try:
+        d = json.loads(m.group(0))
+    except Exception:
+        return None
+    if isinstance(d, dict) and str(d.get("name") or "") in AGENT_TOOL_NAMES:
+        if not isinstance(d.get("args"), dict):
+            d["args"] = {}
+        return d
+    return None
+
+
 def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=None):
     """The agent loop: model asks for one tool, the server runs it, the result goes back, up to a cap.
 
@@ -1684,6 +1741,28 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
     step = 0
     seen = set()
     spec = AGENT_SPEC
+    _plan = _agent_plan(turns, mem)
+    if _plan:
+        _nm = str(_plan.get("name") or "")
+        _ar = _plan.get("args") or {}
+        try:
+            _sig = _nm + ":" + json.dumps(_ar, ensure_ascii=False, sort_keys=True)[:220]
+        except Exception:
+            _sig = _nm + ":?"
+        seen.add(_sig)
+        yield ("s", AGENT_STATUS.get(_nm) or "ثواني…")
+        try:
+            _res, _urls = _agent_run_tool(_nm, _ar, uid)
+        except Exception as e:
+            LASTERR.append("agent-plan-tool-" + _nm + ": " + str(e)[:150])
+            _res, _urls = "الأداة مقدرتش تنفذ الطلب دلوقتي.", []
+        if srcs is not None and _urls:
+            srcs.extend(_urls)
+        turns.append({"role": "user", "text": "[نتيجة الأداة «" + _nm + "»]:\n" + (_res or "مفيش نتيجة")[:2500] +
+                      "\n\nجاوب المستخدم على أساس النتيجة دي بالمصري، من غير أي كلام عن الأدوات."})
+        step = 1
+        if step >= AGENT_MAX_STEPS:
+            spec = AGENT_SPEC_FORCE
     while True:
         buf, tool, decided = "", "", False
         stream = call_model_stream(turns, voice, extra, mem, atts, spec)
@@ -5771,7 +5850,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:10"
+APP_VER = "2026-12-22-06:57"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
