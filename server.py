@@ -1470,7 +1470,8 @@ AGENT_GATE_RX = re.compile(
     r"نتيجة|نتيجه|ماتش|مباراة|مباراه|درجات|درجاتي|واجب|واجبات|اسايمنت|assignments|بوابة|بوابه|moodle|"
     r"ايميل|إيميل|ايميلات|إيميلات|ايميلاتي|إيميلاتي|ايميلي|إيميلي|بريد|رسايل|رسائل|رسائلي|mail|inbox|gmail|فكرني|افتكر|إفتكر|متنساش|احفظ|احفظلي|سجل|"
     r"search|look\s*up|latest|news|price|weather|forecast|find\s+me|google|"
-    r"ورايا|وراي|اللي ورايا|عندي ايه|عندى ايه|ملخص يومي|ملخص اليوم|deadline|due\b|مستحق|امتحانات|امتحان",
+    r"ورايا|وراي|اللي ورايا|عندي ايه|عندى ايه|ملخص يومي|ملخص اليوم|deadline|due\b|مستحق|امتحانات|امتحان|"
+    r"لخص|لخصها|لخصهم|لخصلي|ملخصها|ملخصهم|summarize",
     re.I,
 )
 
@@ -7137,7 +7138,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-02:50"
+APP_VER = "2026-12-22-03:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
