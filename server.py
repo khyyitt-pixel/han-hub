@@ -1692,6 +1692,16 @@ def _agent_llm(prompt, max_tokens=140):
                 return t
         except Exception as e:
             LASTERR.append("agent-plan-" + str(md) + ": " + str(e)[:120])
+    for _name in ("groq", "openrouter"):
+        _prov = PROVIDERS.get(_name)
+        if not _prov or not _prov.available():
+            continue
+        try:
+            t = (_prov.complete([{"role": "user", "text": prompt}], None, False, "", "") or "").strip()
+            if t:
+                return t
+        except Exception as e:
+            LASTERR.append("agent-plan-" + _name + ": " + str(e)[:120])
     return ""
 
 
@@ -1782,10 +1792,16 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
 
     while True:
         buf, tool, decided = "", "", False
-        stream = call_model_stream(turns, voice, (extra or "") + ctx, mem, atts, spec)
+        _emitted = []
+        try:
+            stream = call_model_stream(turns, voice, (extra or "") + ctx, mem, atts, spec)
+        except Exception as _e0:
+            LASTERR.append("agent-open: " + str(_e0)[:150])
+            stream = iter(())
         try:
             for ch in stream:
                 if decided:
+                    _emitted.append(ch)
                     yield ("t", ch)
                     continue
                 buf += ch
@@ -1798,8 +1814,23 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
                         break
                     continue
                 decided = True
+                _emitted.append(buf)
                 yield ("t", buf)
                 buf = ""
+        except Exception as _e1:
+            LASTERR.append("agent-answer: " + str(_e1)[:150])
+            if _emitted or decided:
+                raise
+            try:
+                _txt = pool_call(turns, voice, (extra or "") + ctx + (spec if spec != AGENT_SPEC_FORCE else ""), mem, atts)
+            except Exception as _e2:
+                LASTERR.append("agent-pool: " + str(_e2)[:150])
+                _txt = ""
+            if not _txt.strip():
+                raise
+            for _i in range(0, len(_txt), 24):
+                yield ("t", _txt[_i:_i + 24])
+            return
         finally:
             try:
                 stream.close()
@@ -5854,7 +5885,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:02"
+APP_VER = "2026-12-22-07:04"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
