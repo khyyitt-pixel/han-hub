@@ -1070,7 +1070,7 @@ window.__put=(function(){let row=null;function getRow(){try{if(row&&row.isConnec
 (function(){const uid=()=>localStorage.getItem("uid")||"";
 function toast(t){try{add(t,"a")}catch(e){}}
 const qs=new URLSearchParams(location.search);
-if(qs.get("connected")){toast("تم ربط "+(qs.get("mail")||"الايميل")+" ✅ تقدر تسألني عن ايميلاتك في اي وقت");history.replaceState({},"","/")}
+if(qs.get("connected")){const _s=(qs.get("subj")||"").trim();toast("تم ربط "+(qs.get("mail")||"الايميل")+" ✅"+(_s?" آخر رسالة عندك: "+_s:"")+" — تقدر تسألني عن ايميلاتك في اي وقت");history.replaceState({},"","/")}
 if(qs.get("conn_error")){const e=qs.get("conn_error");toast(e==="state"?"جلسة الربط انتهت صلاحيتها، جرب تربط تاني من زرار 📧":"الربط ماكتملش ("+e+"). جرب تاني او قولي وانا اساعدك");history.replaceState({},"","/")}
 const cb=document.createElement("button");cb.textContent="📧 الايميلات";cb.style.cssText="padding:7px 9px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer;margin-top:6px";
 let panel=null;
@@ -1125,7 +1125,13 @@ async function render(c){
   catch(e){toast("النت قطع في النص. جرّب تاني.")}
   cbtn.disabled=false;cbtn.textContent="اربط إيميلك"};
  const _own=()=>{try{return !!localStorage.getItem("ukey")||/[?&]owner=1/.test(location.search)}catch(e){return false}};
- const _showForm=()=>{cf.appendChild(iem);cf.appendChild(hint);cf.appendChild(ipw);cf.appendChild(cbtn);c.appendChild(cf)};
+ const gb=el("button","padding:12px;border-radius:12px;border:2px solid #c9a227;background:linear-gradient(90deg,#1a1608,#2a2208);color:#f2d77c;font-size:14.5px;font-weight:700;cursor:pointer;width:100%","سجّل بحساب جوجل");
+ gb.onclick=async()=>{if(gb.disabled)return;gb.disabled=true;const _t=gb.textContent;gb.textContent="بفتح جوجل…";try{const j=await api("/connect/begin","POST",{user_id:uid(),provider:"google"});if(j&&j.url){location.href=j.url;return}gb.disabled=false;gb.textContent=_t;toast(j&&j.error==="not_authenticated"?"مش متأكد إن الطلب من حسابك. اقفل الصفحة وافتحها تاني.":"الربط بجوجل مش متظبط دلوقتي. جرّب الخيار التاني تحت.")}catch(e){gb.disabled=false;gb.textContent=_t;toast("النت قطع في النص. جرّب تاني.")}};
+ const _showForm=()=>{cf.appendChild(gb);
+  const more=el("button","padding:8px;border-radius:10px;border:1px solid #3a3322;background:transparent;color:#9a8f6f;font-size:12px;cursor:pointer","مش جوجل؟ اربط بإيميل تاني");
+  const pw=el("div","display:none;flex-direction:column;gap:7px");pw.appendChild(iem);pw.appendChild(hint);pw.appendChild(ipw);pw.appendChild(cbtn);
+  more.onclick=()=>{pw.style.display="flex";more.style.display="none"};
+  cf.appendChild(more);cf.appendChild(pw);c.appendChild(cf)};
  if(window.__mailOpen){_showForm()}
  else{const _ph=el("div","font-size:12.5px;color:#9a8f6f","ثواني…");c.appendChild(_ph);
   fetch("/connect/mail-open?user_id="+encodeURIComponent(uid())+"&t="+Date.now(),{headers:{"x-nk":window.hhnk()}}).then(r=>r.json()).then(j=>{

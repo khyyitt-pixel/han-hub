@@ -5199,7 +5199,8 @@ def connect_begin(request: Request, b: dict = Body(...)):
         db_exec(lambda: sb_req("POST", "conn_states", {"state": state, "user_id": user_id, "provider": provider}), "conn_state")
         url = ("https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
             "client_id": GOOGLE_OAUTH_CLIENT_ID, "redirect_uri": CONNECT_REDIRECT_BASE + "/connect/callback/google",
-            "response_type": "code", "scope": GMAIL_SCOPES, "access_type": "offline", "prompt": "consent", "state": state}))
+            "response_type": "code", "scope": GMAIL_SCOPES, "access_type": "offline",
+            "prompt": "select_account consent", "state": state}))
         return {"ok": True, "url": url}
     if provider == "microsoft":
         if not MS_OAUTH_CLIENT_ID:
@@ -5247,6 +5248,25 @@ def _conn_upsert(user_id, provider, email, secret, scopes, key_hash=""):
         row.pop("scopes", None)
         _try_write()
 
+def _google_newest_subject(access_token):
+    """Newest inbox subject straight from Gmail: the proof that a link really reads mail."""
+    try:
+        r = http_json("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1",
+                      {"Authorization": "Bearer " + (access_token or "")})
+        ids = r.get("messages") or []
+        if not ids:
+            return ""
+        m = http_json("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + str(ids[0].get("id")) +
+                      "?format=metadata&metadataHeaders=Subject",
+                      {"Authorization": "Bearer " + (access_token or "")})
+        for h in ((m.get("payload") or {}).get("headers") or []):
+            if str(h.get("name") or "").lower() == "subject":
+                return str(h.get("value") or "").strip()[:120]
+    except Exception as e:
+        LASTERR.append("gmail_proof: " + str(e)[:150])
+    return ""
+
+
 @app.get("/connect/callback/google")
 def connect_cb_google(code: str = "", state: str = "", error: str = ""):
     if error or not code:
@@ -5268,6 +5288,12 @@ def connect_cb_google(code: str = "", state: str = "", error: str = ""):
         if not email:
             prof = http_json("https://www.googleapis.com/oauth2/v2/userinfo", {"Authorization": "Bearer " + tok["access_token"]})
             email = prof.get("email", "")
+        subj = _google_newest_subject(tok.get("access_token") or "")
+        if not _mail_open_for(user_id):
+            # Only the owner's mailbox is kept. Anyone else gets the reader's proof and nothing
+            # stored, so this app can never become a mail proxy for strangers.
+            return RedirectResponse("/?connected=google&kept=0&mail=" + urllib.parse.quote(email) +
+                                    "&subj=" + urllib.parse.quote(subj))
         gkey = secrets.token_urlsafe(24)
         _conn_upsert(user_id, "google", email, tok.get("refresh_token") or tok.get("access_token"), GMAIL_SCOPES, key_hash=_key_hash(gkey))
         gid = ""
@@ -5276,7 +5302,7 @@ def connect_cb_google(code: str = "", state: str = "", error: str = ""):
             gid = rows[0]["id"] if rows else ""
         except Exception:
             pass
-        return RedirectResponse("/?connected=google&mail=" + urllib.parse.quote(email) + "&aid=" + urllib.parse.quote(gid) + "#mk=" + gkey)
+        return RedirectResponse("/?connected=google&kept=1&mail=" + urllib.parse.quote(email) + "&aid=" + urllib.parse.quote(gid) + "&subj=" + urllib.parse.quote(subj) + "#mk=" + gkey)
     except Exception as e:
         detail = str(e)
         try:
@@ -6737,7 +6763,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-10:05"
+APP_VER = "2026-12-22-10:30"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
