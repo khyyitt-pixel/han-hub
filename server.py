@@ -5072,6 +5072,16 @@ def _authed_uid(request, supplied=""):
         return ""
 
 
+def _owner_ids():
+    """The app's owner uids, taken from the environment only, never from a request."""
+    out = []
+    for v in (OWNER_UID, MOODLE_OWNER_UID):
+        v = (v or "").strip()
+        if v and v not in out:
+            out.append(v)
+    return out
+
+
 def _mail_open_for(uid):
     """Mail linking belongs to the app's owner. The uid must already be proven by _authed_uid;
     this never trusts an id it was handed. With no owner configured there is no owner gate to
@@ -5079,15 +5089,16 @@ def _mail_open_for(uid):
     u = (uid or "").strip()
     if not u:
         return False
-    if OWNER_UID:
-        return u == OWNER_UID
+    ids = _owner_ids()
+    if ids:
+        return u in ids
     return True
 
 
 @app.get("/connect/mail-open")
 def connect_mail_open(request: Request, user_id: str = ""):
     uid = _authed_uid(request, user_id)
-    return {"open": bool(uid and _mail_open_for(uid)), "owner_set": bool(OWNER_UID)}
+    return {"open": bool(uid and _mail_open_for(uid)), "owner_set": bool(_owner_ids())}
 GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly"
 MS_SCOPES = "offline_access Mail.Read"
 
@@ -5177,10 +5188,10 @@ def connect_health():
     return {"ok": True}
 
 @app.post("/connect/begin")
-def connect_begin(b: dict = Body(...)):
-    user_id, provider = (b.get("user_id") or "").strip(), (b.get("provider") or "").strip()
+def connect_begin(request: Request, b: dict = Body(...)):
+    user_id, provider = _authed_uid(request, b.get("user_id")), (b.get("provider") or "").strip()
     if not user_id:
-        return JSONResponse({"ok": False, "error": "missing_user"}, status_code=400)
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
     state = secrets.token_urlsafe(24)
     if provider == "google":
         if not GOOGLE_OAUTH_CLIENT_ID:
@@ -6726,7 +6737,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-09:50"
+APP_VER = "2026-12-22-10:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -6780,11 +6791,14 @@ def _moodle_poll_ok(account_id, limit=30, window=3600):
 
 def _moodle_owner(user_id):
     """True only for the owner's own app account, never for a blank or anonymous id."""
-    return bool(MOODLE_OWNER_UID) and (user_id or "").strip() == MOODLE_OWNER_UID
+    u = (user_id or "").strip()
+    return bool(u) and u in _owner_ids()
 
 
 def _moodle_gate(user_id=""):
-    if MOODLE_CONNECT_OPEN or _moodle_owner(user_id):
+    """The portal belongs to the owner: he already has it linked, so his stored credentials keep
+    working and only the linking form is gated."""
+    if _moodle_owner(user_id):
         return None
     return JSONResponse({"ok": False, "error": "owner_only",
                          "hint": "ربط بوابة الجامعة مقفول في النسخة العامة دلوقتي."}, status_code=403)
@@ -7275,7 +7289,11 @@ def _moodle_courses(acc, base):
 @app.post("/moodle/probe")
 def moodle_probe(b: dict = Body(...), request: Request = None):
     """Is this URL a Moodle portal, and how does it let people in? No credentials sent."""
-    gate = _moodle_gate(b.get("user_id") or "")
+    _uid_ok = _authed_uid(request, b.get("user_id"))
+    if not _uid_ok:
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
+    b["user_id"] = _uid_ok
+    gate = _moodle_gate(_uid_ok)
     if gate:
         return gate
     _ip = (request.client.host if (request is not None and request.client) else "?")
@@ -7294,7 +7312,11 @@ def moodle_probe(b: dict = Body(...), request: Request = None):
 
 @app.post("/moodle/connect")
 def moodle_connect(b: dict = Body(...), request: Request = None):
-    gate = _moodle_gate(b.get("user_id") or "")
+    _uid_ok = _authed_uid(request, b.get("user_id"))
+    if not _uid_ok:
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
+    b["user_id"] = _uid_ok
+    gate = _moodle_gate(_uid_ok)
     if gate:
         return gate
     _ip = (request.client.host if (request is not None and request.client) else "?")
@@ -7400,12 +7422,12 @@ def _moodle_client(acc, base):
 
 @app.post("/moodle/assignments")
 def moodle_assignments(b: dict = Body(...)):
-    gate = _moodle_gate()
-    if gate:
-        return gate
     acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
     if not acc:
         return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    gate = _moodle_gate(acc.get("user_id"))
+    if gate:
+        return gate
     if not _moodle_poll_ok(acc.get("id")):
         return JSONResponse({"ok": False, "error": "too_many_polls",
                              "hint": "بلشت كتير على البوابة في وقت قصير. استنى شوية وجرب تاني."}, status_code=429)
@@ -7431,12 +7453,12 @@ def moodle_assignments(b: dict = Body(...)):
 
 @app.post("/moodle/grades")
 def moodle_grades(b: dict = Body(...)):
-    gate = _moodle_gate()
-    if gate:
-        return gate
     acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
     if not acc:
         return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    gate = _moodle_gate(acc.get("user_id"))
+    if gate:
+        return gate
     if not _moodle_poll_ok(acc.get("id")):
         return JSONResponse({"ok": False, "error": "too_many_polls",
                              "hint": "بلشت كتير على البوابة في وقت قصير. استنى شوية وجرب تاني."}, status_code=429)
@@ -7507,12 +7529,12 @@ def _moodle_files_cookie(sess, courses):
 
 @app.post("/moodle/files")
 def moodle_files(b: dict = Body(...)):
-    gate = _moodle_gate()
-    if gate:
-        return gate
     acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
     if not acc:
         return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    gate = _moodle_gate(acc.get("user_id"))
+    if gate:
+        return gate
     if not _moodle_poll_ok(acc.get("id")):
         return JSONResponse({"ok": False, "error": "too_many_polls",
                              "hint": "بلشت كتير على البوابة في وقت قصير. استنى شوية وجرب تاني."}, status_code=429)
@@ -7540,12 +7562,12 @@ _FILE_MAX = 4 * 1024 * 1024
 @app.post("/moodle/file")
 def moodle_file(b: dict = Body(...)):
     """Fetch one course file through the student's own session. Same portal host only."""
-    gate = _moodle_gate()
-    if gate:
-        return gate
     acc = _moodle_account(b.get("account_id"), b.get("moodle_key"))
     if not acc:
         return JSONResponse({"ok": False, "error": "not_authorized"}, status_code=403)
+    gate = _moodle_gate(acc.get("user_id"))
+    if gate:
+        return gate
     if not _moodle_poll_ok("file:" + str(acc.get("id")), 60, 3600):
         return JSONResponse({"ok": False, "error": "too_many_polls",
                              "hint": "بلشت كتير على البوابة في وقت قصير. استنى شوية وجرب تاني."}, status_code=429)
@@ -7601,9 +7623,10 @@ def moodle_disconnect(b: dict = Body(...)):
 
 
 @app.get("/moodle/status")
-def moodle_status(uid: str = ""):
-    own = _moodle_owner(uid)
-    return {"open": bool(MOODLE_CONNECT_OPEN or own), "owner": own, "base": MOODLE_BASE_DEFAULT,
+def moodle_status(request: Request, uid: str = ""):
+    u = _authed_uid(request, uid)
+    own = _moodle_owner(u)
+    return {"open": bool(own), "owner": own, "owner_set": bool(_owner_ids()), "base": MOODLE_BASE_DEFAULT,
             "needs_base": not bool(MOODLE_BASE_DEFAULT),
             "mode": "token, or stored encrypted password when the portal has no mobile web service"}
 

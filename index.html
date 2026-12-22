@@ -1921,14 +1921,14 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
   function acct(){try{return JSON.parse(localStorage.getItem("moodleacct")||"null")}catch(e){return null}}
   function setAcct(a){if(a)localStorage.setItem("moodleacct",JSON.stringify(a));else localStorage.removeItem("moodleacct")}
   function own(){try{return !!localStorage.getItem("ukey")||/[?&]owner=1/.test(location.search)}catch(e){return false}}
-  function post(u,b){return fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})}).then(function(r){return r.json()})}
+  function post(u,b){return fetch(u,{method:"POST",headers:{"Content-Type":"application/json","x-nk":window.hhnk()},body:JSON.stringify(b||{})}).then(function(r){return r.json()})}
   function row(n,sub){var d=el("div");d.style.cssText="border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:rgba(255,255,255,.025)";
     var a=el("div",null,n);a.style.cssText="font-size:13.5px;color:#f3dca2;font-weight:700;margin-bottom:3px";d.appendChild(a);
     if(sub){var b=el("div",null,sub);b.style.cssText="font-size:12.5px;line-height:1.7;color:#b9bec6";d.appendChild(b)}return d}
   function fmt(ts){try{if(!ts)return "";var d=new Date(ts*1000);return d.toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}catch(e){return ""}}
   function render(){
     body.innerHTML="";
-    fetch("/moodle/status?uid="+encodeURIComponent(localStorage.getItem("uid")||"")).then(function(r){return r.json()}).then(function(st){
+    fetch("/moodle/status?uid="+encodeURIComponent(localStorage.getItem("uid")||""),{headers:{"x-nk":window.hhnk()}}).then(function(r){return r.json()}).then(function(st){
       if(!st||!st.open){
         body.appendChild(row("🎓 بوابة الجامعة — واجبات ودرجات","هتقرا الواجبات اللي نازلة والدرجات أول ما تفتح، ومش هتسلم واجب ولا هتكتب حاجة بدالك. مش بنطلب منك باسورد في الشات أبدًا."));
         var nb=btn("بلغني لما تفتح");
