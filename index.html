@@ -929,10 +929,11 @@ async function sendInner(v,fl,voice){
     if(!navigator.onLine){w.classList.remove("typing");setw("📶 مفيش نت دلوقتي — رسالتك محفوظة وهتتبعت لوحدها أول ما النت يرجع 🙏");scroll();return}
     let j=null;for(let at=0;at<4&&!j;at++){try{const ac=new AbortController();window.__ac=ac;const to=setTimeout(()=>ac.abort(),90000);const r=await fetch("/chat",{signal:ac.signal,method:"POST",headers:hdrs(),body});
       if(r.status===413||r.status===400){clearTimeout(to);try{const _ej=await r.json();if(_ej&&_ej.reply)j=_ej}catch(_e){}if(!j){w.classList.remove("typing");setw("🎙️ الريكورد/الملف طويل شوية ومارضيش يتبعت — جرب حاجة أقصر شوية 🙏");scroll();return}}
-      if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true,sraw="",stq=null;
+      if((r.headers.get("content-type")||"").includes("ndjson")){const rd=r.body.getReader(),dec=new TextDecoder();let buf="",fj=null,first=true,sraw="",stq=null,gotTok=false;
         const paint=()=>{stq=null;if(sameChat()){w.textContent=mdStream(sraw);scroll()}};
         for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
           while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line)continue;try{const o=JSON.parse(line);
+            if(o.s&&!gotTok&&sameChat()){w.classList.add("typing");setw("⏳ "+o.s)}
             if(o.t){gotTok=true;if(first){first=false;if(sameChat()){w.classList.remove("typing");w.textContent=""}}sraw+=o.t;if(sameChat()&&!stq)stq=setTimeout(paint,90)}
             if(o.final)fj=o.final}catch(e){}}}
         if(stq){clearTimeout(stq);paint()}

@@ -1173,11 +1173,11 @@ def _hedge_stream(models, contents, cfg, ttft=6.0):
             yield val
         else:
             return
-def call_model_stream(turns, voice=False, extra="", mem="", att=None):
+def call_model_stream(turns, voice=False, extra="", mem="", att=None, agent=""):
     primary = primary_provider()
     if primary.name != "gemini":
         try:
-            txt = primary.complete(turns, None, voice, extra, mem)
+            txt = primary.complete(turns, None, voice, (extra or "") + (agent or ""), mem)
             if txt:
                 yield txt
                 return
@@ -1186,7 +1186,7 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None):
     contents = [types.Content(role=t["role"], parts=[types.Part(text=t["text"])]) for t in turns]
     if att:
         contents[-1].parts.extend(att)
-    sysi = SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra
+    sysi = SYSTEM + STYLE + TONE + GROUND + mem + TAGS + (VOICE_NOTE if voice else "") + extra + (agent or "")
     ntxt = turns[-1]["text"]
     _liveq = turns[-1]["text"] if turns else ""
     if _liveq and _LIVE_Q.search(_liveq):
@@ -1221,7 +1221,7 @@ def call_model_stream(turns, voice=False, extra="", mem="", att=None):
         for ch in _hedge_stream([MODELS[0], MODELS[1]] + MODELS_EXTRA[:1], contents, cfg, 6.0):
             yield ch
         return
-    for model in model_order(turns[-1]["text"], bool(att), extra):
+    for model in model_order(turns[-1]["text"], bool(att), (extra or "") + (agent or "")):
         for attempt in range(attempts):
             if time.time() - started > MODEL_DEADLINE:
                 raise last if last else Exception("model deadline")
@@ -1382,6 +1382,376 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
                     continue
                 break
     raise RuntimeError(last)
+
+
+# ---------------- agent: the model picks a tool, the server runs it, the result goes back ----------------
+
+AGENT_MAX_STEPS = 3
+AGENT_MARK = "<hh:tool>"
+AGENT_MARK_END = "</hh:tool>"
+
+AGENT_STATUS = {
+    "web_search": "بدور على النت…",
+    "portal": "بفتح بوابة الجامعة…",
+    "email": "ببص على إيميلك…",
+    "remember": "بحفظ المعلومة دي…",
+    "recall": "براجع اللي فاكره عنك…",
+}
+
+AGENT_TOOL_NAMES = ("web_search", "portal", "email", "remember", "recall")
+
+AGENT_SPEC = (
+    " [وضع الوكيل] انت مش شات بس، عندك أدوات بتنفذها بنفسك وبترجعلك النتيجة. لو الطلب محتاج معلومة حقيقية من النت، "
+    "أو بيانات المستخدم نفسه (بوابة الجامعة أو الإيميل)، أو محتاج تحفظ معلومة أو تفتكرها، استخدم أداة. "
+    "طريقة الطلب: أول حاجة في ردك سطر واحد بالشكل ده بالظبط ومفيش أي كلمة قبله:\n"
+    '<hh:tool>{"name":"web_search","args":{"query":"كلمات البحث"}}</hh:tool>\n'
+    "وبعد السطر ده اسكت خالص، متكتبش أي حاجة تانية. السيرفر بينفذ الأداة ويرجعلك النتيجة وانت تكمل ردك على أساسها. "
+    "أداة واحدة في كل خطوة، وبحد أقصى " + str(AGENT_MAX_STEPS) + " خطوات. "
+    "لو مش محتاج أداة، رد عادي على طول من غير أي سطر أدوات. "
+    "الأدوات المتاحة:\n"
+    "- web_search: {\"query\":\"...\"} بحث حقيقي في النت بيرجع نتايج بعناوين وروابط.\n"
+    "- portal: {\"kind\":\"assignments\"} أو {\"kind\":\"grades\"} أو {\"kind\":\"files\"} بيقرا بوابة الجامعة بتاعة المستخدم (الواجبات والمواعيد، الدرجات، الملفات).\n"
+    "- email: {\"query\":\"...\"} بيقرا آخر رسايل إيميل المستخدم المتوصل بيه.\n"
+    "- remember: {\"fact\":\"...\"} بيحفظ معلومة عن المستخدم تفضل معاه بعدين.\n"
+    "- recall: {\"query\":\"...\"} بيرجع اللي محفوظ عن المستخدم.\n"
+    "قواعد صارمة: سطر الأداة ممنوع يكون جوه كود أو بعد كلام. ممنوع تقول للمستخدم انك بتستخدم أدوات أو سيرفر أو أي تفاصيل تقنية عن نفسك. "
+    "ممنوع تقول مش قادر تعمل حاجة من اللي الأدوات دي بتعملها. لو الأداة رجعت نتيجة استخدمها هي بس، ولو رجعت فاضية قول بصراحة انك ملقتش. "
+    "لازم تستخدم web_search في أي سؤال عن سعر، مواعيد، أخبار، نتايج، طقس، أو أي حاجة بتتغير، وقبل أي رقم حقيقي. "
+    "أي طلب عن درجاته أو واجباته أو البوابة = portal. أي طلب عن إيميله أو رسايله = email. "
+    "أي معلومة عن نفسه هو قالها وتستاهل تفضل = remember، ولو سأل انت فاكر ايه عنه = recall. "
+    "لو النتيجة فيها روابط اذكر اسم المصدر والرابط. ردك النهائي بالمصري زي عادتك من غير ما تحكي عن الخطوات. "
+)
+
+AGENT_SPEC_FORCE = (
+    " [وضع الوكيل] خلصت خطوات الأدوات المسموحة في الرسالة دي. ممنوع تماما تكتب أي سطر أدوات دلوقتي، "
+    "وممنوع تطلب أداة. جاوب المستخدم على طول من النتائج اللي وصلتك، ولو حاجة مش موجودة قول انك ملقتش. "
+)
+
+AGENT_GATE_RX = re.compile(
+    r"ابحث|بحث|دورلي|دور\s+على|دور\s+في|دور\s+لى|هاتلي|هات\s+لي|جيبلي|جيب\s+لي|شوفلي|شوف\s+لي|"
+    r"اخبار|أخبار|اخر\s+اخبار|آخر\s+اخبار|النهاردة\s+في|سعر|بكام|أسعار|اسعار|مواعيد|ميعاد|امتى|إمتى|امتي|"
+    r"نتيجة|نتيجه|ماتش|مباراة|مباراه|درجات|درجاتي|واجب|واجبات|اسايمنت|assignments|بوابة|بوابه|moodle|"
+    r"ايميل|إيميل|ايميلات|بريد|رسايل|فكرني|افتكر|إفتكر|متنساش|احفظ|احفظلي|سجل|"
+    r"search|look\s*up|latest|news|price|weather|forecast|find\s+me|google",
+    re.I,
+)
+
+
+def agent_wanted(text):
+    """Turn the agent on only for turns that can need a tool, so normal chat keeps its speed."""
+    try:
+        t = (text or "").strip()
+        if not t or len(t) > 1500:
+            return False
+        return bool(AGENT_GATE_RX.search(t) or AGENT_GATE_RX.search(norm(t)))
+    except Exception:
+        return False
+
+
+def _agent_scan(buf):
+    """Is the start of this stream a tool line, normal text, or not decidable yet?"""
+    s = (buf or "").lstrip()
+    if not s:
+        return "wait"
+    if s[0] not in "<`":
+        return "text"
+    if s[0] == "<":
+        if len(s) < len(AGENT_MARK):
+            return "wait" if AGENT_MARK.startswith(s) else "text"
+        return "tool" if s.startswith(AGENT_MARK) else "text"
+    m = re.match(r"^```[A-Za-z]*\s*", s)
+    if not m:
+        return "wait" if len(s) <= 3 else "text"
+    rest = s[m.end():]
+    if not rest:
+        return "wait"
+    if rest[0] == "<":
+        if len(rest) < len(AGENT_MARK):
+            return "wait" if AGENT_MARK.startswith(rest) else "text"
+        return "tool" if rest.startswith(AGENT_MARK) else "text"
+    return "text"
+
+
+def _agent_call(txt):
+    try:
+        m = re.search(r"<hh:tool>\s*(\{.*?\})\s*</hh:tool>", txt or "", re.S)
+        if not m:
+            return None
+        d = json.loads(m.group(1))
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def _agent_web_search(args):
+    q = str((args or {}).get("query") or "").strip()[:300]
+    if not q:
+        return "مفيش كلمة بحث.", []
+    tv = []
+    try:
+        tv = tavily_search(q, 6) or []
+    except Exception as e:
+        LASTERR.append("agent-search: " + str(e)[:120])
+    srcs, lines = [], []
+    if tv:
+        for (t, u, c) in tv[:6]:
+            lines.append("- " + str(t)[:90] + " | " + u + " | " + re.sub(r"\s+", " ", str(c))[:260])
+            srcs.append(str(t)[:40] + " - " + u)
+        return "\n".join(lines), srcs
+    try:
+        txt, urls = grounded_urls("ابحث في النت وجاوب باختصار ودقة عن: " + q)
+        if txt and txt.strip():
+            for (t, u) in (urls or [])[:4]:
+                if u:
+                    srcs.append((t or "")[:40] + " - " + u)
+            return "خلاصة بحث: " + txt.strip()[:1400], srcs
+    except Exception as e:
+        LASTERR.append("agent-search2: " + str(e)[:120])
+    return "مفيش نتايج بحث متاحة دلوقتي.", []
+
+
+def _agent_portal(args, uid):
+    kind = str((args or {}).get("kind") or "assignments").strip().lower()
+    if kind not in ("assignments", "grades", "files"):
+        kind = "assignments"
+    if not (uid and SB_URL):
+        return "مفيش حساب مستخدم مربوط، فمش هعرف أفتح البوابة.", []
+    try:
+        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(uid) +
+                      "&provider=eq.moodle&select=id,email,enc_secret,scopes,status&limit=1") or []
+    except Exception as e:
+        LASTERR.append("agent-portal: " + str(e)[:120])
+        rows = []
+    if not rows:
+        return "المستخدم مش رابط بوابة الجامعة في التطبيق (مفيش حساب Moodle مربوط).", []
+    acc = rows[0]
+    base = _moodle_base(acc.get("scopes"))
+    if not base:
+        return "الربط ناقص رابط البوابة.", []
+    try:
+        if not _moodle_poll_ok(acc.get("id")):
+            return "القراءة من البوابة حصلت كتير في وقت قصير، لازم نستنى شوية قبل محاولة تانية.", []
+    except Exception:
+        pass
+    try:
+        if (acc.get("scopes") or "").endswith("|token"):
+            token = vault_dec(acc.get("enc_secret"))
+            courses = _moodle_courses(acc, base)
+            if kind == "grades":
+                data = _moodle_grades_ws(base, token, courses)
+            else:
+                data = _moodle_events_ws(base, token, courses)
+        else:
+            sess = _MoodleSession(base, acc.get("email") or "", pw_dec(acc.get("enc_secret")))
+            if kind == "grades":
+                data = _moodle_grades_cookie(sess, _moodle_courses_cookie(sess))
+            elif kind == "files":
+                data = _moodle_files_cookie(sess, _moodle_courses_cookie(sess))
+            else:
+                data = _moodle_events_cookie(sess)
+    except Exception as e:
+        _msg = str(e)[:150]
+        LASTERR.append("agent-portal-" + kind + ": " + _msg)
+        return "مقدرتش أقرا من البوابة دلوقتي (" + _moodle_err_code(_msg) + ").", []
+    return _agent_portal_text(kind, data), []
+
+
+def _agent_portal_text(kind, data):
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("Africa/Cairo")
+        def day(ts):
+            try:
+                ts = int(ts or 0)
+                if ts <= 0:
+                    return "من غير ميعاد"
+                return datetime.fromtimestamp(ts, tz).strftime("%Y-%m-%d %H:%M")
+            except Exception:
+                return "من غير ميعاد"
+        if kind == "grades":
+            out = []
+            for c in (data or [])[:12]:
+                if not isinstance(c, dict):
+                    continue
+                items = c.get("items") or c.get("grades") or []
+                if items:
+                    out.append(c.get("course") or c.get("name") or "")
+                    for it in items[:12]:
+                        if isinstance(it, dict):
+                            out.append("  - " + str(it.get("name") or it.get("item") or "")[:80] + ": " +
+                                       str(it.get("grade") or it.get("value") or "")[:40])
+                elif c.get("grade") or c.get("value"):
+                    out.append("- " + str(c.get("course") or c.get("name") or "")[:80] + ": " + str(c.get("grade") or c.get("value"))[:40])
+            return "درجات المستخدم من البوابة:\n" + "\n".join(out)[:2000] if out else "مفيش درجات ظاهرة على البوابة دلوقتي."
+        if kind == "files":
+            out = []
+            for c in (data or [])[:10]:
+                if isinstance(c, dict):
+                    out.append("- " + str(c.get("course") or "")[:60])
+                    for f in (c.get("files") or [])[:10]:
+                        out.append("  · " + str((f or {}).get("name") or "")[:80] + " (" + str((f or {}).get("type") or "")[:12] + ")")
+            return "ملفات وكتب الكورسات:\n" + "\n".join(out)[:2000] if out else "مفيش ملفات ظاهرة."
+        out = []
+        for e in (data or [])[:14]:
+            if not isinstance(e, dict):
+                continue
+            out.append("- " + str(e.get("name") or "")[:100] + " | الكورس: " + str(e.get("course") or "")[:50] +
+                       " | التسليم: " + day(e.get("due")))
+        return "الواجبات والمواعيد من البوابة:\n" + "\n".join(out)[:2000] if out else "مفيش واجبات أو مواعيد ظاهرة على البوابة دلوقتي."
+    except Exception as e:
+        LASTERR.append("agent-portal-fmt: " + str(e)[:120])
+        return "قريت من البوابة بس التنسيق وقع."
+
+
+def _agent_email(args, uid):
+    q = str((args or {}).get("query") or "").strip()[:200]
+    if not (uid and SB_URL):
+        return "مفيش حساب مستخدم مربوط.", []
+    try:
+        rows = sb_req("GET", "conn_accounts?user_id=eq." + urllib.parse.quote(uid) +
+                      "&provider=in.(google,imap,microsoft)&select=id,provider,email,enc_secret,scopes,status&limit=1") or []
+    except Exception as e:
+        LASTERR.append("agent-mail: " + str(e)[:120])
+        rows = []
+    if not rows:
+        return "المستخدم مش رابط إيميله في التطبيق.", []
+    acc = rows[0]
+    try:
+        got = mail_list(acc, q, 6) or []
+    except Exception as e:
+        LASTERR.append("agent-mail-read: " + str(e)[:150])
+        return "مقدرتش أقرا الإيميل دلوقتي.", []
+    if not got:
+        return "مفيش رسايل ظاهرة في الإيميل" + (" بكلمة «" + q + "»" if q else "") + ".", []
+    out = []
+    for m in got[:6]:
+        out.append("- من: " + str(m.get("from") or "")[:60] + " | " + str(m.get("subject") or "")[:100] +
+                   " | " + str(m.get("date") or "")[:30] + "\n  " + str(m.get("snippet") or "")[:200])
+    return "آخر رسايل الإيميل:\n" + "\n".join(out)[:2200], []
+
+
+def _agent_remember(args, uid):
+    fact = str((args or {}).get("fact") or "").strip()[:280]
+    if not fact:
+        return "مفيش معلومة تتحفظ.", []
+    if not (uid and SB_URL):
+        return "مفيش حساب، مش هعرف أحفظ المعلومة دي.", []
+    try:
+        db_save_mem(uid, [fact])
+        return "اتحفظت المعلومة: " + fact, []
+    except Exception as e:
+        LASTERR.append("agent-remember: " + str(e)[:120])
+        return "مقدرتش أحفظ المعلومة دلوقتي.", []
+
+
+def _agent_recall(args, uid):
+    if not (uid and SB_URL):
+        return "مفيش حاجة محفوظة.", []
+    try:
+        summary, facts = db_load_mem(uid)
+    except Exception as e:
+        LASTERR.append("agent-recall: " + str(e)[:120])
+        return "مقدرتش أرجع اللي محفوظ دلوقتي.", []
+    if not facts and not summary:
+        return "مفيش حاجة محفوظة عن المستخدم لسه.", []
+    out = []
+    if summary:
+        out.append("ملخص: " + str(summary)[:300])
+    for f in facts[:20]:
+        out.append("- " + str(f)[:200])
+    return "اللي محفوظ عن المستخدم:\n" + "\n".join(out)[:2000], []
+
+
+def _agent_run_tool(name, args, uid):
+    if name == "web_search":
+        return _agent_web_search(args)
+    if name == "portal":
+        return _agent_portal(args, uid)
+    if name == "email":
+        return _agent_email(args, uid)
+    if name == "remember":
+        return _agent_remember(args, uid)
+    if name == "recall":
+        return _agent_recall(args, uid)
+    return "أداة مش معروفة.", []
+
+
+def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=None):
+    """The agent loop: model asks for one tool, the server runs it, the result goes back, up to a cap.
+
+    Yields ("s", status) while a tool runs and ("t", chunk) for reply text. Tools are capped so it
+    can never spin, and a turn that needs no tool costs no extra call."""
+    step = 0
+    seen = set()
+    spec = AGENT_SPEC
+    while True:
+        buf, tool, decided = "", "", False
+        stream = call_model_stream(turns, voice, extra, mem, atts, spec)
+        try:
+            for ch in stream:
+                if decided:
+                    yield ("t", ch)
+                    continue
+                buf += ch
+                _st = _agent_scan(buf)
+                if _st == "wait":
+                    continue
+                if _st == "tool":
+                    if AGENT_MARK_END in buf:
+                        tool = buf
+                        break
+                    continue
+                decided = True
+                yield ("t", buf)
+                buf = ""
+        finally:
+            try:
+                stream.close()
+            except Exception:
+                pass
+        if not decided and not tool:
+            if buf and _agent_scan(buf) == "tool" and AGENT_MARK_END in buf:
+                tool = buf
+            elif buf:
+                yield ("t", buf)
+        if not tool:
+            return
+        call = _agent_call(tool)
+        name = str((call or {}).get("name") or "")
+        args = (call or {}).get("args") or {}
+        try:
+            sig = name + ":" + json.dumps(args, ensure_ascii=False, sort_keys=True)[:220]
+        except Exception:
+            sig = name + ":?"
+        bad = (not call) or (name not in AGENT_TOOL_NAMES) or (sig in seen) or (step >= AGENT_MAX_STEPS)
+        if bad and spec == AGENT_SPEC_FORCE:
+            for ch in call_model_stream(turns, voice, extra, mem, atts, ""):
+                yield ("t", ch)
+            return
+        if bad:
+            turns.append({"role": "model", "text": (tool or "").strip()[:400]})
+            turns.append({"role": "user", "text": "[النظام: الأداة دي مش متاحة أو اتكررت أو خلصت الحد. ممنوع تطلب أي أداة تانية، جاوب المستخدم دلوقتي من اللي عندك.]"})
+            spec = AGENT_SPEC_FORCE
+            step += 1
+            if step > AGENT_MAX_STEPS + 2:
+                return
+            continue
+        seen.add(sig)
+        step += 1
+        yield ("s", AGENT_STATUS.get(name) or "ثواني…")
+        try:
+            res, urls = _agent_run_tool(name, args, uid)
+        except Exception as e:
+            LASTERR.append("agent-tool-" + name + ": " + str(e)[:150])
+            res, urls = "الأداة مقدرتش تنفذ الطلب دلوقتي.", []
+        if srcs is not None and urls:
+            srcs.extend(urls)
+        turns.append({"role": "model", "text": (tool or "").strip()[:400]})
+        turns.append({"role": "user", "text": "[نتيجة الأداة «" + name + "»]:\n" + (res or "مفيش نتيجة")[:2500] +
+                      "\n\nكمّل ردك للمستخدم على أساس النتيجة دي بالمصري. لو محتاج أداة تانية ابعت سطرها الأول زي ما اتفقنا، وإلا جاوب على طول من غير أي كلام عن الأدوات."})
+        if step >= AGENT_MAX_STEPS:
+            spec = AGENT_SPEC_FORCE
+
 
 def norm(x):
     x = re.sub(r"[\u064B-\u065F\u0640]", "", x)
@@ -2392,7 +2762,8 @@ def post_process(reply, settings, m):
     anim = re.search(r"\[\[ANIM:(.*?)\]\]", reply, re.S)
     use_last = "[[LAST]]" in reply
     rem = [x.strip() for x in re.findall(r"\[\[REMEMBER:(.*?)\]\]", reply, re.S)][:3]
-    clean = re.sub(r"\[\[.*?\]\]", "", reply, flags=re.S).strip()
+    clean = re.sub(r"<hh:tool>.*?</hh:tool>", "", reply, flags=re.S).strip()
+    clean = re.sub(r"\[\[.*?\]\]", "", clean, flags=re.S).strip()
     clean = _strip_foreign_scripts(clean)
     clean = _strip_placeholders(clean)
     clean = _drop_user_echo(clean, getattr(m, "text", "") or "")
@@ -2967,6 +3338,8 @@ FEATURES_LIST = """ده كل اللي اقدر اعمله، مرتب بالمج�
 
 ربط ومشاركة: قراية ايميلاتك بعد ربطها، مشاركة محادثة برابط.
 
+وكيل بيشتغل لوحده: بحدد بنفسي اللي محتاجه وانفذه خطوة خطوة — أدور على النت وأكمل على النتيجة اللي رجعت، أفتح بوابة جامعتك وأجيب الواجبات والدرجات والملفات، أقرا ايميلك، وأحفظ اللي تقوله عنك عشان أستخدمه بعدين.
+
 قول اي حاجة من دول (عربي او انجليزي، حتى لو فيها غلطات) وهفهم قصدك وانفذها على طول."""
 
 def build_grounding_extra(text, persona, skip_know=False):
@@ -3373,10 +3746,19 @@ def chat(m: Msg, request: Request):
                 _q = (turns[-1].get("text") or "") if turns else ""
                 if _uk_ctx:
                     USER_KEY.set(_uk_ctx)
+                _asrc = []
                 try:
-                    for chunk in call_model_stream(turns, m.voice, extra, mem, atts):
-                        full += chunk
-                        yield json.dumps({"t": chunk}, ensure_ascii=False) + "\n"
+                    if agent_wanted(m.text or text):
+                        for _kind, _val in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc):
+                            if _kind == "s":
+                                yield json.dumps({"s": _val}, ensure_ascii=False) + "\n"
+                            else:
+                                full += _val
+                                yield json.dumps({"t": _val}, ensure_ascii=False) + "\n"
+                    else:
+                        for chunk in call_model_stream(turns, m.voice, extra, mem, atts):
+                            full += chunk
+                            yield json.dumps({"t": chunk}, ensure_ascii=False) + "\n"
                 except Exception as e:
                     LASTERR.append("chat-stream: " + str(e)[:200])
                     _pool = ""
@@ -3393,6 +3775,8 @@ def chat(m: Msg, request: Request):
                         full = _pool if (_pool and not _is_filler(_pool, _q)) else full
                 if _is_filler(full, _q):
                     full = last_resort()
+                if _asrc:
+                    sources.extend(_asrc)
                 fout = add_sources(post_process(full, settings, m), sources)
                 fout = _attach_pdf(fout, pdf_intent, pdf_pick, extracted_docs, _gtext)
                 if job_id:
@@ -3400,7 +3784,15 @@ def chat(m: Msg, request: Request):
                 yield json.dumps({"final": fout}, ensure_ascii=False) + "\n"
             return StreamingResponse(gen(), media_type="application/x-ndjson")
         try:
-            reply = gen_reply(turns, atts, m.voice, extra, mem)
+            if agent_wanted(m.text or text):
+                _asrc2 = []
+                reply = "".join(_v for _k, _v in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc2) if _k == "t")
+                if _asrc2:
+                    sources.extend(_asrc2)
+                if not reply.strip():
+                    reply = gen_reply(turns, atts, m.voice, extra, mem)
+            else:
+                reply = gen_reply(turns, atts, m.voice, extra, mem)
         except Exception as e1:
             _e1 = str(e1)
             if any(x in _e1 for x in ("429", "RESOURCE_EXHAUSTED", "quota")) and len(get_keys()) > 1:
@@ -5379,7 +5771,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-18-13:34"
+APP_VER = "2026-12-22-07:10"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
