@@ -1387,6 +1387,7 @@ def call_model(turns, att=None, voice=False, extra="", mem=""):
 # ---------------- agent: the model picks a tool, the server runs it, the result goes back ----------------
 
 AGENT_MAX_STEPS = 3
+AGENT_LAST_RESULTS = []
 AGENT_MARK = "<hh:tool>"
 AGENT_MARK_END = "</hh:tool>"
 
@@ -1499,6 +1500,10 @@ def _agent_web_search(args, uid=""):
         LASTERR.append("agent-search: " + str(e)[:120])
     srcs, lines = [], []
     if tv:
+        try:
+            _LIVE_URLS[:] = [u for (_t, u, _c) in tv[:6]]
+        except Exception:
+            pass
         for (t, u, c) in tv[:6]:
             lines.append("- " + str(t)[:90] + " | " + u + " | " + re.sub(r"\s+", " ", str(c))[:260])
             srcs.append(str(t)[:40] + " - " + u)
@@ -1765,16 +1770,16 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             LASTERR.append("agent-tool-" + name + ": " + str(e)[:150])
             res, urls = "الأداة مقدرتش تنفذ الطلب دلوقتي.", []
         LASTERR.append("agent-res " + name + ": " + str(len(res or "")) + "ch | " + (res or "")[:100])
+        try:
+            AGENT_LAST_RESULTS.append((res or "")[:4000])
+            del AGENT_LAST_RESULTS[:-4]
+        except Exception:
+            pass
         if srcs is not None and urls:
             srcs.extend(urls)
-        ctx += ("\n[نتيجة الأداة «" + name + "» من مصدر حقيقي دلوقتي — استخدمها هي بس، وممنوع تخترع أرقام أو روابط]:\n"
+        ctx += ("\n[نتيجة أداة «" + name + "» من مصدر حقيقي دلوقتي — جاوب منها هي بس، استخدم الأرقام والمواعيد اللي فيها زي ما هي، "
+                "واذكر اسم المصدر أو رابطه، وممنوع تخترع أرقام أو روابط، وممنوع تقول مش متأكد وفيه نتيجة هنا]:\n"
                 + (res or "مفيش نتيجة")[:2200])
-        try:
-            _j = json.dumps({"name": name, "args": args}, ensure_ascii=False)[:300]
-        except Exception:
-            _j = "{}"
-        turns.append({"role": "model", "text": "<hh:tool>" + _j + "</hh:tool>"})
-        turns.append({"role": "user", "text": "[النتيجة وصلت ومكتوبة في تعليمات النظام. كمّل ردك للمستخدم على أساسها بالمصري، من غير أي كلام عن الأدوات. لو محتاج أداة تانية ابعت سطرها في أول ردك، وإلا جاوب على طول.]"})
         step += 1
         if step >= AGENT_MAX_STEPS:
             spec = AGENT_SPEC_FORCE
@@ -2841,6 +2846,14 @@ def _live_number_guard(q, reply):
                     return reply
             except Exception:
                 pass
+        try:
+            _tooltext = " ".join(AGENT_LAST_RESULTS)
+            if _tooltext:
+                for _n in re.findall(r"\d[\d,\.]{2,}", reply):
+                    if _n.strip(",. ") and _n.strip(",. ") in _tooltext:
+                        return reply
+        except Exception:
+            pass
         return "مش متأكد من الرقم ده دلوقتي، ومش عايز أقولك رقم غلط. تحب أدورلك عليه وأجيبلك مصدره؟"
     except Exception:
         return reply
@@ -3672,6 +3685,10 @@ def chat(m: Msg, request: Request):
     _uk_ctx = USER_KEY.get()
     TV_UID.set((m.user_id or "").strip()[:64])
     text = m.text.strip()[:4000]
+    try:
+        AGENT_LAST_RESULTS.clear()
+    except Exception:
+        pass
     atts = []
     _vaudio = None
     csv_parts = []
@@ -5885,7 +5902,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:04"
+APP_VER = "2026-12-22-07:08"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
