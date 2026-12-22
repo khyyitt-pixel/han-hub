@@ -1738,38 +1738,51 @@ def _agent_plan(turns, mem=""):
 
 
 def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=None):
-    """The agent loop: model asks for one tool, the server runs it, the result goes back, up to a cap.
+    """The agent loop: the model asks for one tool, the server runs it, the result goes back, up to a cap.
 
-    Yields ("s", status) while a tool runs and ("t", chunk) for reply text. Tools are capped so it
-    can never spin, and a turn that needs no tool costs no extra call."""
+    Yields ("s", status) while a tool runs and ("t", chunk) for reply text. Tool results go into the
+    system instruction, the same way the app's other grounded answers do, so the model cannot miss them."""
     step = 0
     seen = set()
     spec = AGENT_SPEC
+    ctx = ""
+
+    def _run(name, args):
+        nonlocal step, ctx, spec
+        try:
+            res, urls = _agent_run_tool(name, args, uid)
+        except Exception as e:
+            LASTERR.append("agent-tool-" + name + ": " + str(e)[:150])
+            res, urls = "الأداة مقدرتش تنفذ الطلب دلوقتي.", []
+        LASTERR.append("agent-res " + name + ": " + str(len(res or "")) + "ch | " + (res or "")[:100])
+        if srcs is not None and urls:
+            srcs.extend(urls)
+        ctx += ("\n[نتيجة الأداة «" + name + "» من مصدر حقيقي دلوقتي — استخدمها هي بس، وممنوع تخترع أرقام أو روابط]:\n"
+                + (res or "مفيش نتيجة")[:2200])
+        try:
+            _j = json.dumps({"name": name, "args": args}, ensure_ascii=False)[:300]
+        except Exception:
+            _j = "{}"
+        turns.append({"role": "model", "text": "<hh:tool>" + _j + "</hh:tool>"})
+        turns.append({"role": "user", "text": "[النتيجة وصلت ومكتوبة في تعليمات النظام. كمّل ردك للمستخدم على أساسها بالمصري، من غير أي كلام عن الأدوات. لو محتاج أداة تانية ابعت سطرها في أول ردك، وإلا جاوب على طول.]"})
+        step += 1
+        if step >= AGENT_MAX_STEPS:
+            spec = AGENT_SPEC_FORCE
+
     _plan = _agent_plan(turns, mem)
     if _plan:
         _nm = str(_plan.get("name") or "")
         _ar = _plan.get("args") or {}
         try:
-            _sig = _nm + ":" + json.dumps(_ar, ensure_ascii=False, sort_keys=True)[:220]
+            seen.add(_nm + ":" + json.dumps(_ar, ensure_ascii=False, sort_keys=True)[:200])
         except Exception:
-            _sig = _nm + ":?"
-        seen.add(_sig)
+            seen.add(_nm)
         yield ("s", AGENT_STATUS.get(_nm) or "ثواني…")
-        try:
-            _res, _urls = _agent_run_tool(_nm, _ar, uid)
-        except Exception as e:
-            LASTERR.append("agent-plan-tool-" + _nm + ": " + str(e)[:150])
-            _res, _urls = "الأداة مقدرتش تنفذ الطلب دلوقتي.", []
-        if srcs is not None and _urls:
-            srcs.extend(_urls)
-        turns.append({"role": "user", "text": "[نتيجة الأداة «" + _nm + "»]:\n" + (_res or "مفيش نتيجة")[:2500] +
-                      "\n\nجاوب المستخدم على أساس النتيجة دي بالمصري، من غير أي كلام عن الأدوات."})
-        step = 1
-        if step >= AGENT_MAX_STEPS:
-            spec = AGENT_SPEC_FORCE
+        _run(_nm, _ar)
+
     while True:
         buf, tool, decided = "", "", False
-        stream = call_model_stream(turns, voice, extra, mem, atts, spec)
+        stream = call_model_stream(turns, voice, (extra or "") + ctx, mem, atts, spec)
         try:
             for ch in stream:
                 if decided:
@@ -1808,32 +1821,19 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             sig = name + ":?"
         bad = (not call) or (name not in AGENT_TOOL_NAMES) or (sig in seen) or (step >= AGENT_MAX_STEPS)
         if bad and spec == AGENT_SPEC_FORCE:
-            for ch in call_model_stream(turns, voice, extra, mem, atts, ""):
+            for ch in call_model_stream(turns, voice, (extra or "") + ctx, mem, atts, ""):
                 yield ("t", ch)
             return
         if bad:
-            turns.append({"role": "model", "text": (tool or "").strip()[:400]})
-            turns.append({"role": "user", "text": "[النظام: الأداة دي مش متاحة أو اتكررت أو خلصت الحد. ممنوع تطلب أي أداة تانية، جاوب المستخدم دلوقتي من اللي عندك.]"})
+            LASTERR.append("agent-bad-tool: " + sig[:120])
             spec = AGENT_SPEC_FORCE
             step += 1
-            if step > AGENT_MAX_STEPS + 2:
-                return
+            turns.append({"role": "model", "text": (tool or "").strip()[:300]})
+            turns.append({"role": "user", "text": "[ممنوع تطلب أدوات تانية. جاوب المستخدم دلوقتي من اللي عندك.]"})
             continue
         seen.add(sig)
-        step += 1
         yield ("s", AGENT_STATUS.get(name) or "ثواني…")
-        try:
-            res, urls = _agent_run_tool(name, args, uid)
-        except Exception as e:
-            LASTERR.append("agent-tool-" + name + ": " + str(e)[:150])
-            res, urls = "الأداة مقدرتش تنفذ الطلب دلوقتي.", []
-        if srcs is not None and urls:
-            srcs.extend(urls)
-        turns.append({"role": "model", "text": (tool or "").strip()[:400]})
-        turns.append({"role": "user", "text": "[نتيجة الأداة «" + name + "»]:\n" + (res or "مفيش نتيجة")[:2500] +
-                      "\n\nكمّل ردك للمستخدم على أساس النتيجة دي بالمصري. لو محتاج أداة تانية ابعت سطرها الأول زي ما اتفقنا، وإلا جاوب على طول من غير أي كلام عن الأدوات."})
-        if step >= AGENT_MAX_STEPS:
-            spec = AGENT_SPEC_FORCE
+        _run(name, args)
 
 
 def norm(x):
@@ -5854,7 +5854,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-06:59"
+APP_VER = "2026-12-22-07:02"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
