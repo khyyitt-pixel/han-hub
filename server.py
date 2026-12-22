@@ -2131,7 +2131,7 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
     ctx = ""
     _utext = (turns[-1].get("text") or "") if turns else ""
     cap = AGENT_MAX_STEPS_CODE if _code_wanted(_utext) else AGENT_MAX_STEPS
-    if _app_build_wanted(_utext) and uid and not _code_run_wanted(_utext):
+    if _app_build_wanted(_utext) and uid:
         yield ("s", "بكتب التطبيق…")
         try:
             _aok, _ahtml, _aurl = _app_build(_utext, uid)
@@ -2140,7 +2140,8 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             _aok, _ahtml, _aurl = False, "", ""
         if _aok:
             yield ("s", "بنشره وبجيب اللينك…")
-            ctx += ("\n[انت كتبت تطبيق ويب كامل في ملف واحد ونشرته فعلا على استضافة حقيقية]:\n```html\n" +
+            ctx += ("\n[ممنوع تكتب أي لينك من عندك: لا localhost ولا أي دومين. اللينك الوحيد المسموح هو اللي في السطر اللي تحت.]"
+                    "\n[انت كتبت تطبيق ويب كامل في ملف واحد ونشرته فعلا على استضافة حقيقية]:\n```html\n" +
                     (_ahtml or "")[:2500] + "\n```\n[اللينك الشغال]: https://han-hub-omega.vercel.app" + _aurl +
                     "\n[قول للمستخدم ان التطبيق جاهز وشغال واديله اللينك ده بالظبط، وقول انه يقدر يفتحه من الموبايل. اعرض وصف قصير بس من غير الكود كله.]")
         else:
@@ -2154,7 +2155,8 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             LASTERR.append("code-build-crash: " + str(e)[:150])
             _ok, _code, _run, _tries = False, "", "مشغل الكود مش متاح دلوقتي.", 0
         yield ("s", "بشغله وبجرّب…")
-        ctx += ("\n[انت كتبت البرنامج ده بنفسك وشغلته على مشغل حقيقي]:\n```\n" + (_code or "")[:3000] +
+        ctx += ("\n[ممنوع تكتب أي لينك من عندك زي localhost أو أي دومين؛ مفيش سيرفر شغال غير اللي نفذناه فعلا.]"
+                "\n[انت كتبت البرنامج ده بنفسك وشغلته على مشغل حقيقي]:\n```\n" + (_code or "")[:3000] +
                 "\n```\n[نتيجة التشغيل الحقيقية]:\n" + (_run or "")[:1600])
         if _ok:
             ctx += "\n[البرنامج اشتغل بنجاح بعد " + str(_tries) + " محاولة. اعرض الكود والخرج الحقيقي في ردك، وقول انك شغلته فعلا.]"
@@ -6319,7 +6321,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-07:48"
+APP_VER = "2026-12-22-07:52"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
