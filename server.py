@@ -1916,7 +1916,10 @@ def _tool_log(uid, name, args, res, ms=0, ok=True):
             if a.get(k):
                 q = str(a.get(k))[:70]
                 break
-        body = (q + " · " if q else "") + re.sub(r"\s+", " ", str(res or ""))[:180]
+        _r = re.sub(r"[#|*`]+", " ", str(res or ""))
+        _r = re.sub(r"https?://\S+", "", _r)
+        _r = re.sub(r"\s+", " ", _r).strip()[:90]
+        body = (q + " · " if q else "") + _r
         if ms:
             body += " · " + str(int(ms)) + "ms"
         sb_req("POST", "notes", {"user_id": uid[:80], "kind": "tool", "title": str(name)[:40],
@@ -7489,7 +7492,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-23-06:35"
+APP_VER = "2026-12-23-09:40"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -8548,6 +8551,7 @@ def agent_log(request: Request, user_id: str = ""):
     rows = db_exec(lambda: sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(uid) +
                                   "&kind=eq.tool&order=created_at.desc&limit=25&select=id,title,body,status,created_at"), "toollog") or []
     out = []
+    _seen = set()
     for r in rows:
         at = str(r.get("created_at") or "")
         try:
@@ -8556,10 +8560,14 @@ def agent_log(request: Request, user_id: str = ""):
             at = _dt.fromisoformat(at.replace("Z", "+00:00")).astimezone(_ZI("Africa/Cairo")).strftime("%H:%M")
         except Exception:
             at = at[11:16]
-        out.append({"tool": TOOL_LABEL.get(str(r.get("title") or ""), str(r.get("title") or "")),
-                    "detail": str(r.get("body") or "")[:220],
-                    "ok": str(r.get("status") or "") != "err",
-                    "at": at})
+        _tool = TOOL_LABEL.get(str(r.get("title") or ""), str(r.get("title") or ""))
+        _det = str(r.get("body") or "")[:160]
+        _key = _tool + "|" + _det[:40]
+        if _key in _seen:
+            continue
+        _seen.add(_key)
+        out.append({"tool": _tool, "detail": _det,
+                    "ok": str(r.get("status") or "") != "err", "at": at})
     return {"steps": out}
 
 
