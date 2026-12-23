@@ -1420,10 +1420,11 @@ AGENT_STATUS = {
     "code_read": "براجع الكود…",
     "app_publish": "بنشر التطبيق…",
     "brief": "بجمع اللي وراك…",
+    "linkedin": "بكتب البوست…",
 }
 
 AGENT_TOOL_NAMES = ("web_search", "portal", "email", "remember", "recall", "remind",
-                    "code_write", "code_run", "code_read", "app_publish", "brief")
+                    "code_write", "code_run", "code_read", "app_publish", "brief", "linkedin")
 
 AGENT_SPEC = (
     " [وضع الوكيل] انت مش شات بس، عندك أدوات بتنفذها بنفسك وبترجعلك النتيجة. لو الطلب محتاج معلومة حقيقية من النت، "
@@ -1445,6 +1446,7 @@ AGENT_SPEC = (
     "- code_read: {\"path\":\"main.py\"} بيرجع محتوى ملف من المشروع.\n"
     "- app_publish: {\"path\":\"index.html\"} بينشر تطبيق ويب في ملف واحد وبيرجع لينك شغال يفتح في المتصفح.\n"
     "- brief: {} بيجمع اللي ورا المستخدم فعلا: واجبات ومواعيد تسليم من بوابة الجامعة، آخر إيميلاته، والتذكيرات الجاية.\n"
+    "- linkedin: {\"topic\":\"...\"} بيكتب بوست لينكد إن جاهز بالعربي عن مشروع أو موضوع، من المعلومات الحقيقية عن المستخدم.\n"
     "قواعد الكود: لو المستخدم طلب برنامج أو سكريبت أو تطبيق أو لعبة أو حاسبة، اكتب الملف الأول بـ code_write وبعدها شغله بـ code_run. "
     "لو رجع خطأ اقرا الخطأ وصلح الملف بنفسك وشغله تاني لحد ما يشتغل. متقولش ان الكود شغال قبل ما code_run يرجع نجاح. "
     "الكود لازم يكون كامل وشغال لوحده، بايثون من غير مكتبات خارجية، من غير نت، وكل النتايج تطلع بـ print. "
@@ -1454,6 +1456,7 @@ AGENT_SPEC = (
     "لازم تستخدم web_search في أي سؤال عن سعر، مواعيد، أخبار، نتايج، طقس، أو أي حاجة بتتغير، وقبل أي رقم حقيقي. "
     "أي طلب عن درجاته أو واجباته أو البوابة = portal. أي طلب عن إيميله أو رسايله = email. "
     "أي معلومة عن نفسه هو قالها وتستاهل تفضل = remember، ولو سأل انت فاكر ايه عنه = recall. "
+    "أي طلب بوست لينكد إن أو بوست عن مشروعه = linkedin، ومتقولش انك بتنشر: البوست بيتكتب وبيتنشر من حسابه هو. "
     "لو طلب تذكير استخدم remind وخلي when باللي هو قاله بالظبط (بعد ساعة، بكرة 9 الصبح، الساعة 8 بالليل). ممنوع تقول هفكرك أو هنبهك من غير ما تستخدم remind الأول: التذكير مش بيتسجل غير بالأداة. "
     "ممنوع تعتذر أو تقول مش متأكد أو تسأل المستخدم لو عايز تدور: لو محتاج معلومة من النت ابعت سطر web_search فورا وسيبك من الاعتذار. "
     "لو النتيجة فيها روابط اذكر اسم المصدر والرابط. ردك النهائي بالمصري زي عادتك من غير ما تحكي عن الخطوات. "
@@ -1471,7 +1474,7 @@ AGENT_GATE_RX = re.compile(
     r"ايميل|إيميل|ايميلات|إيميلات|ايميلاتي|إيميلاتي|ايميلي|إيميلي|بريد|رسايل|رسائل|رسائلي|mail|inbox|gmail|فكرني|افتكر|إفتكر|متنساش|احفظ|احفظلي|سجل|"
     r"search|look\s*up|latest|news|price|weather|forecast|find\s+me|google|"
     r"ورايا|وراي|اللي ورايا|عندي ايه|عندى ايه|ملخص يومي|ملخص اليوم|deadline|due\b|مستحق|امتحانات|امتحان|"
-    r"لخص|لخصها|لخصهم|لخصلي|ملخصها|ملخصهم|summarize",
+    r"لخص|لخصها|لخصهم|لخصلي|ملخصها|ملخصهم|summarize|لينكد|linkedin|بوست|post\b",
     re.I,
 )
 
@@ -1888,6 +1891,65 @@ def _agent_recall(args, uid):
     return "اللي محفوظ عن المستخدم:\n" + "\n".join(out)[:2000], []
 
 
+TOOL_LABEL = {
+    "web_search": "بحث في النت", "portal": "بوابة الجامعة", "email": "الإيميل",
+    "remember": "حفظ معلومة", "recall": "مراجعة اللي فاكره", "remind": "تذكير",
+    "code_write": "كتابة ملف", "code_run": "تشغيل كود", "code_read": "قراءة ملف",
+    "app_publish": "نشر تطبيق", "brief": "بريف اللي وراك", "linkedin": "بوست لينكد إن",
+}
+
+
+def _tool_log(uid, name, args, res, ms=0, ok=True):
+    """Every tool step is written down, so the user can see what the agent actually did."""
+    if not (uid and SB_URL):
+        return
+    try:
+        a = args if isinstance(args, dict) else {}
+        q = ""
+        for k in ("query", "kind", "mode", "path", "when", "text", "fact", "topic"):
+            if a.get(k):
+                q = str(a.get(k))[:70]
+                break
+        body = (q + " · " if q else "") + re.sub(r"\s+", " ", str(res or ""))[:180]
+        if ms:
+            body += " · " + str(int(ms)) + "ms"
+        sb_req("POST", "notes", {"user_id": uid[:80], "kind": "tool", "title": str(name)[:40],
+                                 "body": body[:400], "items": [], "status": "ok" if ok else "err"})
+    except Exception as e:
+        LASTERR.append("tlog: " + str(e)[:100])
+
+
+def _agent_linkedin(args, uid):
+    """A LinkedIn post he can publish himself: the agent writes it from what it actually knows about him."""
+    a = args if isinstance(args, dict) else {}
+    topic = str(a.get("topic") or a.get("text") or a.get("query") or "").strip()[:200]
+    if not (uid and SB_URL):
+        return "مفيش حساب مستخدم، مش هعرف أكتب بوست مخصوص ليك.", []
+    try:
+        facts = mem_facts(uid)[-14:]
+    except Exception:
+        facts = []
+    prof = ""
+    try:
+        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(uid) + "&title=eq." +
+                      urllib.parse.quote("li:" + uid) + "&select=body&limit=1") or []
+        if rows:
+            prof = str(rows[0].get("body") or "")[:300]
+    except Exception:
+        pass
+    p = ("اكتب بوست لينكد إن بالعربي عن: " + (topic or "آخر مشروع اشتغلت عليه") + ".\n"
+         "دي معلومات حقيقية عن صاحب البوست: " + (" | ".join(facts) if facts else
+         "طالب سنة تانية حاسبات وذكاء اصطناعي في MTI في القاهرة، بيبني تطبيقات عربية شغالة") + ".\n"
+         + ("لينك بروفايله: " + prof + "\n" if prof else "") +
+         "الشكل: من 4 ل 6 سطور قصيرة، أول سطر يشد، بعدها اللي اتعمله واللي اتعلمه، وآخر سطر انه بيدور على تدريب في القاهرة. "
+         "من غير لينكات، ومن غير أي رقم أو معلومة مش مكتوبة فوق، ومن غير هاشتاجات كتير (٣ بالكتير). اكتب البوست بس من غير أي كلام قبله.")
+    txt = _agent_llm(p, 700)
+    if not txt:
+        return "مقدرتش أكتب البوست دلوقتي، جرّب تاني بعد شوية.", []
+    return ("البوست الجاهز:\n" + txt[:1600] +
+            "\n\n(انسخه وانشره من حسابك — أنا بكتب بس، مش بدخل حسابك ومش بنشر مكانك.)"), []
+
+
 def _agent_run_tool(name, args, uid):
     if name == "web_search":
         return _agent_web_search(args, uid)
@@ -1911,6 +1973,8 @@ def _agent_run_tool(name, args, uid):
         return _app_publish_tool(args, uid)
     if name == "brief":
         return _agent_brief(args, uid)
+    if name == "linkedin":
+        return _agent_linkedin(args, uid)
     return "أداة مش معروفة.", []
 
 
@@ -2646,12 +2710,16 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             ctx += ("\n[محاولة استخدام أداة «" + str(name) + "» في مسار الإيميل اتلغت. المسار ده قراءة وتلخيص بس. "
                     "ممنوع تحاول تاني، ولخص من نص الإيميل نفسه.]")
             return
+        _t0 = time.time()
+        _tok_ok = True
         try:
             res, urls = _agent_run_tool(name, args, uid)
         except Exception as e:
             LASTERR.append("agent-tool-" + name + ": " + str(e)[:150])
             res, urls = "الأداة مقدرتش تنفذ الطلب دلوقتي.", []
+            _tok_ok = False
         LASTERR.append("agent-res " + name + ": " + str(len(res or "")) + "ch | " + (res or "")[:100])
+        _tool_log(uid, name, args, res, (time.time() - _t0) * 1000, _tok_ok)
         if name == "email":
             _allow["tools"] = MAIL_PATH_TOOLS
         if name in ("email", "portal") and str(res or "").startswith(("المستخدم مش رابط إيميله", "مفيش حساب مستخدم")):
@@ -3301,10 +3369,103 @@ def voice_get(request: Request, user_id: str = "", aid: str = ""):
 
 
 def db_save_mem(user_id, facts):
-    if not user_id or not SB_URL:
-        return
     for f in (facts or [])[:3]:
-        db_exec(lambda: sb_req("POST", "memories", {"user_id": user_id[:80], "fact": f[:300], "ts": int(time.time())}), "savemem")
+        mem_add(user_id, f)
+
+
+# ---- long-term memory: one fact once, readable and forgettable by the user ----
+MEM_MAX = 60
+
+
+def _mem_key(x):
+    try:
+        x = norm(str(x or ""))
+    except Exception:
+        x = str(x or "")
+    return re.sub(r"[^\w\u0600-\u06FF]+", " ", x).strip().lower()
+
+
+def mem_facts(user_id, limit=200):
+    if not (user_id and SB_URL):
+        return []
+    rows = db_exec(lambda: sb_req("GET", "memories?user_id=eq." + urllib.parse.quote(user_id) +
+                                  "&order=ts.asc&limit=" + str(int(limit)) + "&select=fact,ts"), "memfacts") or []
+    out = []
+    for r in rows:
+        f = str(r.get("fact") or "").strip()
+        if f:
+            out.append(f)
+    return out
+
+
+def mem_add(user_id, fact):
+    """Save one durable fact about the user, once. The same thing said twice is stored once."""
+    fact = re.sub(r"\s+", " ", str(fact or "")).strip()[:300]
+    if not (user_id and SB_URL and fact):
+        return False
+    k = _mem_key(fact)
+    if not k:
+        return False
+    have = mem_facts(user_id)
+    for f in have:
+        k2 = _mem_key(f)
+        if not k2:
+            continue
+        if k2 == k or (len(k2) > 12 and (k2 in k or k in k2)):
+            return False
+    if db_exec(lambda: sb_req("POST", "memories", {"user_id": user_id[:80], "fact": fact, "ts": int(time.time())}), "memadd") is None:
+        return False
+    if len(have) >= MEM_MAX:
+        for f in have[:len(have) - MEM_MAX + 1]:
+            try:
+                sb_req("DELETE", "memories?user_id=eq." + urllib.parse.quote(user_id) + "&fact=eq." + urllib.parse.quote(f))
+            except Exception:
+                pass
+    return True
+
+
+def mem_forget(user_id, fact="", everything=False):
+    if not (user_id and SB_URL):
+        return 0
+    try:
+        if everything:
+            sb_req("DELETE", "memories?user_id=eq." + urllib.parse.quote(user_id))
+            return -1
+        f = str(fact or "").strip()[:300]
+        if not f:
+            return 0
+        sb_req("DELETE", "memories?user_id=eq." + urllib.parse.quote(user_id) + "&fact=eq." + urllib.parse.quote(f))
+        return 1
+    except Exception as e:
+        LASTERR.append("memforget: " + str(e)[:120])
+        return 0
+
+
+_MEM_RX = re.compile(r"(اسمي|اسمى|بدرس|ادرس|أدرس|بتعلم|ساكن|تخصصي|تخصصى|بشتغل|بفضل|بحب|مش بحب|مش بطيق|"
+                     r"مواعيدي|امتحاناتي|مشروعي|هدفي|بخطط|عندي|بستعمل|بستخدم)", re.I)
+
+
+def _mem_autocapture(uid, text, already=None):
+    """A durable fact the user states about himself is kept even when the model does not call remember."""
+    try:
+        t = re.sub(r"\s+", " ", str(text or "")).strip()
+        if not (uid and 6 <= len(t) <= 400):
+            return
+        if t.endswith(("\u061f", "?")):
+            return
+        for w in ("انت ", "انتي ", "هو ", "هي ", "هل ", "ايه ", "إيه ", "مين ", "فين ", "امتى ", "إمتى ", "ازاي ", "إزاي "):
+            if t.startswith(w):
+                return
+        if not _MEM_RX.search(t):
+            return
+        kt = _mem_key(t)
+        for f in (already or []):
+            kf = _mem_key(f)
+            if kf and kt and kf in kt:
+                return
+        mem_add(uid, "المستخدم: " + t[:240])
+    except Exception as e:
+        LASTERR.append("memauto: " + str(e)[:120])
 
 def db_load_mem(user_id):
     if not user_id or not SB_URL:
@@ -3903,6 +4064,10 @@ def post_process(reply, settings, m):
         db_save_msg(m.user_id, "model", clean)
         if rem:
             db_save_mem(m.user_id, rem)
+        try:
+            _mem_autocapture(m.user_id, getattr(m, "text", "") or "", rem)
+        except Exception as _me:
+            LASTERR.append("memauto-call: " + str(_me)[:120])
         try:
             push_reply(m.user_id, clean)
         except Exception:
@@ -5404,11 +5569,6 @@ def _owner_ids():
     return out
 
 
-# Temporary verification account. It only lets that one uid link its own mailbox, and only the holder
-# of its session key can act as it. Remove this tuple when Anwar reviews the mail feature himself.
-MAIL_LINK_TEST_UIDS = ("probe-live-73e234cb",)
-
-
 def _mail_open_for(uid):
     """Mail linking belongs to the app's owner. The uid must already be proven by _authed_uid;
     this never trusts an id it was handed. With no owner configured there is no owner gate to
@@ -5423,11 +5583,32 @@ def _mail_open_for(uid):
 
 
 def _mail_link_allowed(uid):
-    """Who may connect a mailbox at all: the owner, or a named verification account. Nobody else."""
+    """Any user may connect their own mailbox now: the owner decided it. The uid here is always one
+    this request proved with its own session key (_authed_uid), never an id it was handed, and the
+    Google consent step is what proves the mailbox belongs to that person. A caller with no proven
+    session gets nothing."""
     u = (uid or "").strip()
     if not u:
         return False
-    return bool(_mail_open_for(u) or u in MAIL_LINK_TEST_UIDS)
+    return True
+
+
+_MAIL_TRIES = {}
+
+
+def _mail_rate_ok(ip, limit=12, window=3600):
+    """A stranger cannot start unlimited consent flows from one address."""
+    try:
+        now = time.time()
+        lst = [t for t in _MAIL_TRIES.get(ip, []) if now - t < window]
+        if len(lst) >= limit:
+            _MAIL_TRIES[ip] = lst
+            return False
+        lst.append(now)
+        _MAIL_TRIES[ip] = lst
+        return True
+    except Exception:
+        return True
 
 
 @app.get("/connect/mail-open")
@@ -5578,6 +5759,13 @@ def connect_health():
 
 @app.post("/connect/begin")
 def connect_begin(request: Request, b: dict = Body(...)):
+    try:
+        _ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip() or
+               (request.client.host if request.client else "") or "x")
+        if not _mail_rate_ok(_ip):
+            return JSONResponse({"ok": False, "error": "too_many"}, status_code=429)
+    except Exception:
+        pass
     user_id, provider = _authed_uid(request, b.get("user_id")), (b.get("provider") or "").strip()
     if not user_id:
         return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
@@ -7265,7 +7453,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-22-06:10"
+APP_VER = "2026-12-23-05:40"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -8284,6 +8472,130 @@ def pdf_download(tok: str = ""):
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
     })
+
+@app.get("/mem/list")
+def mem_list(request: Request, user_id: str = ""):
+    uid = _authed_uid(request, user_id)
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    return {"facts": mem_facts(uid)[-60:]}
+
+
+@app.post("/mem/add")
+def mem_add_ep(request: Request, b: dict = Body(...)):
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    f = str(b.get("fact") or "").strip()
+    if not f:
+        return {"ok": False}
+    return {"ok": bool(mem_add(uid, f))}
+
+
+@app.post("/mem/forget")
+def mem_forget_ep(request: Request, b: dict = Body(...)):
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    if b.get("all"):
+        mem_forget(uid, everything=True)
+        return {"ok": True}
+    mem_forget(uid, str(b.get("fact") or ""))
+    return {"ok": True}
+
+
+@app.get("/agent/log")
+def agent_log(request: Request, user_id: str = ""):
+    uid = _authed_uid(request, user_id)
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    rows = db_exec(lambda: sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(uid) +
+                                  "&kind=eq.tool&order=created_at.desc&limit=25&select=id,title,body,status,created_at"), "toollog") or []
+    out = []
+    for r in rows:
+        at = str(r.get("created_at") or "")
+        try:
+            from datetime import datetime as _dt
+            from zoneinfo import ZoneInfo as _ZI
+            at = _dt.fromisoformat(at.replace("Z", "+00:00")).astimezone(_ZI("Africa/Cairo")).strftime("%H:%M")
+        except Exception:
+            at = at[11:16]
+        out.append({"tool": TOOL_LABEL.get(str(r.get("title") or ""), str(r.get("title") or "")),
+                    "detail": str(r.get("body") or "")[:220],
+                    "ok": str(r.get("status") or "") != "err",
+                    "at": at})
+    return {"steps": out}
+
+
+@app.post("/li/profile")
+def li_profile(request: Request, b: dict = Body(...)):
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    url = str(b.get("url") or "").strip()[:300]
+    if url and not re.match(r"^https?://([a-z0-9-]+\.)?linkedin\.com/", url, re.I):
+        return {"ok": False, "error": "bad_url"}
+    title = "li:" + uid
+    try:
+        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(uid) + "&title=eq." +
+                      urllib.parse.quote(title) + "&select=id&limit=1") or []
+        if rows:
+            sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(rows[0].get("id") or "")), {"body": url})
+        else:
+            sb_req("POST", "notes", {"user_id": uid[:80], "kind": "profile", "title": title, "body": url, "items": []})
+    except Exception as e:
+        LASTERR.append("liprofile: " + str(e)[:120])
+        return {"ok": False}
+    return {"ok": True}
+
+
+@app.post("/li/draft")
+def li_draft(request: Request, b: dict = Body(...)):
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    topic = str(b.get("topic") or "")[:200]
+    res, _u = _agent_linkedin({"topic": topic}, uid)
+    _tool_log(uid, "linkedin", {"topic": topic[:70]}, res, 0, not res.startswith("مقدرتش"))
+    return {"text": res}
+
+
+SUPPORT_EMAIL = (os.environ.get("SUPPORT_EMAIL", "") or "").strip()
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy():
+    contact = ("<p dir=\"ltr\" style=\"text-align:center\"><a href=\"mailto:" + SUPPORT_EMAIL + "\">" + SUPPORT_EMAIL + "</a></p>"
+               if SUPPORT_EMAIL else "")
+    html = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>سياسة الخصوصية — HanHub</title>
+<style>body{background:#0a0b10;color:#ecebe6;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:760px;margin:0 auto;padding:22px;line-height:1.9}
+h1{color:#f2d77c;font-size:22px}h2{color:#f2d77c;font-size:16px;margin-top:22px}a{color:#f2d77c}
+.en{direction:ltr;text-align:left;border-top:1px solid #2a2a33;margin-top:26px;padding-top:14px;color:#cbbf9e;font-size:13.5px}</style></head><body>
+<h1>سياسة الخصوصية — HanHub</h1>
+<p>HanHub تطبيق مساعد شخصي مجاني. الصفحة دي بتشرح بالظبط ايه البيانات اللي بتتخزن، وليه، وانت تقدر تمسحها امتى.</p>
+<h2>١. ايه اللي بناخده</h2>
+<p>• <b>قراءة الإيميل</b>: لما انت تربط إيميلك بنفسك من زرار «سجّل بحساب جوجل»، بناخد إذن قراءة بس (gmail.readonly) عشان نقرا ونلخص رسايلك. مش بنبعت ومش بنرد ومش بنمسح حاجة من إيميلك.<br>
+• <b>المحادثة</b>: الرسايل اللي بتكتبها في التطبيق بتتخزن في حسابك عشان ترجع تلاقي المحادثة.<br>
+• <b>الذاكرة</b>: الحاجات اللي بتقولها عن نفسك (اسمك، دراستك، تفضيلاتك) بتتخزن عشان التطبيق يفتكرها، وتقدر تشوفها وتشيل أي حاجة منها في أي وقت.<br>
+• <b>بوابة الجامعة</b>: لو ربطتها، بيانات الدخول بتتخزن مشفّرة، والقراءة بس (واجبات ودرجات).</p>
+<h2>٢. بنستخدمها في ايه</h2>
+<p>بس عشان نرد على طلبك: تلخيص إيميلاتك، تنظيم واجباتك ومواعيدك، وتذكيراتك. مفيش استخدام تاني.</p>
+<h2>٣. بنشاركها مع مين</h2>
+<p>مع حد. مفيش بيع بيانات ومفيش إعلانات ومفيش مشاركة مع أي طرف تالت غير مزودي الخدمة اللي بيشغلوا التطبيق نفسه (استضافة وأرشيف قاعدة بيانات) واللي بيشتغلوا بصلاحية محدودة.</p>
+<h2>٤. التخزين والأمان</h2>
+<p>البيانات بتتخزن في قاعدة بيانات محمية، وتوكن جوجل بيتخزن مشفّر. كل حساب بيشوف بياناته هو بس: مفيش مستخدم يقدر يقرا إيميل أو محادثة أو ذاكرة حساب تاني.</p>
+<h2>٥. الحذف</h2>
+<p>من داخل التطبيق: زرار «فك الربط» بيمسح التوكن والوصول لإيميلك فورًا، وزرار «مسح المحادثة» بيمسح المحادثة من حسابك، وقسم الذاكرة بيمسح اللي فاكره عنك. تقدر كمان تطلب مسح كل حاجة.</p>
+<h2>٦. الأطفال</h2>
+<p>التطبيق مش موجّه لأطفال أقل من ١٣ سنة.</p>
+<h2>٧. التواصل</h2>
+""" + contact + """
+<div class="en"><h2>Privacy Policy (English summary)</h2>
+<p>HanHub is a free personal assistant app. When you connect your own mailbox with the "Sign in with Google" button we request read-only Gmail access (gmail.readonly) solely to read and summarize your messages; we never send, reply or delete mail. Chat messages, a small memory of facts you tell the app, and encrypted university-portal credentials are stored to run the service. Data is never sold or shared with third parties beyond the hosting and database providers. Each account can only read its own data. You can disconnect your mailbox, clear the chat and delete remembered facts inside the app at any time. Not intended for children under 13.</p></div>
+</body></html>"""
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
 
 @app.get("/version")
 def version():

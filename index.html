@@ -2067,5 +2067,93 @@ else if(h>=21||h<5){r.setProperty("--gold","#b89a5e");r.setProperty("--gold2","#
 })();
 
 </script>
-<style>.tx{white-space:pre-wrap;direction:rtl;text-align:right;unicode-bidi:plaintext;overflow-wrap:anywhere;word-break:normal}.tx .mdp,.tx .mdh,.tx .mdl li,.tx .mdq{white-space:pre-wrap}.tx a{direction:ltr;unicode-bidi:isolate;word-break:break-all;overflow-wrap:anywhere;display:inline}.tx bdi{direction:ltr;unicode-bidi:isolate}</style></body>
+<style>.tx{white-space:pre-wrap;direction:rtl;text-align:right;unicode-bidi:plaintext;overflow-wrap:anywhere;word-break:normal}.tx .mdp,.tx .mdh,.tx .mdl li,.tx .mdq{white-space:pre-wrap}.tx a{direction:ltr;unicode-bidi:isolate;word-break:break-all;overflow-wrap:anywhere;display:inline}.tx bdi{direction:ltr;unicode-bidi:isolate}</style>
+<script>(function(){
+try{
+var cl=document.getElementById("cl");if(!cl||!cl.parentElement)return;
+function el(t,st,x){var d=document.createElement(t);if(st)d.style.cssText=st;if(x!=null)d.textContent=x;return d}
+function api(p,m,b){return fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json","x-nk":(window.hhnk?window.hhnk():"")},body:b?JSON.stringify(b):undefined}).then(function(r){return r.json()})}
+function uid(){try{return window.hhUid?window.hhUid():(localStorage.getItem("uid")||"")}catch(e){return ""}}
+function say(t){try{if(typeof toast==="function")return toast(t)}catch(e){}}
+function box(){return el("div","background:#14141c;border:1px solid #6b5a22;border-radius:14px;padding:12px;margin-top:8px;max-width:520px;max-height:65vh;overflow-y:auto;font-size:12.5px;line-height:1.9;color:#cbbf9e")}
+function head(t){return el("div","font-size:14px;color:#f2d77c;font-weight:700;margin-bottom:4px",t)}
+function btn(t){return el("button","width:100%;padding:11px;border-radius:12px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:13px;font-weight:700;cursor:pointer;margin-top:6px",t)}
+function inp(ph){var i=el("input","width:100%;box-sizing:border-box;padding:9px;border-radius:10px;border:1px solid #3a3322;background:#0d0d12;color:#f2d77c;font-size:12.5px;margin-top:8px");i.placeholder=ph||"";return i}
+var live={};
+function mount(key,title,build){
+  var b=btn(title);
+  b.onclick=function(){
+    if(live[key]){try{live[key].remove()}catch(e){}live[key]=null;return}
+    Object.keys(live).forEach(function(k){try{if(live[k])live[k].remove()}catch(e){}live[k]=null});
+    var p=box();live[key]=p;cl.parentElement.appendChild(p);p.appendChild(head(title));
+    try{build(p)}catch(e){p.appendChild(el("div","color:#e08a8a","حصلت مشكلة، اقفل وافتح تاني."))}
+  };
+  cl.parentElement.appendChild(b);
+}
+
+mount("mem","🧠 اللي فاكره عنك",function(p){
+  p.appendChild(el("div","color:#9a8f6f;margin-bottom:8px","بستخدم الحاجات دي في كل كلامنا عشان مش تحتاج تعيدها. شيل أي حاجة مش عايزني أفتكرها."));
+  var list=el("div","");p.appendChild(list);
+  function load(){
+    list.textContent="بجيب اللي فاكره…";
+    api("/mem/list?user_id="+encodeURIComponent(uid())).then(function(j){
+      list.textContent="";
+      var f=(j&&j.facts)||[];
+      if(!f.length){list.appendChild(el("div","color:#9a8f6f","لسه مش فاكر حاجة عنك."));return}
+      f.slice().reverse().forEach(function(txt){
+        var row=el("div","display:flex;gap:8px;align-items:flex-start;border-bottom:1px solid #22222b;padding:6px 0");
+        row.appendChild(el("div","flex:1;word-break:break-word",txt));
+        var x=el("button","padding:2px 8px;border-radius:8px;border:1px solid #5a2a2a;background:transparent;color:#e08a8a;font-size:12px;cursor:pointer","✕");
+        x.onclick=function(){api("/mem/forget","POST",{user_id:uid(),fact:txt}).then(load)};
+        row.appendChild(x);list.appendChild(row);
+      });
+    }).catch(function(){list.textContent="مش قادر أجيب الذاكرة دلوقتي."});
+  }
+  load();
+  var i=inp("اكتب حاجة عايزني أفتكرها");p.appendChild(i);
+  var a=btn("احفظها");a.onclick=function(){var v=(i.value||"").trim();if(!v)return;api("/mem/add","POST",{user_id:uid(),fact:v}).then(function(){i.value="";load()})};
+  p.appendChild(a);
+});
+
+mount("log","🧭 سجل خطواتي",function(p){
+  p.appendChild(el("div","color:#9a8f6f;margin-bottom:8px","كل أداة بستخدمها بتتسجل هنا — تشوف بنفسك أنا عملت ايه وامتى."));
+  var list=el("div","");p.appendChild(list);
+  api("/agent/log?user_id="+encodeURIComponent(uid())).then(function(j){
+    var s=(j&&j.steps)||[];
+    if(!s.length){list.appendChild(el("div","color:#9a8f6f","مفيش خطوات لسه."));return}
+    s.forEach(function(x){
+      var row=el("div","border-bottom:1px solid #22222b;padding:6px 0");
+      row.appendChild(el("div","color:"+(x.ok?"#9fd39f":"#e08a8a")+";font-weight:700",(x.ok?"✓ ":"✕ ")+(x.tool||"")+" · "+(x.at||"")));
+      row.appendChild(el("div","color:#9a8f6f;font-size:11.5px;word-break:break-word",x.detail||""));
+      list.appendChild(row);
+    });
+  }).catch(function(){list.textContent="مش قادر أجيب السجل دلوقتي."});
+});
+
+mount("li","💼 لينكد إن",function(p){
+  p.appendChild(el("div","color:#9a8f6f;margin-bottom:8px","أنا بكتب البوست، وانت بتنشره من حسابك. مش بدخل حسابك ومش بنشر مكانك."));
+  var pf=inp("لينك بروفايلك على لينكد إن (اختياري)");pf.dir="ltr";p.appendChild(pf);
+  var sp=btn("احفظ اللينك");sp.onclick=function(){api("/li/profile","POST",{user_id:uid(),url:(pf.value||"").trim()}).then(function(j){say(j&&j.ok?"حفظت اللينك ✅":"اللينك مش شكله لينكد إن")})};
+  p.appendChild(sp);
+  var tp=inp("عن ايه البوست؟ (مثلاً: تطبيق هان هَب)");p.appendChild(tp);
+  var out=el("textarea","width:100%;box-sizing:border-box;min-height:150px;margin-top:8px;padding:10px;border-radius:10px;border:1px solid #3a3322;background:#0d0d12;color:#ecebe6;font-size:12.5px;line-height:1.9;display:none");
+  var go=btn("اكتب البوست");go.onclick=function(){
+    go.disabled=true;go.textContent="بكتب…";
+    api("/li/draft","POST",{user_id:uid(),topic:(tp.value||"").trim()}).then(function(j){
+      go.disabled=false;go.textContent="اكتب البوست";
+      out.style.display="block";out.value=((j&&j.text)||"").replace(/^البوست الجاهز:\s*/,"");try{out.scrollIntoView({block:"nearest"})}catch(e){}
+    }).catch(function(){go.disabled=false;go.textContent="اكتب البوست";say("مش قادر أكتب دلوقتي")});
+  };
+  p.appendChild(go);p.appendChild(out);
+  var cp=btn("انسخ البوست");cp.onclick=function(){try{out.select();document.execCommand("copy");say("اتنسخ ✅")}catch(e){}};
+  p.appendChild(cp);
+  var ln=el("a","display:block;text-align:center;margin-top:8px;padding:10px;border-radius:10px;border:1px solid #6b5a22;color:#f2d77c;text-decoration:none;font-size:12.5px","افتح لينكد إن وانشره");
+  ln.href="https://www.linkedin.com/feed/?shareActive=true";ln.target="_blank";ln.rel="noopener";p.appendChild(ln);
+});
+
+var pv=el("a","display:block;text-align:center;margin:10px 0;font-size:11.5px;color:#9a8f6f;text-decoration:none","سياسة الخصوصية");
+pv.href="/privacy";pv.target="_blank";pv.rel="noopener";cl.parentElement.appendChild(pv);
+}catch(e){}
+})();</script>
+</body>
 </html>
