@@ -1484,6 +1484,12 @@ CODE_GATE_RX = re.compile(
     re.I)
 
 
+def _li_wanted(text):
+    """A LinkedIn post request: it needs the linkedin tool, never the app builder."""
+    t = (text or "").lower()
+    return (("لينكد" in t) or ("linkedin" in t)) and (("بوست" in t) or ("منشور" in t) or ("post" in t))
+
+
 def _code_wanted(text):
     try:
         t = (text or "").strip()
@@ -2664,13 +2670,17 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
     ctx = ""
     _utext = (turns[-1].get("text") or "") if turns else ""
     cap = AGENT_MAX_STEPS_CODE if _code_wanted(_utext) else AGENT_MAX_STEPS
-    if _app_build_wanted(_utext) and uid:
+    _li_turn = bool(uid and _li_wanted(_utext))
+    if _li_turn:
+        cap = AGENT_MAX_STEPS
+    if (not _li_turn) and _app_build_wanted(_utext) and uid:
         yield ("s", "بكتب التطبيق…")
         try:
             _aok, _ahtml, _aurl = _app_build(_utext, uid)
         except Exception as e:
             LASTERR.append("app-build-crash: " + str(e)[:150])
             _aok, _ahtml, _aurl = False, "", ""
+        _tool_log(uid, "app_publish", {"text": _utext[:60]}, ("نشر تطبيق: " + (_aurl or "")) if _aok else "النشر فشل", 0, bool(_aok))
         if _aok:
             yield ("s", "بنشره وبجيب اللينك…")
             if meta is not None:
@@ -2682,7 +2692,7 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
         else:
             ctx += "\n[مقدرتش أبني التطبيق أو أنشره المرة دي. قول للمستخدم بصراحة ان النشر مش ناجح دلوقتي ومتقولش ان فيه لينك.]"
         spec = AGENT_SPEC_FORCE
-    elif _code_build_wanted(_utext) and uid:
+    elif (not _li_turn) and _code_build_wanted(_utext) and uid:
         yield ("s", "بكتب البرنامج…")
         try:
             _ok, _code, _run, _tries = _code_build(_utext, uid)
@@ -2690,6 +2700,7 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             LASTERR.append("code-build-crash: " + str(e)[:150])
             _ok, _code, _run, _tries = False, "", "مشغل الكود مش متاح دلوقتي.", 0
         yield ("s", "بشغله وبجرّب…")
+        _tool_log(uid, "code_run", {"text": _utext[:60]}, ("اشتغل بعد " + str(_tries) + " محاولة") if _ok else "لسه فيه خطأ", 0, bool(_ok))
         ctx += ("\n[ممنوع تكتب أي لينك من عندك زي localhost أو أي دومين؛ مفيش سيرفر شغال غير اللي نفذناه فعلا.]"
                 "\n[انت كتبت البرنامج ده بنفسك وشغلته على مشغل حقيقي]:\n```\n" + (_code or "")[:3000] +
                 "\n```\n[نتيجة التشغيل الحقيقية]:\n" + (_run or "")[:1600])
@@ -2742,7 +2753,9 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
     # These three are decided here, before the planner: a wrong planner answer must not be able to
     # turn a mail summary into an answer about files, or an assignment into a search.
     _forced = None
-    if (uid and _mail_context_recent(turns) and
+    if uid and _li_turn:
+        _forced = {"name": "linkedin", "args": {"topic": _utext[:200]}}
+    elif (uid and _mail_context_recent(turns) and
             re.match(r"^\s*(?:لخص|لخصها|لخصهم|لخصلي|ملخص|summarize)(?:ها|هم|هم\s*كلهم|ها\s*كلها)?\s*(?:كلها|كلهم|الإيميلات|الايميلات|الرسايل)?\s*[.؟!]*\s*$", _utext or "", re.I)):
         # Only when this conversation just showed mail: a bare «لخصها» must not open his inbox.
         _forced = {"name": "email", "args": {"mode": "summary"}}
@@ -7453,7 +7466,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-23-05:40"
+APP_VER = "2026-12-23-05:55"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
