@@ -7196,6 +7196,29 @@ def published_app(slug: str):
     return HTMLResponse(rows[0].get("body") or "")
 
 
+@app.delete("/a/{slug}")
+def published_app_delete(slug: str, request: Request, user_id: str = ""):
+    """Only the account that published a page can remove it."""
+    uid = _authed_uid(request, user_id)
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    slug = re.sub(r"[^A-Za-z0-9]", "", slug or "")[:24]
+    if not slug:
+        return {"ok": False}
+    try:
+        rows = sb_req("GET", "notes?kind=eq.project&title=eq." + urllib.parse.quote("publish:" + slug) +
+                      "&select=id,user_id&limit=1") or []
+        if not rows:
+            return {"ok": False, "error": "not_found"}
+        if str(rows[0].get("user_id") or "") != uid:
+            return JSONResponse(NOTES_DENIED, status_code=403)
+        sb_req("DELETE", "notes?id=eq." + urllib.parse.quote(str(rows[0].get("id") or "")))
+        return {"ok": True, "deleted": slug}
+    except Exception as e:
+        LASTERR.append("app-del: " + str(e)[:120])
+        return {"ok": False}
+
+
 @app.get("/s/{sid}", response_class=HTMLResponse)
 def share_page(sid: str):
     try:
@@ -7466,7 +7489,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-23-06:10"
+APP_VER = "2026-12-23-06:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -8579,7 +8602,7 @@ SUPPORT_EMAIL = (os.environ.get("SUPPORT_EMAIL", "") or "").strip()
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy():
     contact = ("<p dir=\"ltr\" style=\"text-align:center\"><a href=\"mailto:" + SUPPORT_EMAIL + "\">" + SUPPORT_EMAIL + "</a></p>"
-               if SUPPORT_EMAIL else "")
+               if SUPPORT_EMAIL else "<p>وسيلة التواصل هتتضاف هنا قريبًا.</p>")
     html = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>سياسة الخصوصية — HanHub</title>
 <style>body{background:#0a0b10;color:#ecebe6;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:760px;margin:0 auto;padding:22px;line-height:1.9}
