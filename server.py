@@ -3531,7 +3531,9 @@ class PushSub(BaseModel):
     sub: dict = {}
 
 @app.post("/push-sub")
-def push_sub(p: PushSub):
+def push_sub(p: PushSub, request: Request):
+    if not _authed_uid(request, p.user_id):
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
     try:
         _ep = (p.sub or {}).get("endpoint", "")
         if _ep:
@@ -5169,6 +5171,7 @@ VOICES = {"f": "Kore", "m": "Charon"}
 class TTSReq(BaseModel):
     text: str
     voice: str = "f"
+    user_id: str = ""
 
 def _pcm_to_wav(pcm, rate=24000, target=0.84, fade_ms=8):
     """16-bit PCM -> WAV with real headroom and clean edges.
@@ -5223,11 +5226,15 @@ def provider_gemerr(request: Request):
 
 
 @app.get("/provider")
-def provider_info():
+def provider_info(request: Request):
+    if not _diag_ok(request):
+        return JSONResponse({"ok": False}, status_code=403)
     return provider_status()
 
 @app.get("/provider/test")
-def provider_test(keys: int = 0, models: int = 0):
+def provider_test(request: Request, keys: int = 0, models: int = 0):
+    if not _diag_ok(request):
+        return JSONResponse({"ok": False}, status_code=403)
     out = {}
     for nm in ("groq", "openrouter", "cerebras", "mistral"):
         p = PROVIDERS.get(nm)
@@ -5262,7 +5269,9 @@ def provider_test(keys: int = 0, models: int = 0):
     return out
 
 @app.post("/tts")
-def tts(r: TTSReq):
+def tts(r: TTSReq, request: Request):
+    if not _authed_uid(request, r.user_id):
+        return JSONResponse({"error": "not_authenticated"}, status_code=403)
     VOICE = VOICES.get(r.voice, VOICES["f"])
     txt = re.sub(r"[*_`#>]+", "", r.text).strip()[:600]
     if not txt:
@@ -5300,6 +5309,7 @@ IMG_MODELS = ["gemini-2.5-flash-image", "gemini-3.1-flash-image", "gemini-3.1-fl
 class ImgReq(BaseModel):
     prompt: str
     images: list[Att] = []
+    user_id: str = ""
 
 def gemini_image(prompt, parts=None):
     """Text (and optional reference images) to one still. Returns (img_dict, err)."""
@@ -5327,7 +5337,9 @@ def gemini_image(prompt, parts=None):
 
 
 @app.post("/image")
-def image(r: ImgReq):
+def image(r: ImgReq, request: Request):
+    if not _authed_uid(request, r.user_id):
+        return JSONResponse({"error": "not_authenticated"}, status_code=403)
     parts = []
     for f in r.images[:3]:
         try:
@@ -5432,10 +5444,13 @@ def one_frame(prompt, seed):
 class AnimReq(BaseModel):
     prompt: str
     frames: int = 3
+    user_id: str = ""
 
 
 @app.post("/animate")
-def animate(r: AnimReq):
+def animate(r: AnimReq, request: Request):
+    if not _authed_uid(request, r.user_id):
+        return JSONResponse({"error": "not_authenticated"}, status_code=403)
     t0 = time.time()
     base = (r.prompt or "").strip()[:800]
     if not base:
@@ -5573,6 +5588,19 @@ def _authed_uid(request, supplied=""):
         return u if _nk_ok(u, request.headers.get("x-nk", "")) else ""
     except Exception:
         return ""
+
+
+def _diag_ok(request):
+    """Internal diagnostics belong to the owner: the owner key, or the owner's uid with its session key."""
+    try:
+        k = (request.headers.get("x-owner-key", "") or request.query_params.get("k", "") or "").strip()
+        envk = (os.environ.get("OWNER_LIST_KEY", "") or os.environ.get("TICK_SECRET", "")).strip()
+        if envk and len(envk) >= 16 and k and secrets.compare_digest(k, envk):
+            return True
+        u = _authed_uid(request, request.query_params.get("user_id", ""))
+        return bool(u and OWNER_UID and u == OWNER_UID)
+    except Exception:
+        return False
 
 
 def _owner_ids():
@@ -6412,7 +6440,9 @@ def proact_state_set(request: Request, b: dict = Body(...)):
 
 
 @app.get("/diag/proact")
-def diag_proact():
+def diag_proact(request: Request):
+    if not _diag_ok(request):
+        return JSONResponse({"ok": False}, status_code=403)
     out = {"push_users": 0, "owner_push": False, "vapid": bool(VAPID_PRIV and SB_URL)}
     try:
         rows = sb_req("GET", "push_subs?select=user_id&limit=300") or []
@@ -6554,8 +6584,10 @@ def owner_err(request: Request, user_id: str = "", k: str = ""):
     return {"ok": True, "err": [str(x)[:220] for x in list(LASTERR)[-25:]]}
 
 @app.get("/diag/tavily")
-def diag_tavily():
+def diag_tavily(request: Request):
     """Read-only: counts only, no secrets, no user data. Per server instance, resets on restart."""
+    if not _diag_ok(request):
+        return JSONResponse({"ok": False}, status_code=403)
     return {"cap_per_browser_per_day": TV_DAILY_CAP, "key_set": bool(TAVILY_KEY), "db_set": bool(SB_URL), "diag": TV_DIAG}
 
 @app.get("/stats")
@@ -6997,7 +7029,7 @@ def clear_chat(request: Request, b: dict = Body(...)):
 @app.get("/notes")
 def notes_list(request: Request, user_id: str = ""):
     if not user_id:
-        return {"notes": []}
+        return JSONResponse(NOTES_DENIED, status_code=403)
     if not _nk_ok(user_id, request.headers.get("x-nk", "")):
         return JSONResponse(NOTES_DENIED, status_code=403)
     try:
@@ -7109,8 +7141,10 @@ def notes_delete(request: Request, b: dict = Body(...)):
     return {"ok": True}
 
 @app.post("/share")
-def share_create(b: dict = Body(...)):
+def share_create(request: Request, b: dict = Body(...)):
     user_id = (b.get("user_id") or "").strip()
+    if not _authed_uid(request, user_id):
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
     msgs = b.get("messages") or []
     title = (b.get("title") or "محادثة HanHub").strip()[:120]
     if not user_id or not msgs:
@@ -7406,7 +7440,9 @@ def _parse_forms(page, base):
     return forms
 
 @app.get("/form/inspect")
-def form_inspect(url: str = ""):
+def form_inspect(request: Request, url: str = "", user_id: str = ""):
+    if not _authed_uid(request, user_id):
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
     url = (url or "").strip()
     if not url or not _ssrf_ok(url):
         return JSONResponse({"ok": False, "error": "bad_url"}, status_code=400)
@@ -7421,7 +7457,9 @@ def form_inspect(url: str = ""):
         return JSONResponse({"ok": False, "error": "fetch_failed"}, status_code=502)
 
 @app.post("/form/fill")
-def form_fill(b: dict = Body(...)):
+def form_fill(request: Request, b: dict = Body(...)):
+    if not _authed_uid(request, str(b.get("user_id") or "")):
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
     url = (b.get("url") or "").strip()
     idx = int(b.get("form_index") or 0)
     values = b.get("values") or {}
@@ -7492,7 +7530,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-23-09:40"
+APP_VER = "2026-12-24-04:30"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -8477,8 +8515,10 @@ def moodle_status(request: Request, uid: str = ""):
 
 
 @app.post("/feedback")
-def feedback(b: dict = Body(...)):
+def feedback(request: Request, b: dict = Body(...)):
     """A thumbs-down on a reply: keep the question, the mode and the reply so we can fix it."""
+    if not _authed_uid(request, str(b.get("user_id") or "")):
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
     row = {"q": (b.get("q") or "")[:600], "mode": (b.get("mode") or "")[:40],
            "reply": (b.get("reply") or "")[:600], "user_id": (b.get("user_id") or "")[:80],
            "at": int(time.time())}

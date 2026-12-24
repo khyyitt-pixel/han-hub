@@ -870,7 +870,7 @@ async function speak(w,text){
   const row0=w.closest(".row");
   w.textContent="🎙️ بسجل رد صوتي...";w.classList.add("typing");
   try{
-    const p=fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text,voice:vsel})}).then(r=>r.json()).catch(()=>null);
+    const p=fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text,voice:vsel,user_id:(window.hhUid?window.hhUid():localStorage.getItem("uid")||"")})}).then(r=>r.json()).catch(()=>null);
     const tj=await Promise.race([p,new Promise(r=>setTimeout(()=>r(null),6000))]);
     if(tj&&tj.audio){try{return await _voiceRow(row0,w,tj,text,false)}catch(e){voiceFallback(w,text);return null}}
     try{localStorage.setItem("ttsDown",String(Date.now()))}catch(e){}
@@ -950,12 +950,12 @@ async function sendInner(v,fl,voice){
     if(j.image_prompt){
       setw("🎨 بجهز الصورة...");w.classList.add("typing");
       const src=imgs.length?imgs:(lastImg&&j.use_last?[lastImg]:[]);
-      try{const ir=await fetch("/image",{method:"POST",headers:hdrs(),body:JSON.stringify({prompt:j.image_prompt,images:src})});const ij=await ir.json();
+      try{const ir=await fetch("/image",{method:"POST",headers:hdrs(),body:JSON.stringify({prompt:j.image_prompt,images:src,user_id:(window.hhUid?window.hhUid():localStorage.getItem("uid")||"")})});const ij=await ir.json();
         if(ij.image){try{const _pp=await poemPoster(ij.image,ij.mime,j.reply);if(_pp&&_pp.data){ij.image=_pp.data;ij.mime=_pp.mime}}catch(e){}if(sameChat()){const row=w.closest(".row");addImage("b","data:"+ij.mime+";base64,"+ij.image);row.remove();}{const k="a"+Date.now()+"g";await idbPut(k,b64blob(ij.image,ij.mime));bExtra={img:k}}lastImg={mime:ij.mime,data:ij.image,name:"hanhub.png"}}
         else{w.classList.remove("typing");j.reply=(ij.message||"معرفتش أعمل الصورة دلوقتي.")+" بس أقدر أوصفلك الصورة بالكلام، أو أكتبلك برومبت جاهز تستخدمه في أي برنامج رسم. تحب؟";setw(j.reply)}}catch(e){w.classList.remove("typing");j.reply="معرفتش أعمل الصورة دلوقتي. أقدر أوصفهالك بالكلام أو أكتبلك برومبت جاهز. تحب؟";setw(j.reply)}
     }else if(j.anim_prompt){
       setw("🎬 بجهز الحركة... ثواني");w.classList.add("typing");
-      try{const ar=await fetch("/animate",{method:"POST",headers:hdrs(),body:JSON.stringify({prompt:j.anim_prompt,frames:3})});const aj=await ar.json();
+      try{const ar=await fetch("/animate",{method:"POST",headers:hdrs(),body:JSON.stringify({prompt:j.anim_prompt,frames:3,user_id:(window.hhUid?window.hhUid():localStorage.getItem("uid")||"")})});const aj=await ar.json();
         if(aj&&aj.frames&&aj.frames.length){const srcs=aj.frames.map(f=>"data:"+(f.mime||"image/jpeg")+";base64,"+f.image);if(sameChat()){const row=w.closest(".row");addAnim("b",srcs,"");row.remove();}try{const k="n"+Date.now()+"a";await idbPut(k,JSON.stringify(srcs));bExtra={anim:k}}catch(e){}j.reply=""}
         else{w.classList.remove("typing");j.reply=(aj&&aj.message)||"معرفتش أجهز الحركة دلوقتي، جرب تاني.";setw(j.reply)}
       }catch(e){w.classList.remove("typing");j.reply="معرفتش أجهز الحركة دلوقتي، جرب تاني.";setw(j.reply)}
@@ -1289,7 +1289,7 @@ sb2.onclick=async()=>{
  if(!hist||!hist.some(e=>e.text&&e.text.trim())){try{add("مفيش محادثة للمشاركة لسه.","b")}catch(e){}return}
  const title=(prompt("عنوان المشاركة؟","محادثة HanHub")||"").trim();if(!title)return;
  const messages=hist.slice(-80).map(e=>({r:e.role==="user"?"u":"b",t:(e.text||"").slice(0,2000),time:e.t||""})).filter(m=>m.t);
- try{const r=await fetch("/share",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid(),title:title,messages:messages})});
+ try{const r=await fetch("/share",{method:"POST",headers:hdrs(),body:JSON.stringify({user_id:uid(),title:title,messages:messages})});
   const d=await r.json();
   if(d.ok){const url=location.origin+d.url;try{await navigator.clipboard.writeText(url)}catch(e){}
    {const _tx=add("اتفضل لينك المشاركة (اتحفظ في الحافظة). خد بالك: اي حد معاه اللينك يقدر يشوف المحادثة دي:","b");_tx.appendChild(document.createElement("br"));const _a=document.createElement("a");_a.href=d.url;_a.target="_blank";_a.rel="noopener";_a.style.cssText="color:var(--gold);word-break:break-all;direction:ltr;display:inline-block";_a.textContent=url;_tx.appendChild(_a);if(navigator.share){_tx.appendChild(document.createElement("br"));const _sb=document.createElement("button");_sb.textContent="📤 ابعت اللينك";_sb.style.cssText="margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer";_sb.onclick=()=>{navigator.share({title:title,url:url}).catch(()=>{})};_tx.appendChild(_sb)}}try{scroll()}catch(e){}}
@@ -1418,7 +1418,7 @@ let curUrl="",fields=[];
 const SENS=/pass|secret|token|card|cvv|pin|national|ssn|باسورد|سر|رقم قومي/i;
 scan.onclick=async()=>{const u=urlIn.value.trim();if(!u){st5.textContent="حط اللينك الأول.";return}
  st5.textContent="بفحص...";area.innerHTML="";
- try{const r=await fetch("/form/inspect?url="+encodeURIComponent(u));const j=await r.json();
+ try{const r=await fetch("/form/inspect?url="+encodeURIComponent(u)+"&user_id="+encodeURIComponent(window.hhUid?window.hhUid():(localStorage.getItem("uid")||"")),{headers:{"x-nk":window.hhnk()}});const j=await r.json();
   if(!j.ok){st5.textContent="مقدرتش ألاقي فورم جاهز في الصفحة دي (غالبًا بتشتغل بجافاسكريبت كامل أو محتاجة تسجيل دخول).";return}
   curUrl=u;fields=j.forms[0].fields;
   st5.textContent="لقيت "+fields.length+" خانة. املى اللي تحب وسيب الباقي فاضي.";
@@ -1443,7 +1443,7 @@ scan.onclick=async()=>{const u=urlIn.value.trim();if(!u){st5.textContent="حط �
    const bk=cel("button",BTN5,"⬅️ رجوع");bk.style.margin="6px 0 0";area.appendChild(bk);
    bk.onclick=()=>{scan.onclick()};
    cf.onclick=async()=>{st5.textContent="بعبّي...";cf.disabled=true;
-    try{const r=await fetch("/form/fill",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:curUrl,form_index:0,values:vals})});
+    try{const r=await fetch("/form/fill",{method:"POST",headers:{"Content-Type":"application/json","x-nk":window.hhnk()},body:JSON.stringify({url:curUrl,form_index:0,values:vals,user_id:(window.hhUid?window.hhUid():(localStorage.getItem("uid")||""))})});
      const j=await r.json();
      st5.textContent=j.ok?("اتعبّى بنجاح (HTTP "+j.status+")."+(j.final_url?" الصفحة النهائية: "+j.final_url:"")):("الموقع رد بـ HTTP "+(j.status||"خطأ")+" — غالبًا محتاج تسجيل دخول أو عنده حماية من التعبئة الآلية.");
     }catch(e){st5.textContent="حصل خطأ في الاتصال."}
@@ -1549,7 +1549,7 @@ ta5.rows=3;ta5.placeholder="مثال: غروب على كورنيش النيل، 
 const go5=vel("button",BTN5,"🎬 اعمل الفيديو");go5.style.margin="0";vpan.appendChild(go5);
 const st5=vel("div","font-size:12px;color:#b09a55;margin-top:6px","");vpan.appendChild(st5);
 const out5=vel("div","margin-top:10px");vpan.appendChild(out5);
-async function mkFrame(prompt){for(let a=0;a<3;a++){try{const r=await fetch("/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:prompt})});
+async function mkFrame(prompt){for(let a=0;a<3;a++){try{const r=await fetch("/image",{method:"POST",headers:hdrs(),body:JSON.stringify({prompt:prompt,user_id:(window.hhUid?window.hhUid():localStorage.getItem("uid")||"")})});
  const d=await r.json();if(d.image){const im=new Image();im.src="data:"+(d.mime||"image/png")+";base64,"+d.image;
  await new Promise((res,rej)=>{im.onload=res;im.onerror=rej});return im}}catch(e){}if(a<2)await new Promise(r=>setTimeout(r,6000))}return null}
 go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textContent="اكتب وصف اوضح شوية.";return}
@@ -1564,7 +1564,7 @@ go5.onclick=async()=>{const desc=ta5.value.trim();if(desc.length<8){st5.textCont
   if(!frames.length){st5.textContent="مقدرتش أولّد ولا مشهد دلوقتي، جرب تاني بعد شوية.";go5.disabled=false;return}
   st5.textContent="بسجل التعليق الصوتي...";
   let audioBuf=null,audioDur=0;
-  try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:desc,voice:vsel})});const tj=await tr.json();
+  try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:desc,voice:vsel,user_id:(window.hhUid?window.hhUid():localStorage.getItem("uid")||"")})});const tj=await tr.json();
    if(tj.audio){const raw=Uint8Array.from(atob(tj.audio),c=>c.charCodeAt(0)).buffer;
     const ac=window.__vac||new (window.AudioContext||window.webkitAudioContext)();window.__vac=ac;audioBuf=await ac.decodeAudioData(raw.slice(0));audioDur=audioBuf.duration}}catch(e){}
   const M=frames.length,per=audioDur?Math.max(2.5,audioDur/M):3.5,W=1080,H=1080,cv=document.createElement("canvas");cv.width=W;cv.height=H;
@@ -1653,7 +1653,7 @@ function tick(){const r=get(),now=Date.now(),keep=[];r.forEach(x=>{if(x.at<=now)
 setInterval(tick,15000);tick()})();
 function poemActions(w,text){if(localStorage.getItem("pmode")!=="poet"||!text||text.length<30)return;const d=document.createElement("div");d.style.cssText="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap";
 const mk=(l,f)=>{const b=document.createElement("button");b.textContent=l;b.style.cssText="padding:6px 10px;border-radius:10px;border:1px solid #6b5a22;background:transparent;color:#f2d77c;font-size:12.5px;cursor:pointer";b.onclick=f;d.appendChild(b);return b};
-const rb=mk("🔊 إلقاء",async()=>{rb.textContent="...";try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text.slice(0,900),voice:"Charon"})});const tj=await tr.json();if(tj&&tj.audio){const a=new Audio("data:audio/wav;base64,"+tj.audio);a.play()}else alert("الإلقاء مش متاح دلوقتي")}catch(e){alert("الإلقاء مش متاح دلوقتي")}rb.textContent="🔊 إلقاء"});
+const rb=mk("🔊 إلقاء",async()=>{rb.textContent="...";try{const tr=await fetch("/tts",{method:"POST",headers:hdrs(),body:JSON.stringify({text:text.slice(0,900),voice:"Charon",user_id:(window.hhUid?window.hhUid():localStorage.getItem("uid")||"")})});const tj=await tr.json();if(tj&&tj.audio){const a=new Audio("data:audio/wav;base64,"+tj.audio);a.play()}else alert("الإلقاء مش متاح دلوقتي")}catch(e){alert("الإلقاء مش متاح دلوقتي")}rb.textContent="🔊 إلقاء"});
 mk("🖼 بطاقة للمشاركة",()=>{const lines=text.replace(/\*|#|`/g,"").split("\n").map(x=>x.trim()).filter(Boolean).slice(0,14);const W=1080,H=Math.max(900,260+lines.length*84),c=document.createElement("canvas");c.width=W;c.height=H;const g=c.getContext("2d");const gr=g.createLinearGradient(0,0,W,H);gr.addColorStop(0,"#0b0d12");gr.addColorStop(1,"#1a1608");g.fillStyle=gr;g.fillRect(0,0,W,H);g.strokeStyle="#d4af37";g.lineWidth=4;g.strokeRect(36,36,W-72,H-72);g.fillStyle="#d4af37";g.font="bold 34px sans-serif";g.textAlign="center";g.direction="rtl";g.fillText("✦ HANHUB ✦",W/2,110);g.fillStyle="#f4ecd2";g.font="46px serif";lines.forEach((l,i)=>g.fillText(l.slice(0,44),W/2,200+i*84));c.toBlob(async b=>{const f=new File([b],"poem.png",{type:"image/png"});if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){}}const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="poem.png";a.click()})});
 w.appendChild(d)}
 
@@ -1708,7 +1708,7 @@ const _sameKey=(sb)=>{try{const k=sb&&sb.options&&sb.options.applicationServerKe
 let sub=await reg.pushManager.getSubscription();
 if(sub&&!_sameKey(sub)){try{await sub.unsubscribe()}catch(e){};sub=null}
 if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:_want});
-const _post=async()=>{const r=await fetch("/push-sub",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:uid,sub:sub.toJSON()})});return await r.json()};
+const _post=async()=>{const r=await fetch("/push-sub",{method:"POST",headers:{"Content-Type":"application/json","x-nk":window.hhnk()},body:JSON.stringify({user_id:uid,sub:sub.toJSON()})});return await r.json()};
 try{let _pj=await _post();
   if(_pj&&_pj.dead){try{await sub.unsubscribe()}catch(e){};sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:_want});_pj=await _post()}
   window.__pushState=(_pj&&_pj.ok)?"ok":"nosub"}catch(e){window.__pushState="nosub"}
