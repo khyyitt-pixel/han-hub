@@ -7530,7 +7530,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-24-04:45"
+APP_VER = "2026-12-24-04:55"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
@@ -8508,6 +8508,8 @@ def moodle_disconnect(b: dict = Body(...)):
 @app.get("/moodle/status")
 def moodle_status(request: Request, uid: str = ""):
     u = _authed_uid(request, uid)
+    if not u:
+        return JSONResponse({"ok": False, "error": "not_authenticated"}, status_code=403)
     own = _moodle_owner(u)
     return {"open": bool(own), "owner": own, "owner_set": bool(_owner_ids()), "base": MOODLE_BASE_DEFAULT,
             "needs_base": not bool(MOODLE_BASE_DEFAULT),
