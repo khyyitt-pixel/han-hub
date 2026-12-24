@@ -4790,6 +4790,28 @@ def sweep_generate(p, user_id):
     reply = call_model(turns, [], bool(p.get("voice")), g_extra, mem)
     return add_sources(post_process(reply, settings, Msg(user_id=user_id, text=text, voice=bool(p.get("voice")))), sources)
 
+def _deliver_due_rems(uid):
+    """Deliver this user's due reminders on their own sync, so an open app never waits for the cron."""
+    if not (uid and SB_URL):
+        return
+    try:
+        rows = sb_req("GET", "rems?user_id=eq." + urllib.parse.quote(uid) + "&done=eq.false&at=lte." +
+                      str(int(time.time())) + "&select=id,txt,sub,at,recur&limit=5") or []
+    except Exception as e:
+        LASTERR.append("sync-rems: " + str(e)[:120])
+        return
+    for row in rows:
+        try:
+            if not _claim_rem(row.get("id"), row.get("at"), row.get("recur")):
+                continue
+            if not _rem_delivered(row.get("id"), row.get("at")):
+                continue
+            _rtxt = str(row.get("sub") or row.get("txt") or "")[:180]
+            _rem_msg_once(uid, "\u23f0 \u062a\u0630\u0643\u064a\u0631: " + _rtxt)
+        except Exception as e:
+            LASTERR.append("sync-rem: " + str(e)[:120])
+
+
 @app.get("/sync")
 def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
     if not user_id:
@@ -4800,6 +4822,10 @@ def sync(request: Request, user_id: str = "", after: int = 0, limit: int = 100):
         return JSONResponse(NOTES_DENIED, status_code=403)
     _owner_reminders_ready = not (OWNER_UID and user_id == OWNER_UID) or _owner_reminders_reset()
     touch_seen(user_id)
+    try:
+        _deliver_due_rems(user_id)
+    except Exception as _de:
+        LASTERR.append("sync-deliver: " + str(_de)[:120])
     rows = db_exec(lambda: sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(user_id) + "&id=gt." + str(after) + "&order=id.asc&limit=" + str(min(max(limit, 1), 200)) + "&select=id,role,txt,ts"), "sync") or []
     due = []
     if OWNER_UID and user_id == OWNER_UID and not _owner_reminders_ready:
@@ -7530,7 +7556,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-24-04:55"
+APP_VER = "2026-12-24-09:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
