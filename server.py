@@ -3291,13 +3291,22 @@ def _rem_msg_once(user_id, txt):
     uid = str(user_id)[:80]
     rows = []
     try:
-        rows = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) + "&select=id,txt&order=id.desc&limit=200") or []
+        rows = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) + "&select=id,txt,ts&order=id.desc&limit=200") or []
     except Exception as e:
         LASTERR.append("remonce: " + str(e)[:120])
         rows = []
     hit = False
+    _now = int(time.time())
     for r in rows:
         if str(r.get("txt") or "") != txt:
+            continue
+        try:
+            _ts = int(r.get("ts") or 0)
+        except Exception:
+            _ts = 0
+        # Same text a few minutes apart is the same announcement being replayed; the same words
+        # hours later are a different reminder and must still reach the user.
+        if _ts and abs(_now - _ts) > 300:
             continue
         if hit:
             try:
@@ -4806,7 +4815,7 @@ def _deliver_due_rems(uid):
                 continue
             if not _rem_delivered(row.get("id"), row.get("at")):
                 continue
-            _rtxt = str(row.get("sub") or row.get("txt") or "")[:180]
+            _rtxt = str(row.get("txt") or "").strip()[:180] or "حاجة فاكرك بيها"
             _rem_msg_once(uid, "\u23f0 \u062a\u0630\u0643\u064a\u0631: " + _rtxt)
         except Exception as e:
             LASTERR.append("sync-rem: " + str(e)[:120])
@@ -7556,7 +7565,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-24-09:35"
+APP_VER = "2026-12-24-09:45"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
