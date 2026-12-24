@@ -7033,7 +7033,7 @@ def notes_list(request: Request, user_id: str = ""):
     if not _nk_ok(user_id, request.headers.get("x-nk", "")):
         return JSONResponse(NOTES_DENIED, status_code=403)
     try:
-        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(user_id) + "&select=id,kind,title,body,items,status,updated_at&order=updated_at.desc&limit=50") or []
+        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(user_id) + "&kind=not.in.(tool,profile,system)&select=id,kind,title,body,items,status,updated_at&order=updated_at.desc&limit=50") or []
     except Exception as e:
         LASTERR.append("notes_list: " + str(e)[:150])
         rows = []
@@ -7530,7 +7530,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-24-04:30"
+APP_VER = "2026-12-24-04:45"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
