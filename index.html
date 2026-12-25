@@ -1761,7 +1761,7 @@ async function resumePending(){
  setTimeout(resumePending,4000)}
 setTimeout(resumePending,7000);
 setInterval(()=>{if(navigator.onLine)resumePending()},90000);
-setInterval(()=>{if(!document.hidden&&navigator.onLine)syncMsgs()},60000);
+setInterval(()=>{if(!document.hidden&&navigator.onLine)syncMsgs()},25000);
 let lastSyncId=+(localStorage.getItem("syncId")||0);
 function cleanU(t){return String(t||"").replace(/^\[المستخدم بيرد على الرسالة دي من المحادثة: «[^»]*»\]\s*/,"").replace(/\n\n\[محتوى الملف[\s\S]*$/,"").replace(/^(🎤 رسالة صوتية)\s*\[[A-Za-z0-9]{4,40}\]$/u,"$1").trim()}
 let srvIds=new Set();try{srvIds=new Set((JSON.parse(localStorage.getItem("srvIds")||"[]")||[]).map(Number))}catch(e){srvIds=new Set()}

@@ -260,27 +260,51 @@ def _tavily_allowed():
         LASTERR.append("tvcap: " + TV_DIAG["last_error"])
         return False
 
+LIVE_Q_RX = re.compile(r"سعر|أسعار|اسعار|بكام|دلوقتي|دلوقت|النهاردة|النهارده|اليوم|أخبار|اخبار|آخر|اخر|"
+                        r"مباراة|مباراه|نتيجة|نتيجه|طقس|الجو|درجة الحرارة|price|rate|today|now|news|latest|current|weather", re.I)
+
+
+def _tavily_call(q, k, news=False):
+    payload = {"api_key": TAVILY_KEY, "query": q[:400], "max_results": k,
+               "search_depth": "basic", "include_answer": False}
+    if news:
+        payload["topic"] = "news"
+        payload["days"] = 7
+    req = urllib.request.Request("https://api.tavily.com/search",
+                                 data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        d = json.loads(r.read().decode("utf-8", "ignore"))
+    out = []
+    for x in (d.get("results") or []):
+        u = x.get("url") or ""
+        if u.startswith("http"):
+            out.append((x.get("title") or u, u, (x.get("content") or "")[:500]))
+    return out
+
+
 def tavily_search(q, k=6):
-    """Real web search via Tavily (free tier). Returns [(title, url, snippet)]."""
+    """Real web search via Tavily (free tier). Returns [(title, url, snippet)].
+
+    A price, a score or the weather is only useful from the last few days, so those queries ask
+    Tavily for the last week first and fall back to the normal index only when that comes back empty."""
     if not TAVILY_KEY:
         return []
     if not _tavily_allowed():
         return []
+    live = bool(LIVE_Q_RX.search(q or ""))
     try:
-        req = urllib.request.Request("https://api.tavily.com/search",
-            data=json.dumps({"api_key": TAVILY_KEY, "query": q[:400], "max_results": k,
-                             "search_depth": "basic", "include_answer": False}).encode(),
-            headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=15) as r:
-            d = json.loads(r.read().decode("utf-8", "ignore"))
-        out = []
-        for x in (d.get("results") or []):
-            u = x.get("url") or ""
-            if u.startswith("http"):
-                out.append((x.get("title") or u, u, (x.get("content") or "")[:500]))
+        out = _tavily_call(q, k, news=live) if live else _tavily_call(q, k, news=False)
+        if live and not out:
+            out = _tavily_call(q, k, news=False)
         return out
     except Exception as e:
         LASTERR.append("tavily: " + str(e)[:150])
+        if live:
+            try:
+                return _tavily_call(q, k, news=False)
+            except Exception as e2:
+                LASTERR.append("tavily2: " + str(e2)[:150])
         return []
 def grounded_urls(prompt):
     """Ask Gemini with Google Search; return (text, list of real resolved urls)."""
@@ -7565,7 +7589,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-24-09:45"
+APP_VER = "2026-12-25-09:50"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
