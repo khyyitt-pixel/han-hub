@@ -1522,6 +1522,41 @@ def _code_wanted(text):
         return False
 
 
+ASK_RX = re.compile(
+    r"قارن|مقارنة|الفرق\s+بين|افضل|أفضل|احسن|أحسن|انهي|أنهي|ايه\s+رايك|إيه\s+رأيك|رايك\s+ايه|تنصح|اقترح|رشحلي|"
+    r"كام\b|مين\b|فين\b|ليه\b|ازاي\b|إزاي\b|هل\b|قد\s+ايه|معرفش|مش\s+عارف|متأكد|اتأكد|"
+    r"\bcompare\b|\bvs\b|\bbest\b|\bwhich\b|\bhow\s+(?:much|many|do|to|does)\b|\bwhat\s+is\b|"
+    r"\bwho\s+is\b|\bwhere\s+(?:is|can)\b|\bwhy\b|\bexplain\b|\bcheck\b|\breview\b|\brecommend\b", re.I)
+
+# The plan a cheap planner call already made for this turn, so the loop does not pay for it twice.
+_PLAN_CTX = contextvars.ContextVar("hh_plan", default=None)
+
+
+def agent_route(text, mem=""):
+    """Does this turn go through the agent loop?
+
+    The keyword gate is only a fast prefilter. When it misses, a turn that is shaped like a question or a
+    comparison still gets a cheap planner call, so a question that needs real data is not answered from the
+    model's own memory. A turn the planner does not want a tool for stays on the normal chat path."""
+    if agent_wanted(text):
+        return True
+    try:
+        t = (text or "").strip()
+        if not t or len(t) > 600:
+            return False
+        if not (ASK_RX.search(t) or ASK_RX.search(norm(t))):
+            return False
+        plan = _agent_plan([{"role": "user", "text": t}], mem or "")
+        if not plan:
+            return False
+        _PLAN_CTX.set(plan)
+        LASTERR.append("agent-route-plan: " + str(plan.get("name")))
+        return True
+    except Exception as e:
+        LASTERR.append("agent-route: " + str(e)[:120])
+        return False
+
+
 def agent_wanted(text):
     """Turn the agent on only for turns that can need a tool, so normal chat keeps its speed."""
     try:
@@ -2649,6 +2684,10 @@ def _agent_plan(turns, mem=""):
         "- remind: تسجيل تذكير بإشعار (لو المستخدم طلب يفتكره بحاجة في وقت معين).\n"
         "- code_write / code_run / code_read: كتابة وتشغيل برنامج (لو المستخدم طلب برنامج، سكريبت، تطبيق، لعبة، حاسبة، أو كود يشتغل).\n"
         "- brief: ملخص اللي وراه (واجبات ومواعيد الجامعة، الإيميلات، التذكيرات) لما يسأل: ايه اللي ورايا، ملخص يومي، عندي ايه.\n"
+        "مهم: أي مقارنة بين منتجات أو أجهزة أو خدمات أو شركات، وأي سؤال عن مواصفات أو أسعار أو توفر أو دوا\n"
+        "أو صحة أو سفر أو قانون أو دراسة، وأي رقم أو تاريخ أو إحصائية = web_search. المعلومات دي بتتغير وانت\n"
+        "مش متأكد منها من غير بحث، فماتجاوبش عليها من دماغك. لو الرسالة مجرد كلام عادي أو سؤال شخصي عن المستخدم\n"
+        "أو سلام أو هزار، اكتب none.\n"
         "لو محتاجة أداة: اكتب سطر JSON واحد بس بالشكل ده ومفيش أي كلام تاني: "
         '{"name":"web_search","args":{"query":"كلمات البحث"}}\n'
         "لو مش محتاجة أداة: اكتب none وبس.\n"
@@ -2800,7 +2839,10 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             _allow["tools"] = MAIL_PATH_TOOLS
         LASTERR.append("agent-plan-forced: " + str(_forced.get("name")))
     else:
-        _plan = _agent_plan(turns, mem)
+        _plan = _PLAN_CTX.get()
+        _PLAN_CTX.set(None)
+        if not _plan:
+            _plan = _agent_plan(turns, mem)
     if (not _plan) and _search_wanted(_utext):
         _plan = {"name": "web_search", "args": {"query": _utext[:200]}}
         LASTERR.append("agent-plan-fallback: search on the raw text")
@@ -3460,8 +3502,12 @@ def mem_add(user_id, fact):
         k2 = _mem_key(f)
         if not k2:
             continue
-        if k2 == k or (len(k2) > 12 and (k2 in k or k in k2)):
+        if k2 == k:
             return False
+        if len(k2) > 12 and (k2 in k or k in k2):
+            _short, _long = min(len(k2), len(k)), max(len(k2), len(k))
+            if _short * 4 >= _long * 3:  # near-identical only; a distinct fact that merely contains it is kept
+                return False
     if db_exec(lambda: sb_req("POST", "memories", {"user_id": user_id[:80], "fact": fact, "ts": int(time.time())}), "memadd") is None:
         return False
     if len(have) >= MEM_MAX:
@@ -3516,24 +3562,44 @@ def _mem_autocapture(uid, text, already=None):
     except Exception as e:
         LASTERR.append("memauto: " + str(e)[:120])
 
-def db_load_mem(user_id):
+def db_load_mem(user_id, q="", keep=30):
+    """The user's saved facts, chosen for this turn: the ones this message is about first, then the newest."""
     if not user_id or not SB_URL:
         return "", []
-    rows = db_exec(lambda: sb_req("GET", "memories?user_id=eq." + urllib.parse.quote(user_id) + "&order=ts.desc&limit=30&select=fact"), "loadmem") or []
+    rows = db_exec(lambda: sb_req("GET", "memories?user_id=eq." + urllib.parse.quote(user_id) + "&order=ts.desc&limit=" + str(int(MEM_MAX)) + "&select=fact"), "loadmem") or []
     facts = [r.get("fact", "") for r in reversed(rows) if r.get("fact")]
     srow = db_exec(lambda: sb_req("GET", "memsum?user_id=eq." + urllib.parse.quote(user_id) + "&select=summary"), "loadsum") or []
-    return (srow[0].get("summary", "") if srow else ""), facts
+    summary = srow[0].get("summary", "") if srow else ""
+    if q and len(facts) > keep:
+        try:
+            toks = set(w for w in _mem_key(q).split() if len(w) > 2)
 
-def merge_mem(client_facts, user_id):
+            def _score(f):
+                k = _mem_key(f)
+                return sum(1 for t in toks if t in k)
+
+            ranked = sorted(range(len(facts)), key=lambda i: (-_score(facts[i]), -i))
+            pick = [i for i in ranked if _score(facts[i]) > 0][:max(4, keep // 2)]
+            for i in range(len(facts) - 1, -1, -1):
+                if len(pick) >= keep:
+                    break
+                if i not in pick:
+                    pick.append(i)
+            facts = [facts[i] for i in sorted(pick)]
+        except Exception as e:
+            LASTERR.append("memrank: " + str(e)[:100])
+    return summary, facts
+
+def merge_mem(client_facts, user_id, q=""):
     facts = [x[:200] for x in (client_facts or [])[:30]]
-    summary, dbfacts = db_load_mem(user_id)
+    summary, dbfacts = db_load_mem(user_id, q)
     seen, merged = set(), []
     for f in ([summary] if summary else []) + dbfacts + facts:
         k = (f or "").strip()[:80]
         if k and k not in seen:
             seen.add(k)
             merged.append(f)
-    return merged[:35]
+    return merged[:40]
 
 def send_push(sub, title, body, url="/"):
     if not VAPID_PRIV:
@@ -4818,7 +4884,7 @@ def sweep_generate(p, user_id):
     g_extra, early, sources = build_grounding_extra(text, p.get("persona", ""))
     if early is not None:
         return {"reply": early["reply"], "settings": settings, "remember": []}
-    merged = merge_mem(p.get("memory"), user_id)
+    merged = merge_mem(p.get("memory"), user_id, text)
     mem = (" معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged) + ". ") if merged else ""
     reply = call_model(turns, [], bool(p.get("voice")), g_extra, mem)
     return add_sources(post_process(reply, settings, Msg(user_id=user_id, text=text, voice=bool(p.get("voice")))), sources)
@@ -5080,7 +5146,7 @@ def chat(m: Msg, request: Request):
     try:
         extra = (" المستخدم لسه غير اعدادات الصوت وتم تنفيذها فعلا، اكد بجملة قصيرة." if settings else "")
         mem = ""
-        merged_mem = merge_mem(m.memory, m.user_id) if (m.user_id and SB_URL and not (_quick and m.memory)) else [x[:200] for x in (m.memory or [])[:30]]
+        merged_mem = merge_mem(m.memory, m.user_id, text) if (m.user_id and SB_URL and not (_quick and m.memory)) else [x[:200] for x in (m.memory or [])[:30]]
         if merged_mem:
             mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged_mem) + ". "
         g_extra, early, sources = build_grounding_extra(text, m.persona, bool(csv_parts))
@@ -5117,7 +5183,7 @@ def chat(m: Msg, request: Request):
                 _asrc = []
                 _ameta = {}
                 try:
-                    if agent_wanted(m.text or text):
+                    if agent_route(m.text or text, mem):
                         for _kind, _val in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc, _ameta):
                             if _kind == "s":
                                 yield json.dumps({"s": _val}, ensure_ascii=False) + "\n"
@@ -5158,7 +5224,7 @@ def chat(m: Msg, request: Request):
                 yield json.dumps({"final": fout}, ensure_ascii=False) + "\n"
             return StreamingResponse(gen(), media_type="application/x-ndjson")
         try:
-            if agent_wanted(m.text or text):
+            if agent_route(m.text or text, mem):
                 _asrc2 = []
                 _ameta2 = {}
                 reply = "".join(_v for _k, _v in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc2, _ameta2) if _k == "t")
