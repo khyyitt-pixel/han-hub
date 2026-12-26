@@ -4145,6 +4145,24 @@ def _drop_user_echo(clean, user_text):
         out = re.sub(re.escape(u), "", out).strip()
     return out or clean
 
+def _tidy_urls(t):
+    """A link with Arabic in it arrives percent-encoded and swallows the whole screen. Decode it when that
+    makes it shorter and still a single clean token, so the reader sees a link instead of %D8%A7%D9%84..."""
+    def one(m):
+        u = m.group(0)
+        try:
+            d = urllib.parse.unquote(u)
+        except Exception:
+            return u
+        if d and len(d) < len(u) and not re.search(r"[\s<>\"']", d):
+            return d
+        return u
+    try:
+        return re.sub(r"https?://[^\s)\u00bb\"']+", one, t or "")
+    except Exception:
+        return t
+
+
 def post_process(reply, settings, m):
     for k, v in re.findall(r"\[\[(SET|MODE):(\w+)\]\]", reply):
         settings["voice" if k == "SET" else "mode"] = v
@@ -4158,6 +4176,7 @@ def post_process(reply, settings, m):
     clean = _strip_placeholders(clean)
     # a reply that ends with a stray full stop on its own line (a model artifact) reads as broken
     clean = re.sub(r"\n\s*\.\s*$", "", clean).rstrip()
+    clean = _tidy_urls(clean)
     clean = _drop_user_echo(clean, getattr(m, "text", "") or "")
     clean = _live_number_guard(getattr(m, "text", "") or "", clean)
     clean = _pool_guard(clean, getattr(m, "text", "") or "")
@@ -7657,7 +7676,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-26-09:25"
+APP_VER = "2026-12-26-09:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
