@@ -4156,6 +4156,8 @@ def post_process(reply, settings, m):
     clean = re.sub(r"\[\[.*?\]\]", "", clean, flags=re.S).strip()
     clean = _strip_foreign_scripts(clean)
     clean = _strip_placeholders(clean)
+    # a reply that ends with a stray full stop on its own line (a model artifact) reads as broken
+    clean = re.sub(r"\n\s*\.\s*$", "", clean).rstrip()
     clean = _drop_user_echo(clean, getattr(m, "text", "") or "")
     clean = _live_number_guard(getattr(m, "text", "") or "", clean)
     clean = _pool_guard(clean, getattr(m, "text", "") or "")
@@ -7655,7 +7657,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-25-10:15"
+APP_VER = "2026-12-26-09:25"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
