@@ -283,8 +283,9 @@ a.hubcard{display:block;text-decoration:none;color:inherit}
 const HA='<svg class="ha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="currentColor">HA</text></svg>';
 var __cold=false;
 let chats=null;
-if(!__cold){try{var _sv=JSON.parse(localStorage.getItem("chats2")||"null");if(Array.isArray(_sv)&&_sv.length&&_sv.every(function(x){return x&&x.id&&Array.isArray(x.msgs)}))chats=_sv}catch(e){}}
-if(!chats){try{localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("hist2")}catch(e){}chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()}]}
+var _bootUid=function(){try{var m=/hh_uid=([A-Za-z0-9_-]{8,64})/.exec(document.cookie||"");return m?m[1]:(localStorage.getItem("uid")||"")}catch(e){return ""}};
+if(!__cold){try{var _sv=JSON.parse(localStorage.getItem("chats2")||"null");var _own=localStorage.getItem("chats_uid")||"";var _me=_bootUid();if(_own&&_me&&_own!==_me)_sv=null;if(Array.isArray(_sv)&&_sv.length&&_sv.every(function(x){return x&&x.id&&Array.isArray(x.msgs)})){chats=_sv;try{localStorage.setItem("chats_uid",_me||"")}catch(e){}}}catch(e){}}
+if(!chats){try{localStorage.removeItem("chats2");localStorage.removeItem("curChat");localStorage.removeItem("hist2");localStorage.removeItem("syncId");localStorage.removeItem("srvIds");localStorage.removeItem("chats_uid")}catch(e){}chats=[{id:"c"+Date.now(),title:"محادثة جديدة",msgs:[],ts:Date.now()}]}
 let curId=chats[0].id;if(!__cold){try{var _cc=localStorage.getItem("curChat");if(_cc&&chats.some(function(x){return x.id===_cc}))curId=_cc;else curId=[...chats].sort(function(a,b){return b.ts-a.ts})[0].id}catch(e){}}
 const latest=()=>[...chats].sort((a,b)=>b.ts-a.ts)[0].id;localStorage.setItem("curChat",curId);
 const cur=()=>chats.find(c=>c.id===curId);
@@ -296,7 +297,7 @@ localStorage.setItem("lastAct",Date.now());
 setInterval(()=>localStorage.setItem("lastAct",Date.now()),30000);document.addEventListener("visibilitychange",()=>localStorage.setItem("lastAct",Date.now()));
 let hist=cur().msgs;let mem=[];try{mem=JSON.parse(localStorage.getItem("mem")||"[]")}catch(e){mem=[]}
 function dvDedupe(a){const o=[];for(let i=0;i<a.length;i++){const m=a[i],p=o[o.length-1];if(m.rem){o.push(m);continue}if(p&&p.role===m.role&&(p.text||"")===(m.text||"")&&(p.type==="voice"||m.type==="voice")){if(m.type==="voice")o[o.length-1]=m;continue}if(p&&p.role==="model"&&m.role==="model"&&(p.text||"")===(m.text||"")&&(p.text||"").length>0){continue}if(p&&p.role===m.role&&p.type==="voice"&&m.type==="voice"&&(p.text||"")===(m.text||"")){continue}o.push(m)}return o}
-function saveChats(){hist=dvDedupe(hist);localStorage.setItem("lastAct",Date.now());cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));localStorage.setItem("curChat",curId);pushSoon()}
+function saveChats(){hist=dvDedupe(hist);localStorage.setItem("lastAct",Date.now());cur().msgs=hist;cur().ts=Date.now();localStorage.setItem("chats2",JSON.stringify(chats));try{localStorage.setItem("chats_uid",uid()||"")}catch(e){}localStorage.setItem("curChat",curId);pushSoon()}
 const cp=(s,n)=>Array.from(s).slice(0,n).join("");
 window.__HH_BUILD="__HH_BUILD__";window.__HH_PATCH="p6";try{console.log("HanHub build "+window.__HH_BUILD+"."+window.__HH_PATCH)}catch(e){}try{fetch("/version",{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){try{window.__HH_LATEST=(j&&j.v)||window.__HH_BUILD}catch(e){}}).catch(function(){})}catch(e){}
 function hdrs(){let cid=localStorage.getItem("cid");if(!cid){cid=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now());localStorage.setItem("cid",cid)}const o={"Content-Type":"application/json","X-Client-Id":cid};const k=localStorage.getItem("ukey");if(k&&k!=="server")o["X-Gemini-Key"]=k;try{o["x-nk"]=window.hhnk()}catch(e){}return o}
