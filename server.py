@@ -1537,7 +1537,7 @@ ASK_RX = re.compile(
 _PLAN_CTX = contextvars.ContextVar("hh_plan", default=None)
 
 
-def agent_route(text, mem=""):
+def agent_route(text, mem="", turns=None):
     """Does this turn go through the agent loop?
 
     The keyword gate is only a fast prefilter. When it misses, a turn that is shaped like a question or a
@@ -1549,9 +1549,20 @@ def agent_route(text, mem=""):
         t = (text or "").strip()
         if not t or len(t) > 600:
             return False
-        if not (ASK_RX.search(t) or ASK_RX.search(norm(t))):
+        follow = False
+        try:
+            seq = list(turns or [])
+            for x in reversed(seq[:-1]):
+                if str((x or {}).get("role") or "") == "user":
+                    p = str((x or {}).get("text") or "").strip()
+                    follow = bool(p and len(t) <= 80 and (ASK_RX.search(p) or AGENT_GATE_RX.search(p)
+                                                          or CODE_GATE_RX.search(p)))
+                    break
+        except Exception:
+            follow = False
+        if not (ASK_RX.search(t) or ASK_RX.search(norm(t)) or follow):
             return False
-        plan = _agent_plan([{"role": "user", "text": t}], mem or "")
+        plan = _agent_plan(list(turns or []) or [{"role": "user", "text": t}], mem or "")
         if not plan:
             return False
         _PLAN_CTX.set(plan)
@@ -5220,7 +5231,7 @@ def chat(m: Msg, request: Request):
                 _asrc = []
                 _ameta = {}
                 try:
-                    if agent_route(m.text or text, mem):
+                    if agent_route(m.text or text, mem, turns):
                         for _kind, _val in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc, _ameta):
                             if _kind == "s":
                                 yield json.dumps({"s": _val}, ensure_ascii=False) + "\n"
@@ -5261,7 +5272,7 @@ def chat(m: Msg, request: Request):
                 yield json.dumps({"final": fout}, ensure_ascii=False) + "\n"
             return StreamingResponse(gen(), media_type="application/x-ndjson")
         try:
-            if agent_route(m.text or text, mem):
+            if agent_route(m.text or text, mem, turns):
                 _asrc2 = []
                 _ameta2 = {}
                 reply = "".join(_v for _k, _v in agent_stream(turns, m.voice, extra, mem, atts, m.user_id, _asrc2, _ameta2) if _k == "t")
@@ -7692,7 +7703,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-27-10:50"
+APP_VER = "2026-12-27-10:58"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
