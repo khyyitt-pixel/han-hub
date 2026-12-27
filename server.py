@@ -1525,8 +1525,13 @@ def _code_wanted(text):
 ASK_RX = re.compile(
     r"قارن|مقارنة|الفرق\s+بين|افضل|أفضل|احسن|أحسن|انهي|أنهي|ايه\s+رايك|إيه\s+رأيك|رايك\s+ايه|تنصح|اقترح|رشحلي|"
     r"كام\b|مين\b|فين\b|ليه\b|ازاي\b|إزاي\b|هل\b|قد\s+ايه|معرفش|مش\s+عارف|متأكد|اتأكد|"
+    r"اشرح|أشرح|فسر|فسّر|وضح|عرفني|قولي|قول\s+لي|اكتبلي|اكتب\s+لي|اكتب\s+عن|حلل|حللي|راجعلي|"
+    r"خططلي|خطط\s+لي|عايز\s+أعرف|عايز\s+اعرف|محتاج\s+أعرف|محتاج\s+اعرف|عايز\s+أشوف|عايز\s+اشوف|"
+    r"مواصفات|إحصائيات|احصائيات|نسبة|أسعار|اسعار|"
     r"\bcompare\b|\bvs\b|\bbest\b|\bwhich\b|\bhow\s+(?:much|many|do|to|does)\b|\bwhat\s+is\b|"
-    r"\bwho\s+is\b|\bwhere\s+(?:is|can)\b|\bwhy\b|\bexplain\b|\bcheck\b|\breview\b|\brecommend\b", re.I)
+    r"\bwho\s+is\b|\bwhere\s+(?:is|can)\b|\bwhy\b|\bexplain\b|\bcheck\b|\breview\b|\brecommend\b|"
+    r"\btell\s+me\b|\bwrite\s+(?:me\s+)?about\b|\bgive\s+me\b|\blist\s+the\b|\bsummari[sz]e\b|"
+    r"\bresearch\b|\bfind\s+out\b|\bhow\s+much\b|\bspecs?\b|\bprice\b", re.I)
 
 # The plan a cheap planner call already made for this turn, so the loop does not pay for it twice.
 _PLAN_CTX = contextvars.ContextVar("hh_plan", default=None)
@@ -2669,6 +2674,14 @@ def _agent_plan(turns, mem=""):
     q = (turns[-1].get("text") or "").strip()[:600]
     if not q:
         return None
+    prev = ""
+    try:
+        for t in reversed(list(turns or [])[:-1]):
+            if str((t or {}).get("role") or "") == "user" and str((t or {}).get("text") or "").strip():
+                prev = str((t or {}).get("text") or "").strip()[:200]
+                break
+    except Exception:
+        prev = ""
     facts = ""
     try:
         facts = (" ".join(str(x) for x in mem[:6]) if isinstance(mem, list) else str(mem or ""))[:300]
@@ -2684,7 +2697,9 @@ def _agent_plan(turns, mem=""):
         "- remind: تسجيل تذكير بإشعار (لو المستخدم طلب يفتكره بحاجة في وقت معين).\n"
         "- code_write / code_run / code_read: كتابة وتشغيل برنامج (لو المستخدم طلب برنامج، سكريبت، تطبيق، لعبة، حاسبة، أو كود يشتغل).\n"
         "- brief: ملخص اللي وراه (واجبات ومواعيد الجامعة، الإيميلات، التذكيرات) لما يسأل: ايه اللي ورايا، ملخص يومي، عندي ايه.\n"
-        "مهم: أي مقارنة بين منتجات أو أجهزة أو خدمات أو شركات، وأي سؤال عن مواصفات أو أسعار أو توفر أو دوا\n"
+        "مهم: الرسالة ممكن تكون طلب مش سؤال (اكتبلي، اشرحلي، قولي، عايز أعرف، اعمللي) — لو الطلب ده عن معلومة\n"
+        "في الدنيا الحقيقية (منتجات، مواصفات، أسعار، شركات، دول، إحصائيات، دراسة، صحة، سفر، قانون) فهو web_search.\n"
+        "أي مقارنة بين منتجات أو أجهزة أو خدمات أو شركات، وأي سؤال عن مواصفات أو أسعار أو توفر أو دوا\n"
         "أو صحة أو سفر أو قانون أو دراسة، وأي رقم أو تاريخ أو إحصائية = web_search. المعلومات دي بتتغير وانت\n"
         "مش متأكد منها من غير بحث، فماتجاوبش عليها من دماغك. لو الرسالة مجرد كلام عادي أو سؤال شخصي عن المستخدم\n"
         "أو سلام أو هزار، اكتب none.\n"
@@ -2692,6 +2707,7 @@ def _agent_plan(turns, mem=""):
         '{"name":"web_search","args":{"query":"كلمات البحث"}}\n'
         "لو مش محتاجة أداة: اكتب none وبس.\n"
         + ("معلومات محفوظة عن المستخدم: " + facts + "\n" if facts else "")
+        + ("الرسالة اللي قبلها في نفس المحادثة: «" + prev + "»\n" if prev else "")
         + "الرسالة: «" + q + "»\nالجواب:"
     )
     txt = _agent_llm(prompt)
@@ -7676,7 +7692,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-27-09:25"
+APP_VER = "2026-12-27-10:50"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
