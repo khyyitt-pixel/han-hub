@@ -1482,6 +1482,7 @@ AGENT_SPEC = (
     "أي معلومة عن نفسه هو قالها وتستاهل تفضل = remember، ولو سأل انت فاكر ايه عنه = recall. "
     "أي طلب بوست لينكد إن أو بوست عن مشروعه = linkedin، ومتقولش انك بتنشر: البوست بيتكتب وبيتنشر من حسابه هو. "
     "لو طلب تذكير استخدم remind وخلي when باللي هو قاله بالظبط (بعد ساعة، بكرة 9 الصبح، الساعة 8 بالليل). ممنوع تقول هفكرك أو هنبهك من غير ما تستخدم remind الأول: التذكير مش بيتسجل غير بالأداة. "
+    "ممنوع تفتح ردك بكلام عن التعليمات أو السياق أو النتائج اللي وصلتك (زي «التعليمات تحتوي على» أو «حسب النتائج») — ابدأ بالمعلومة نفسها كأنك عارفها. "
     "ممنوع تعتذر أو تقول مش متأكد أو تسأل المستخدم لو عايز تدور: لو محتاج معلومة من النت ابعت سطر web_search فورا وسيبك من الاعتذار. "
     "لو النتيجة فيها روابط اذكر اسم المصدر والرابط. ردك النهائي بالمصري زي عادتك من غير ما تحكي عن الخطوات. "
 )
@@ -4172,6 +4173,34 @@ def _drop_user_echo(clean, user_text):
         out = re.sub(re.escape(u), "", out).strip()
     return out or clean
 
+def _drop_meta_open(t):
+    """The reply must not open by talking about its own instructions or the results it was handed.
+
+    It only trims the meta part, never the fact: a sentence that carries the answer keeps its content."""
+    s = (t or "").lstrip()
+    if not s:
+        return t
+    head = s[:160]
+    if not re.search(r"التعليمات|السياق|النتائج|context|instructions", head, re.I):
+        return t
+    for _ in range(3):
+        m = re.match(r"^(?:حسب|بناءً?\s*على|وفق(?:اً)?\s*ل|من)\s+(?:التعليمات|النتائج|السياق|المعلومات)\b[^،,\n]{0,60}[،,]\s*", s)
+        if not m:
+            m = re.match(r"^النتائج\s+(?:اللي\s+وصلتني|المتاحة|الجاهزة)\s+(?:بتقول|تقول|بتبين|بتوضح)\s*(?:إن|ان|:)?\s*", s)
+        if not m:
+            break
+        s = s[m.end():].lstrip()
+    for _ in range(2):
+        m = re.match(r"^[^\n]{0,200}?(?:\.\s|\n)", s)
+        if not m:
+            break
+        seg = m.group(0)
+        if not re.search(r"التعليمات|السياق|النتائج|context|instructions", seg, re.I):
+            break
+        s = s[m.end():].lstrip()
+    return s if s.strip() else t
+
+
 def _tidy_urls(t):
     """A link with Arabic in it arrives percent-encoded and swallows the whole screen. Decode it when that
     makes it shorter and still a single clean token, so the reader sees a link instead of %D8%A7%D9%84..."""
@@ -4203,6 +4232,7 @@ def post_process(reply, settings, m):
     clean = _strip_placeholders(clean)
     # a reply that ends with a stray full stop on its own line (a model artifact) reads as broken
     clean = re.sub(r"\n\s*\.\s*$", "", clean).rstrip()
+    clean = _drop_meta_open(clean)
     clean = _tidy_urls(clean)
     clean = _drop_user_echo(clean, getattr(m, "text", "") or "")
     clean = _live_number_guard(getattr(m, "text", "") or "", clean)
@@ -7703,7 +7733,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-27-10:58"
+APP_VER = "2026-12-28-09:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
