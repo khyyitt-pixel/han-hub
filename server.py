@@ -7712,10 +7712,19 @@ def _app_inject_data(html, slug, tok):
           "ls:function(){return fetch(B+\"?keys=1&t=\"+encodeURIComponent(T),{cache:\"no-store\"})"
           ".then(function(r){return r.json()}).then(function(j){return (j&&j.keys)||[]}).catch(function(){return []})}"
           "};})();</script>")
-    if "</body>" in html.lower():
-        i = html.lower().rfind("</body>")
+    low = html.lower()
+    # The client must exist BEFORE the app's own script runs, or the app reads nothing and renders empty.
+    m = re.search(r"<head[^>]*>", low)
+    if m:
+        i = m.end()
         return html[:i] + js + html[i:]
-    return html + js
+    i = low.find("<script")
+    if i > 0:
+        return html[:i] + js + html[i:]
+    if "</body>" in low:
+        i = low.rfind("</body>")
+        return html[:i] + js + html[i:]
+    return js + html
 
 
 def _app_note_key(slug, key):
@@ -8109,7 +8118,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-21:35"
+APP_VER = "2026-12-28-22:00"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
