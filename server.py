@@ -3586,7 +3586,7 @@ def _mem_autocapture(uid, text, already=None):
             kf = _mem_key(f)
             if kf and kt and kf in kt:
                 return
-        mem_add(uid, "المستخدم: " + t[:240])
+        mem_add(uid, t[:240])
     except Exception as e:
         LASTERR.append("memauto: " + str(e)[:120])
 
@@ -7733,7 +7733,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-09:35"
+APP_VER = "2026-12-28-09:50"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
