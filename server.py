@@ -3621,6 +3621,21 @@ def _profile_update(uid, user_text, reply):
         if not _learn_state(uid).get("learning"):
             return
         old = _profile_get(uid)
+        # measured, not guessed: how long his own messages are tells us the reply length he expects
+        try:
+            rows = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) +
+                          "&role=eq.user&order=ts.desc&limit=12&select=txt") or []
+            lens = [len(str(r.get("txt") or "")) for r in rows if str(r.get("txt") or "").strip()]
+            if lens:
+                avg = sum(lens) / float(len(lens))
+                want = ("قصير جدًا" if avg < 25 else "قصير" if avg < 60 else "متوسط" if avg < 150 else "مفصّل")
+                if old.get("reply_len") != want:
+                    old["reply_len"] = want
+                if not old.get("style"):
+                    old["style"] = "بيكتب باختصار وبسرعة" if avg < 40 else "بيكتب بتفصيل"
+                _profile_save(uid, old)
+        except Exception as e:
+            LASTERR.append("profile-measure: " + str(e)[:120])
         cur = json.dumps({k: old.get(k, "") for k in PROFILE_KEYS}, ensure_ascii=False)
         prompt = ("ده بروفايل تفكير مستخدم اتعلّم من كلامه قبل كده:\n" + cur + "\n\n"
                   "وآخر رسالة قالها: «" + u[:400] + "»\n"
@@ -8411,7 +8426,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-23:05"
+APP_VER = "2026-12-28-23:20"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
