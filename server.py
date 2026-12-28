@@ -1951,7 +1951,7 @@ def _agent_remember(args, uid):
     if not (uid and SB_URL):
         return "مفيش حساب، مش هعرف أحفظ المعلومة دي.", []
     try:
-        db_save_mem(uid, [fact])
+        db_save_mem(uid, [fact], explicit=True)
         return "اتحفظت المعلومة: " + fact, []
     except Exception as e:
         LASTERR.append("agent-remember: " + str(e)[:120])
@@ -3735,7 +3735,15 @@ def voice_get(request: Request, user_id: str = "", aid: str = ""):
     return {"ok": True, "mime": d.get("mime") or "audio/wav", "b64": d.get("b64")}
 
 
-def db_save_mem(user_id, facts):
+def db_save_mem(user_id, facts, explicit=False):
+    """Write memory facts. Implicit learning stops when the user turned learning off; an explicit
+    "remember this" from the user still works, because that is him asking."""
+    if not explicit:
+        try:
+            if user_id and SB_URL and not _learn_state(user_id).get("learning"):
+                return
+        except Exception:
+            pass
     for f in (facts or [])[:3]:
         mem_add(user_id, f)
 
@@ -8244,7 +8252,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-22:30"
+APP_VER = "2026-12-28-22:40"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
