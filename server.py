@@ -3829,6 +3829,11 @@ def _mem_autocapture(uid, text, already=None):
                 return
         if not _MEM_RX.search(t):
             return
+        try:
+            if not _learn_state(uid).get("learning"):
+                return  # the user turned learning off: no implicit facts, only what he asks to keep
+        except Exception:
+            pass
         kt = _mem_key(t)
         for f in (already or []):
             kf = _mem_key(f)
@@ -8239,7 +8244,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-22:20"
+APP_VER = "2026-12-28-22:30"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
