@@ -2582,9 +2582,11 @@ def _app_publish(html, uid, title=""):
     if "<html" not in html.lower() and "<body" not in html.lower():
         return ""
     slug = secrets.token_urlsafe(8).replace("-", "").replace("_", "")[:10]
+    tok = secrets.token_urlsafe(18)
     try:
         sb_req("POST", "notes", {"user_id": uid[:80], "kind": "project", "title": "publish:" + slug,
-                                 "body": html[:220000], "items": [{"title": (title or "تطبيق")[:80]}], "status": "live"})
+                                 "body": html[:220000],
+                                 "items": [{"title": (title or "تطبيق")[:80], "token": tok}], "status": "live"})
         return "/a/" + slug
     except Exception as e:
         LASTERR.append("app-publish: " + str(e)[:150])
@@ -2593,9 +2595,12 @@ def _app_publish(html, uid, title=""):
 
 def _app_build(text, uid):
     """One-file web app: write it, publish it, return (ok, html, url)."""
-    prompt = ("اكتب تطبيق ويب كامل في ملف واحد HTML فيه CSS و JavaScript مع بعض، يحقق الطلب ده بالظبط: «" + text[:400] + "». "
-              "قواعد: عربي RTL، تصميم شيك بسيط يشتغل على الموبايل، من غير أي مكتبة خارجية ولا أي طلب نت، كل المنطق جوه الصفحة، "
-              "بيانات تجريبية واقعية لو محتاج. "
+    prompt = ("اكتب تطبيق ويب كامل شغال في ملف واحد HTML فيه CSS و JavaScript، يحقق الطلب ده بالظبط: «" + text[:400] + "». "
+              "المطلوب تطبيق حقيقي مش شكل: المستخدم يقدر يضيف عنصر ويعدله ويمسحه ويشوف قايمة محدثة، وفيه حالة فاضية واضحة، "
+              "وتحقق بسيط من المدخلات، ورسالة تأكيد بعد كل حفظ. "
+              "الحفظ بيتم بالكلاينت اللي اتحقن في الصفحة: await HH.set(\"items\", list) للكتابة، و const list = await HH.get(\"items\", []) للقراءة، "
+              "و await HH.del(\"items\") للمسح. استخدمه عشان البيانات تفضل بعد الريفريش وتشتغل من أي جهاز، واعمل fallback على localStorage لو HH مش موجود. "
+              "ممنوع أي مكتبة خارجية أو أي طلب نت غير HH. "
               "قاعدة اتجاه صارمة: أي تطبيق محتواه أرقام أو لوحة مفاتيح (كيباد) أو جدول أو كود أو رسم بياني أو داشبورد، اعمله direction:ltr، "
               "والأرقام والأزرار من الشمال لليمين (7 8 9 أول صف من الشمال، وعمود العمليات على اليمين)، والنصوص العربي بس هي اللي direction:rtl. "
               "التطبيقات النصية العربي العادية بس هي اللي تبقى rtl. "
@@ -7661,13 +7666,143 @@ def published_app(slug: str):
     if not slug or not SB_URL:
         return HTMLResponse("<meta charset='utf-8'><h3>اللينك ده مش موجود</h3>", status_code=404)
     try:
-        rows = sb_req("GET", "notes?kind=eq.project&title=eq." + urllib.parse.quote("publish:" + slug) + "&select=body&limit=1") or []
+        rows = sb_req("GET", "notes?kind=eq.project&title=eq." + urllib.parse.quote("publish:" + slug) + "&select=body,items&limit=1") or []
     except Exception as e:
         LASTERR.append("published_app: " + str(e)[:150])
         rows = []
     if not rows:
         return HTMLResponse("<meta charset='utf-8'><h3>اللينك ده مش موجود</h3>", status_code=404)
-    return HTMLResponse(rows[0].get("body") or "")
+    html = rows[0].get("body") or ""
+    tok = ""
+    try:
+        items = rows[0].get("items") or []
+        if items and isinstance(items[0], dict):
+            tok = str(items[0].get("token") or "")
+    except Exception:
+        tok = ""
+    return HTMLResponse(_app_inject_data(html, slug, tok))
+
+
+APP_DATA_MAX = 20000
+APP_KEYS_MAX = 200
+
+
+def _app_inject_data(html, slug, tok):
+    """Every published app gets a tiny data client: HH.get / HH.set / HH.del talk to this server,
+    so what the visitor enters survives a reload and works on another device."""
+    if not html or not tok:
+        return html
+    js = ("<script>(function(){var S=" + json.dumps(slug) + ",T=" + json.dumps(tok) + ","
+          "B=location.origin+\"/a/\"+S+\"/data\";"
+          "window.HH={"
+          "get:function(k,d){return fetch(B+\"?key=\"+encodeURIComponent(k)+\"&t=\"+encodeURIComponent(T),{cache:\"no-store\"})"
+          ".then(function(r){return r.json()}).then(function(j){return (j&&j.value!==undefined&&j.value!==null)?j.value:d})"
+          ".catch(function(){return d})},"
+          "set:function(k,v){return fetch(B,{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},"
+          "body:JSON.stringify({key:k,value:v,token:T})}).then(function(r){return r.ok}).catch(function(){return false})},"
+          "del:function(k){return fetch(B+\"?key=\"+encodeURIComponent(k)+\"&t=\"+encodeURIComponent(T),{method:\"DELETE\"})"
+          ".then(function(r){return r.ok}).catch(function(){return false})},"
+          "ls:function(){return fetch(B+\"?keys=1&t=\"+encodeURIComponent(T),{cache:\"no-store\"})"
+          ".then(function(r){return r.json()}).then(function(j){return (j&&j.keys)||[]}).catch(function(){return []})}"
+          "};})();</script>")
+    if "</body>" in html.lower():
+        i = html.lower().rfind("</body>")
+        return html[:i] + js + html[i:]
+    return html + js
+
+
+def _app_note_key(slug, key):
+    return "appdata:" + str(slug)[:12] + ":" + str(key)[:60]
+
+
+def _app_token_ok(slug, token):
+    if not (slug and token and SB_URL):
+        return False
+    try:
+        rows = sb_req("GET", "notes?kind=eq.project&title=eq." + urllib.parse.quote("publish:" + slug) +
+                      "&select=items&limit=1") or []
+        if not rows:
+            return False
+        items = rows[0].get("items") or []
+        want = str((items[0] or {}).get("token") or "") if items and isinstance(items[0], dict) else ""
+        return bool(want) and secrets.compare_digest(want, str(token)[:80])
+    except Exception as e:
+        LASTERR.append("app-token: " + str(e)[:120])
+        return False
+
+
+@app.get("/a/{slug}/data")
+def app_data_get(slug: str, key: str = "", t: str = "", keys: int = 0):
+    slug = re.sub(r"[^A-Za-z0-9]", "", slug or "")[:24]
+    if not _app_token_ok(slug, t):
+        return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
+    base = ("notes?kind=eq.appdata&user_id=eq." + urllib.parse.quote("app:" + slug))
+    if keys:
+        try:
+            rows = sb_req("GET", base + "&select=title&limit=" + str(APP_KEYS_MAX)) or []
+            return {"ok": True, "keys": [str(r.get("title") or "").split(":", 2)[-1] for r in rows]}
+        except Exception as e:
+            LASTERR.append("appdata-keys: " + str(e)[:120])
+            return {"ok": False, "keys": []}
+    if not key:
+        return {"ok": False, "error": "nokey"}
+    try:
+        rows = sb_req("GET", base + "&title=eq." + urllib.parse.quote(_app_note_key(slug, key)) + "&select=body&limit=1") or []
+        if not rows:
+            return {"ok": True, "key": key, "value": None}
+        return {"ok": True, "key": key, "value": json.loads(rows[0].get("body") or "null")}
+    except Exception as e:
+        LASTERR.append("appdata-get: " + str(e)[:120])
+        return {"ok": False, "error": "read"}
+
+
+@app.post("/a/{slug}/data")
+def app_data_set(slug: str, b: dict = Body(...)):
+    slug = re.sub(r"[^A-Za-z0-9]", "", slug or "")[:24]
+    if not _app_token_ok(slug, str(b.get("token") or "")):
+        return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
+    key = str(b.get("key") or "").strip()[:60]
+    if not key:
+        return {"ok": False, "error": "nokey"}
+    try:
+        body = json.dumps(b.get("value"), ensure_ascii=False)
+    except Exception:
+        return {"ok": False, "error": "badvalue"}
+    if len(body) > APP_DATA_MAX:
+        return {"ok": False, "error": "toobig"}
+    title = _app_note_key(slug, key)
+    try:
+        rows = sb_req("GET", "notes?kind=eq.appdata&user_id=eq." + urllib.parse.quote("app:" + slug) +
+                      "&title=eq." + urllib.parse.quote(title) + "&select=id&limit=1") or []
+        if rows:
+            sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(rows[0].get("id"))) +
+                   "&user_id=eq." + urllib.parse.quote("app:" + slug), {"body": body})
+        else:
+            cnt = sb_req("GET", "notes?kind=eq.appdata&user_id=eq." + urllib.parse.quote("app:" + slug) + "&select=id&limit=250") or []
+            if len(cnt) >= APP_KEYS_MAX:
+                return {"ok": False, "error": "full"}
+            sb_req("POST", "notes", {"user_id": ("app:" + slug)[:80], "kind": "appdata", "title": title,
+                                     "body": body, "items": [], "status": "ok"})
+        return {"ok": True}
+    except Exception as e:
+        LASTERR.append("appdata-set: " + str(e)[:120])
+        return {"ok": False, "error": "write"}
+
+
+@app.delete("/a/{slug}/data")
+def app_data_del(slug: str, key: str = "", t: str = ""):
+    slug = re.sub(r"[^A-Za-z0-9]", "", slug or "")[:24]
+    if not _app_token_ok(slug, t):
+        return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
+    if not key:
+        return {"ok": False, "error": "nokey"}
+    try:
+        sb_req("DELETE", "notes?kind=eq.appdata&user_id=eq." + urllib.parse.quote("app:" + slug) +
+               "&title=eq." + urllib.parse.quote(_app_note_key(slug, key)))
+        return {"ok": True}
+    except Exception as e:
+        LASTERR.append("appdata-del: " + str(e)[:120])
+        return {"ok": False}
 
 
 @app.delete("/a/{slug}")
@@ -7967,7 +8102,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-21:05"
+APP_VER = "2026-12-28-21:20"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
