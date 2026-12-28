@@ -3484,10 +3484,103 @@ def _owner_reminders_reset():
             LASTERR.append("owner_rem_reset: " + str(e)[:120])
             return False
 
+LAST_USER = contextvars.ContextVar("last_user_text", default="")
+
+
+def _learn_key(uid):
+    return "learn:" + str(uid)[:40]
+
+
+def _learn_state(uid):
+    """Consent and pace for the learning pass. Personal memory is on by default; sharing is off."""
+    st = {"learning": 1, "share": 0, "last": 0}
+    if not (uid and SB_URL):
+        return st
+    try:
+        rows = sb_req("GET", "notes?user_id=eq.public&title=eq." + urllib.parse.quote(_learn_key(uid)) +
+                      "&select=id,body&limit=1") or []
+        if rows:
+            try:
+                got = json.loads(rows[0].get("body") or "{}")
+                if isinstance(got, dict):
+                    st.update({k: got.get(k, st[k]) for k in ("learning", "share", "last")})
+            except Exception:
+                pass
+            st["_id"] = rows[0].get("id")
+    except Exception as e:
+        LASTERR.append("learn-state: " + str(e)[:120])
+    return st
+
+
+def _learn_save(uid, st):
+    if not (uid and SB_URL):
+        return False
+    body = json.dumps({"learning": int(bool(st.get("learning"))), "share": int(bool(st.get("share"))),
+                       "last": int(st.get("last") or 0)})
+    try:
+        if st.get("_id"):
+            sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(st["_id"])) + "&user_id=eq.public", {"body": body})
+        else:
+            sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": _learn_key(uid),
+                                     "body": body, "items": [], "status": None})
+        return True
+    except Exception as e:
+        LASTERR.append("learn-save: " + str(e)[:120])
+        return False
+
+
+def _learn_turn(uid, user_text, reply):
+    """Learn about this user from one exchange: a couple of durable facts, nothing transient.
+
+    Runs off the reply path, at most once every few minutes, and only when the user kept learning on."""
+    try:
+        u = re.sub(r"\s+", " ", str(user_text or "")).strip()
+        r = re.sub(r"\s+", " ", str(reply or "")).strip()
+        if not (uid and SB_URL and len(u) >= 20):
+            return
+        st = _learn_state(uid)
+        if not st.get("learning"):
+            return
+        now = time.time()
+        if now - float(st.get("last") or 0) < 180:
+            return
+        st["last"] = int(now)
+        _learn_save(uid, st)
+        prompt = ("من الحوار ده، استخرج 0 لـ 2 معلومة دائمة عن المستخدم نفسه (اسم، دراسة، شغل، تفضيل، أسلوب، هدف، موعد ثابت). "
+                  "ممنوع أي حاجة مؤقتة أو سؤال أو كلام عن المساعد. كل معلومة في سطر لوحدها تبدأ بـ «- »، وبصياغة قصيرة تبدأ بـ«المستخدم». "
+                  "لو مفيش حاجة تستاهل، اكتب: مفيش\n"
+                  "المستخدم: «" + u[:400] + "»\nالمساعد: «" + r[:300] + "»\nالمعلومات:")
+        out = _agent_llm(prompt, max_tokens=160) or ""
+        if "مفيش" in out and "-" not in out:
+            return
+        added = 0
+        for ln in out.split("\n"):
+            ln = re.sub(r"^[-•*\s]+", "", ln).strip(" .،")
+            if not ln or ln.startswith("المعلومات") or len(ln) < 12 or len(ln) > 200:
+                continue
+            if not ln.startswith("المستخدم"):
+                ln = "المستخدم " + ln
+            if mem_add(uid, ln):
+                added += 1
+            if added >= 2:
+                break
+        if added:
+            LASTERR.append("learned: " + str(added) + " fact(s)")
+    except Exception as e:
+        LASTERR.append("learn: " + str(e)[:150])
+
+
 def db_save_msg(user_id, role, txt):
     if not user_id or not SB_URL or not txt:
         return
     db_exec(lambda: sb_req("POST", "messages", {"user_id": user_id[:80], "role": role, "txt": txt[:3900], "ts": int(time.time())}), "savemsg")
+    if role == "model":
+        try:
+            _u = LAST_USER.get()
+            if _u:
+                _bg(_learn_turn, user_id, _u, txt)
+        except Exception:
+            pass
 
 def db_save_msg_id(user_id, role, txt):
     """Same as db_save_msg but returns the stored row, so a caller can hand it to the client."""
@@ -5272,6 +5365,10 @@ def chat(m: Msg, request: Request):
                 _shown = _shown + " [" + str(m.voice_aid)[:40] + "]"
         elif atts and not (m.text or "").strip():
             _shown = "📎 مرفق"
+        try:
+            LAST_USER.set(text or "")
+        except Exception:
+            pass
         db_save_msg(m.user_id, "user", _shown or text)
         _bg(_mark_user, m.user_id, request.headers.get("user-agent", ""), bool(request.headers.get("x-hh-test")))
     nq0 = norm(text)
@@ -7405,6 +7502,30 @@ def _tasks_out(uid):
             "text": _tasks_text(uid)}
 
 
+@app.get("/learn/state")
+def learn_state_ep(request: Request, user_id: str = ""):
+    uid = _authed_uid(request, user_id)
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    st = _learn_state(uid)
+    return {"ok": True, "learning": bool(st.get("learning")), "share": bool(st.get("share"))}
+
+
+@app.post("/learn/consent")
+def learn_consent_ep(request: Request, b: dict = Body(...)):
+    """The user's switch: may the app learn about me, and may my words be used beyond my own replies."""
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    st = _learn_state(uid)
+    if "learning" in b:
+        st["learning"] = 1 if b.get("learning") else 0
+    if "share" in b:
+        st["share"] = 1 if b.get("share") else 0
+    _learn_save(uid, st)
+    return {"ok": True, "learning": bool(st.get("learning")), "share": bool(st.get("share"))}
+
+
 @app.get("/tasks")
 def tasks_list(request: Request, user_id: str = ""):
     uid = _authed_uid(request, user_id)
@@ -8118,7 +8239,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-22:00"
+APP_VER = "2026-12-28-22:20"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
