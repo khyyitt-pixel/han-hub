@@ -3529,6 +3529,135 @@ def _learn_save(uid, st):
         return False
 
 
+PROFILE_KEYS = ("dialect", "style", "reply_len", "level", "qtypes", "topics", "likes", "dislikes", "mistakes")
+
+
+def _profile_key(uid):
+    return "profile:" + str(uid)[:40]
+
+
+def _profile_get(uid):
+    """How this person thinks and writes, learned from his own messages only."""
+    empty = {k: "" for k in PROFILE_KEYS}
+    empty["_id"] = None
+    if not (uid and SB_URL):
+        return empty
+    try:
+        rows = sb_req("GET", "notes?user_id=eq.public&title=eq." + urllib.parse.quote(_profile_key(uid)) +
+                      "&select=id,body&limit=1") or []
+        if not rows:
+            return empty
+        try:
+            got = json.loads(rows[0].get("body") or "{}")
+        except Exception:
+            got = {}
+        out = dict(empty)
+        if isinstance(got, dict):
+            for k in PROFILE_KEYS:
+                v = got.get(k)
+                if isinstance(v, list):
+                    v = "، ".join(str(x) for x in v[:6])
+                out[k] = str(v or "")[:200]
+        out["_id"] = rows[0].get("id")
+        return out
+    except Exception as e:
+        LASTERR.append("profile-get: " + str(e)[:120])
+        return empty
+
+
+def _profile_save(uid, prof):
+    if not (uid and SB_URL):
+        return False
+    body = json.dumps({k: prof.get(k, "") for k in PROFILE_KEYS}, ensure_ascii=False)
+    try:
+        if prof.get("_id"):
+            sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(prof["_id"])) + "&user_id=eq.public", {"body": body})
+        else:
+            sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": _profile_key(uid),
+                                     "body": body, "items": [], "status": None})
+        return True
+    except Exception as e:
+        LASTERR.append("profile-save: " + str(e)[:120])
+        return False
+
+
+def _profile_block(uid):
+    """The prompt line that makes a reply fit this person, or "" when nothing is known yet."""
+    try:
+        pr = _profile_get(uid)
+    except Exception:
+        return ""
+    bits = []
+    if pr.get("dialect"):
+        bits.append("لهجته: " + pr["dialect"])
+    if pr.get("style"):
+        bits.append("أسلوبه: " + pr["style"])
+    if pr.get("reply_len"):
+        bits.append("طول الرد المناسب: " + pr["reply_len"])
+    if pr.get("level"):
+        bits.append("مستواه في الموضوع: " + pr["level"])
+    if pr.get("qtypes"):
+        bits.append("نوع أسئلته: " + pr["qtypes"])
+    if pr.get("topics"):
+        bits.append("مواضيعه: " + pr["topics"])
+    if pr.get("likes"):
+        bits.append("بيرد بسرعة على: " + pr["likes"])
+    if pr.get("dislikes"):
+        bits.append("بيزهق من: " + pr["dislikes"])
+    if pr.get("mistakes"):
+        bits.append("أخطاء متكررة عنده: " + pr["mistakes"])
+    if not bits:
+        return ""
+    return (" بروفايل تفكيره (اتعلمته من كلامه هو، اتبع أسلوبه في الرد من غير ما تقول انك بتحلل شخصيته): "
+            + "؛ ".join(bits)[:600] + ". ")
+
+
+def _profile_update(uid, user_text, reply):
+    """Refresh the profile from one exchange. Only changed keys move; the rest stays as it was."""
+    try:
+        u = re.sub(r"\s+", " ", str(user_text or "")).strip()
+        if not (uid and SB_URL and len(u) >= 8):
+            return
+        if not _learn_state(uid).get("learning"):
+            return
+        old = _profile_get(uid)
+        cur = json.dumps({k: old.get(k, "") for k in PROFILE_KEYS}, ensure_ascii=False)
+        prompt = ("ده بروفايل تفكير مستخدم اتعلّم من كلامه قبل كده:\n" + cur + "\n\n"
+                  "وآخر رسالة قالها: «" + u[:400] + "»\n"
+                  "حدّث البروفايل لو الرسالة دي بتضيف حاجة واضحة. القواعد: "
+                  "dialect = لهجته (مصري عامي / فصحى / خليجي...) ووصف أسلوب كتابته بجملة قصيرة، "
+                  "reply_len = الرد اللي يناسبه (قصير جدًا / متوسط / مفصّل)، "
+                  "level = مستواه في الموضوع (مبتدئ / متوسط / فاهم)، "
+                  "qtypes = نوع أسئلته، topics = المواضيع اللي بيرجع لها، "
+                  "likes = اللي بيرد عليه بسرعة، dislikes = اللي بيزهق منه، mistakes = أخطاء متكررة عنده. "
+                  "لو حاجة اتغيرت بشكل واضح، اكتب الجديدة بدل القديمة. اللي مش اتأكدت منه سيب زي ما هو. "
+                  "ارجع JSON بس بالمفاتيح اللي اتغيرت، من غير أي كلام. مثال: {\"dialect\":\"مصري عامي، بيكتب قصير\"}")
+        out = _agent_llm(prompt, max_tokens=320) or ""
+        m = re.search(r"\{.*\}", out, re.S)
+        if not m:
+            return
+        try:
+            delta = json.loads(m.group(0))
+        except Exception:
+            return
+        if not isinstance(delta, dict):
+            return
+        changed = 0
+        for k in PROFILE_KEYS:
+            v = delta.get(k)
+            if isinstance(v, list):
+                v = "، ".join(str(x) for x in v[:6])
+            v = str(v or "").strip()[:200]
+            if v and v != old.get(k):
+                old[k] = v
+                changed += 1
+        if changed:
+            _profile_save(uid, old)
+            LASTERR.append("profile-updated: " + str(changed) + " key(s)")
+    except Exception as e:
+        LASTERR.append("profile-update: " + str(e)[:150])
+
+
 def _learn_turn(uid, user_text, reply):
     """Learn about this user from one exchange: a couple of durable facts, nothing transient.
 
@@ -3579,6 +3708,7 @@ def db_save_msg(user_id, role, txt):
             _u = LAST_USER.get()
             if _u:
                 _bg(_learn_turn, user_id, _u, txt)
+                _bg(_profile_update, user_id, _u, txt)
         except Exception:
             pass
 
@@ -5492,6 +5622,12 @@ def chat(m: Msg, request: Request):
         merged_mem = merge_mem(m.memory, m.user_id, text) if (m.user_id and SB_URL and not (_quick and m.memory)) else [x[:200] for x in (m.memory or [])[:30]]
         if merged_mem:
             mem = " معلومات محفوظة عن المستخدم (استخدمها طبيعيا): " + " | ".join(merged_mem) + ". "
+        try:
+            _pb = _profile_block(m.user_id) if (m.user_id and SB_URL) else ""
+            if _pb:
+                mem = mem + _pb
+        except Exception:
+            pass
         g_extra, early, sources = build_grounding_extra(text, m.persona, bool(csv_parts))
         if early is not None:
             early["settings"] = settings
@@ -7515,6 +7651,29 @@ def _tasks_out(uid):
             "text": _tasks_text(uid)}
 
 
+@app.get("/profile/state")
+def profile_state(request: Request, user_id: str = ""):
+    uid = _authed_uid(request, user_id)
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    pr = _profile_get(uid)
+    return {"ok": True, "profile": {k: pr.get(k, "") for k in PROFILE_KEYS}}
+
+
+@app.post("/profile/reset")
+def profile_reset(request: Request, b: dict = Body(...)):
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    pr = _profile_get(uid)
+    if pr.get("_id"):
+        try:
+            sb_req("DELETE", "notes?id=eq." + urllib.parse.quote(str(pr["_id"])) + "&user_id=eq.public")
+        except Exception as e:
+            LASTERR.append("profile-reset: " + str(e)[:120])
+    return {"ok": True}
+
+
 @app.get("/learn/state")
 def learn_state_ep(request: Request, user_id: str = ""):
     uid = _authed_uid(request, user_id)
@@ -8252,7 +8411,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-22:40"
+APP_VER = "2026-12-28-23:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
