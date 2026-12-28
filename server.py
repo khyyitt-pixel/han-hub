@@ -1445,10 +1445,11 @@ AGENT_STATUS = {
     "app_publish": "بنشر التطبيق…",
     "brief": "بجمع اللي وراك…",
     "linkedin": "بكتب البوست…",
+    "tasks": "بشوف مهامك…",
 }
 
 AGENT_TOOL_NAMES = ("web_search", "portal", "email", "remember", "recall", "remind",
-                    "code_write", "code_run", "code_read", "app_publish", "brief", "linkedin")
+                    "code_write", "code_run", "code_read", "app_publish", "brief", "linkedin", "tasks")
 
 AGENT_SPEC = (
     " [وضع الوكيل] انت مش شات بس، عندك أدوات بتنفذها بنفسك وبترجعلك النتيجة. لو الطلب محتاج معلومة حقيقية من النت، "
@@ -1470,7 +1471,7 @@ AGENT_SPEC = (
     "- code_read: {\"path\":\"main.py\"} بيرجع محتوى ملف من المشروع.\n"
     "- app_publish: {\"path\":\"index.html\"} بينشر تطبيق ويب في ملف واحد وبيرجع لينك شغال يفتح في المتصفح.\n"
     "- brief: {} بيجمع اللي ورا المستخدم فعلا: واجبات ومواعيد تسليم من بوابة الجامعة، آخر إيميلاته، والتذكيرات الجاية.\n"
-    "- linkedin: {\"topic\":\"...\"} بيكتب بوست لينكد إن جاهز بالعربي عن مشروع أو موضوع، من المعلومات الحقيقية عن المستخدم.\n"
+    "- linkedin: {\"topic\":\"...\"} بيكتب بوست لينكد إن جاهز بالعربي عن مشروع أو موضوع، من المعلومات الحقيقية عن المستخدم.\n"    "- tasks: {\"action\":\"add|list|done|edit|del\",\"text\":\"...\",\"new_text\":\"...\"} مهام المستخدم: إضافة مهمة، عرض المهام، تعليم مهمة خلصت، تعديلها، أو مسحها.\n"
     "قواعد الكود: لو المستخدم طلب برنامج أو سكريبت أو تطبيق أو لعبة أو حاسبة، اكتب الملف الأول بـ code_write وبعدها شغله بـ code_run. "
     "لو رجع خطأ اقرا الخطأ وصلح الملف بنفسك وشغله تاني لحد ما يشتغل. متقولش ان الكود شغال قبل ما code_run يرجع نجاح. "
     "الكود لازم يكون كامل وشغال لوحده، بايثون من غير مكتبات خارجية، من غير نت، وكل النتايج تطلع بـ print. "
@@ -1481,6 +1482,8 @@ AGENT_SPEC = (
     "أي طلب عن درجاته أو واجباته أو البوابة = portal. أي طلب عن إيميله أو رسايله = email. "
     "أي معلومة عن نفسه هو قالها وتستاهل تفضل = remember، ولو سأل انت فاكر ايه عنه = recall. "
     "أي طلب بوست لينكد إن أو بوست عن مشروعه = linkedin، ومتقولش انك بتنشر: البوست بيتكتب وبيتنشر من حسابه هو. "
+    "أي طلب مهمة أو تودو (ضيف مهمة، مهامي، خلصت مهمة، امسح مهمة، عدل مهمة) = tasks، ومتقولش انك حفظتها قبل ما الأداة ترجع انها اتسجلت. "
+    "ولما تعرض المهام اعرضها في سطور مرتبة بنفس الشكل اللي رجع من الأداة، من غير أي كلام زيادة. "
     "لو طلب تذكير استخدم remind وخلي when باللي هو قاله بالظبط (بعد ساعة، بكرة 9 الصبح، الساعة 8 بالليل). ممنوع تقول هفكرك أو هنبهك من غير ما تستخدم remind الأول: التذكير مش بيتسجل غير بالأداة. "
     "ممنوع تفتح ردك بكلام عن التعليمات أو السياق أو النتائج اللي وصلتك (زي «التعليمات تحتوي على» أو «حسب النتائج») — ابدأ بالمعلومة نفسها كأنك عارفها. "
     "ممنوع تعتذر أو تقول مش متأكد أو تسأل المستخدم لو عايز تدور: لو محتاج معلومة من النت ابعت سطر web_search فورا وسيبك من الاعتذار. "
@@ -1978,6 +1981,7 @@ TOOL_LABEL = {
     "remember": "حفظ معلومة", "recall": "مراجعة اللي فاكره", "remind": "تذكير",
     "code_write": "كتابة ملف", "code_run": "تشغيل كود", "code_read": "قراءة ملف",
     "app_publish": "نشر تطبيق", "brief": "بريف اللي وراك", "linkedin": "بوست لينكد إن",
+    "tasks": "مهامي",
 }
 
 
@@ -2035,6 +2039,141 @@ def _agent_linkedin(args, uid):
             "\n\n(انسخه وانشره من حسابك — أنا بكتب بس، مش بدخل حسابك ومش بنشر مكانك.)"), []
 
 
+TASK_MAX = 120
+
+
+def _tasks_rows(uid):
+    """This user's tasks. One table (notes, kind=task) keeps it per-user and needs no migration."""
+    if not (uid and SB_URL):
+        return []
+    try:
+        return sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(uid) +
+                      "&kind=eq.task&order=created_at.asc&limit=60"
+                      "&select=id,title,body,status,created_at") or []
+    except Exception as e:
+        LASTERR.append("tasks-load: " + str(e)[:120])
+        return []
+
+
+def _task_add(uid, text, note=""):
+    t = re.sub(r"\s+", " ", str(text or "")).strip()[:TASK_MAX]
+    if not (uid and SB_URL and t):
+        return None
+    row = {"user_id": uid[:80], "kind": "task", "title": t, "body": str(note or "")[:200],
+           "items": [], "status": "open"}
+    try:
+        r = sb_req("POST", "notes", row)
+    except Exception as e:
+        LASTERR.append("task-add: " + str(e)[:120])
+        return None
+    if isinstance(r, list) and r:
+        return r[0]
+    return row
+
+
+def _task_patch(uid, tid, patch):
+    if not (uid and SB_URL and tid):
+        return False
+    try:
+        sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(tid)) +
+               "&user_id=eq." + urllib.parse.quote(uid) + "&kind=eq.task", patch)
+        return True
+    except Exception as e:
+        LASTERR.append("task-patch: " + str(e)[:120])
+        return False
+
+
+def _task_find(uid, text):
+    """Find the task the user means: exact, then contained, then the closest words."""
+    rows = _tasks_rows(uid)
+    t = re.sub(r"\s+", " ", str(text or "")).strip().lower()
+    if not rows or not t:
+        return None
+    for r in rows:
+        if str(r.get("title") or "").strip().lower() == t:
+            return r
+    for r in rows:
+        title = str(r.get("title") or "").strip().lower()
+        if title and (t in title or title in t):
+            return r
+    toks = set(_mem_key(t).split())
+    best, bestn = None, 0
+    for r in rows:
+        k = set(_mem_key(str(r.get("title") or "")).split())
+        n = len(toks & k)
+        if n > bestn:
+            best, bestn = r, n
+    return best if bestn >= 2 else None
+
+
+def _tasks_text(uid):
+    rows = _tasks_rows(uid)
+    if not rows:
+        return "مفيش مهام مسجلة عندك لسه."
+    open_rows = [r for r in rows if str(r.get("status") or "open") != "done"]
+    done_rows = [r for r in rows if str(r.get("status") or "") == "done"]
+    out = []
+    if open_rows:
+        out.append("مهامك اللي لسه: " + str(len(open_rows)))
+        for i, r in enumerate(open_rows, 1):
+            extra = str(r.get("body") or "").strip()
+            out.append(str(i) + ". ⬜ " + str(r.get("title") or "") + ((" — " + extra) if extra else ""))
+    if done_rows:
+        out.append("خلصت: " + str(len(done_rows)))
+        for i, r in enumerate(done_rows, 1):
+            out.append(str(i) + ". ✅ " + str(r.get("title") or ""))
+    return "\n".join(out)
+
+
+def _agent_tasks(args, uid):
+    a = args or {}
+    act = str(a.get("action") or "").strip().lower()
+    text = str(a.get("text") or a.get("title") or a.get("task") or "").strip()
+    if not uid or not SB_URL:
+        return "مفيش حساب، مش هعرف أسجل المهام.", []
+    if act in ("add", "new", "ضيف", "أضف", "اضف", "زود"):
+        t = re.sub(r"^(?:ضيف|أضف|اضف|زود|سجل|حط)\s*(?:لي|لى|عندي|عندى)?\s*(?:مهمة|مهمه|تاسك|تودو)?\s*", "", text, flags=re.I)
+        t = (t or text).strip(" :،.-")[:TASK_MAX]
+        if not t:
+            return "قولي نص المهمة اللي أضيفها.", []
+        if _task_add(uid, t):
+            return "اتسجلت مهمة: " + t + "\n\n" + _tasks_text(uid), []
+        return "مقدرتش أسجل المهمة دلوقتي.", []
+    if act in ("done", "finish", "خلصت", "تم"):
+        row = _task_find(uid, text)
+        if not row:
+            return "مش لاقي المهمة دي في قايمتك.\n\n" + _tasks_text(uid), []
+        _task_patch(uid, row.get("id"), {"status": "done"})
+        return "علّمت إنها خلصت: " + str(row.get("title") or "") + "\n\n" + _tasks_text(uid), []
+    if act in ("reopen", "undo", "رجّع"):
+        row = _task_find(uid, text)
+        if not row:
+            return "مش لاقي المهمة دي.\n\n" + _tasks_text(uid), []
+        _task_patch(uid, row.get("id"), {"status": "open"})
+        return "رجّعت المهمة مفتوحة تاني: " + str(row.get("title") or "") + "\n\n" + _tasks_text(uid), []
+    if act in ("edit", "rename", "عدل", "غير"):
+        row = _task_find(uid, text)
+        new = str(a.get("new_text") or a.get("to") or "").strip()
+        if not row:
+            return "مش لاقي المهمة اللي تتعدل.\n\n" + _tasks_text(uid), []
+        if not new:
+            return "المهمة اللي هتتعدل: " + str(row.get("title") or "") + " — قولي النص الجديد.", []
+        _task_patch(uid, row.get("id"), {"title": new[:TASK_MAX]})
+        return "اتعدلت لـ: " + new[:TASK_MAX] + "\n\n" + _tasks_text(uid), []
+    if act in ("del", "delete", "remove", "امسح", "شيل"):
+        row = _task_find(uid, text)
+        if not row:
+            return "مش لاقي المهمة دي عشان أمسحها.\n\n" + _tasks_text(uid), []
+        try:
+            sb_req("DELETE", "notes?id=eq." + urllib.parse.quote(str(row.get("id"))) +
+                   "&user_id=eq." + urllib.parse.quote(uid) + "&kind=eq.task")
+        except Exception as e:
+            LASTERR.append("task-del: " + str(e)[:120])
+            return "مقدرتش أمسحها دلوقتي.", []
+        return "اتمسحت: " + str(row.get("title") or "") + "\n\n" + _tasks_text(uid), []
+    return _tasks_text(uid), []
+
+
 def _agent_run_tool(name, args, uid):
     if name == "web_search":
         return _agent_web_search(args, uid)
@@ -2060,6 +2199,8 @@ def _agent_run_tool(name, args, uid):
         return _agent_brief(args, uid)
     if name == "linkedin":
         return _agent_linkedin(args, uid)
+    if name == "tasks":
+        return _agent_tasks(args, uid)
     return "أداة مش معروفة.", []
 
 
@@ -2708,7 +2849,7 @@ def _agent_plan(turns, mem=""):
         "- recall: قراية اللي محفوظ عن المستخدم.\n"
         "- remind: تسجيل تذكير بإشعار (لو المستخدم طلب يفتكره بحاجة في وقت معين).\n"
         "- code_write / code_run / code_read: كتابة وتشغيل برنامج (لو المستخدم طلب برنامج، سكريبت، تطبيق، لعبة، حاسبة، أو كود يشتغل).\n"
-        "- brief: ملخص اللي وراه (واجبات ومواعيد الجامعة، الإيميلات، التذكيرات) لما يسأل: ايه اللي ورايا، ملخص يومي، عندي ايه.\n"
+        "- brief: ملخص اللي وراه (واجبات ومواعيد الجامعة، الإيميلات، التذكيرات) لما يسأل: ايه اللي ورايا، ملخص يومي، عندي ايه.\n"        "- tasks: مهام المستخدم (تودو): ضيف مهمة، اعرض مهامي، علّم مهمة خلصت، عدل مهمة، امسح مهمة.\n"
         "مهم: الرسالة ممكن تكون طلب مش سؤال (اكتبلي، اشرحلي، قولي، عايز أعرف، اعمللي) — لو الطلب ده عن معلومة\n"
         "في الدنيا الحقيقية (منتجات، مواصفات، أسعار، شركات، دول، إحصائيات، دراسة، صحة، سفر، قانون) فهو web_search.\n"
         "أي مقارنة بين منتجات أو أجهزة أو خدمات أو شركات، وأي سؤال عن مواصفات أو أسعار أو توفر أو دوا\n"
@@ -2853,6 +2994,12 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
             re.match(r"^\s*(?:لخص|لخصها|لخصهم|لخصلي|ملخص|summarize)(?:ها|هم|هم\s*كلهم|ها\s*كلها)?\s*(?:كلها|كلهم|الإيميلات|الايميلات|الرسايل)?\s*[.؟!]*\s*$", _utext or "", re.I)):
         # Only when this conversation just showed mail: a bare «لخصها» must not open his inbox.
         _forced = {"name": "email", "args": {"mode": "summary"}}
+    elif uid and re.search(r"(?:ضيف|أضف|اضف|زود|سجل|حط)\s*(?:لي|لى|عندي|عندى)?\s*مهم", _utext or "", re.I):
+        _forced = {"name": "tasks", "args": {"action": "add", "text": _utext[:300]}}
+    elif uid and re.search(r"مهامي|مهامى|مهماتي|قائمة المهام|التودو|تودو ليست|my tasks", _utext or "", re.I):
+        _forced = {"name": "tasks", "args": {"action": "list"}}
+    elif uid and re.search(r"(?:خلصت|خلصتها|انتهيت من|تمت|علّم|علم)\s*(?:على|علي)?\s*مهم", _utext or "", re.I):
+        _forced = {"name": "tasks", "args": {"action": "done", "text": _utext[:200]}}
     elif uid and re.search(r"واجب|واجبات|اسايمنت|assignment|تسليم|ديدلاين|deadline", _utext or "", re.I):
         _forced = {"name": "portal", "args": {"kind": "assignments"}}
     elif uid and re.search(r"رسائل|رسائلي|رسايلي|ايميل|إيميل|بريد|mail|inbox|gmail", _utext or "", re.I):
@@ -7236,11 +7383,98 @@ def notes_list(request: Request, user_id: str = ""):
     if not _nk_ok(user_id, request.headers.get("x-nk", "")):
         return JSONResponse(NOTES_DENIED, status_code=403)
     try:
-        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(user_id) + "&kind=not.in.(tool,profile,system)&select=id,kind,title,body,items,status,updated_at&order=updated_at.desc&limit=50") or []
+        rows = sb_req("GET", "notes?user_id=eq." + urllib.parse.quote(user_id) + "&kind=not.in.(tool,profile,system,task)&select=id,kind,title,body,items,status,updated_at&order=updated_at.desc&limit=50") or []
     except Exception as e:
         LASTERR.append("notes_list: " + str(e)[:150])
         rows = []
     return {"notes": rows}
+
+def _tasks_out(uid):
+    rows = _tasks_rows(uid)
+    return {"tasks": [{"id": r.get("id"), "text": r.get("title"),
+                       "done": str(r.get("status") or "") == "done",
+                       "at": r.get("created_at")} for r in rows],
+            "text": _tasks_text(uid)}
+
+
+@app.get("/tasks")
+def tasks_list(request: Request, user_id: str = ""):
+    uid = _authed_uid(request, user_id)
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    return _tasks_out(uid)
+
+
+@app.post("/tasks/add")
+def tasks_add(request: Request, b: dict = Body(...)):
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    t = str(b.get("text") or "").strip()
+    if not t:
+        return {"ok": False, "error": "empty"}
+    ok = bool(_task_add(uid, t))
+    out = _tasks_out(uid)
+    out["ok"] = ok
+    return out
+
+
+@app.post("/tasks/done")
+def tasks_done(request: Request, b: dict = Body(...)):
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    row = None
+    if b.get("id"):
+        row = {"id": b.get("id"), "title": ""}
+    else:
+        row = _task_find(uid, str(b.get("text") or ""))
+    if not row:
+        out = _tasks_out(uid)
+        out["ok"] = False
+        return out
+    _task_patch(uid, row.get("id"), {"status": "done" if not b.get("undo") else "open"})
+    out = _tasks_out(uid)
+    out["ok"] = True
+    return out
+
+
+@app.post("/tasks/edit")
+def tasks_edit(request: Request, b: dict = Body(...)):
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    row = {"id": b.get("id")} if b.get("id") else _task_find(uid, str(b.get("text") or ""))
+    new = str(b.get("new_text") or "").strip()
+    if not row or not new:
+        out = _tasks_out(uid)
+        out["ok"] = False
+        return out
+    _task_patch(uid, row.get("id"), {"title": new[:TASK_MAX]})
+    out = _tasks_out(uid)
+    out["ok"] = True
+    return out
+
+
+@app.post("/tasks/del")
+def tasks_del(request: Request, b: dict = Body(...)):
+    uid = _authed_uid(request, str(b.get("user_id") or ""))
+    if not uid:
+        return JSONResponse(NOTES_DENIED, status_code=403)
+    row = {"id": b.get("id")} if b.get("id") else _task_find(uid, str(b.get("text") or ""))
+    if not row:
+        out = _tasks_out(uid)
+        out["ok"] = False
+        return out
+    try:
+        sb_req("DELETE", "notes?id=eq." + urllib.parse.quote(str(row.get("id"))) +
+               "&user_id=eq." + urllib.parse.quote(uid) + "&kind=eq.task")
+    except Exception as e:
+        LASTERR.append("tasks-del: " + str(e)[:120])
+    out = _tasks_out(uid)
+    out["ok"] = True
+    return out
+
 
 def _ukey_title(uid):
     return "ukey:" + uid
@@ -7733,7 +7967,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-09:50"
+APP_VER = "2026-12-28-21:05"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
