@@ -2599,7 +2599,10 @@ def _app_build(text, uid):
               "المطلوب تطبيق حقيقي مش شكل: المستخدم يقدر يضيف عنصر ويعدله ويمسحه ويشوف قايمة محدثة، وفيه حالة فاضية واضحة، "
               "وتحقق بسيط من المدخلات، ورسالة تأكيد بعد كل حفظ. "
               "الحفظ بيتم بالكلاينت اللي اتحقن في الصفحة: await HH.set(\"items\", list) للكتابة، و const list = await HH.get(\"items\", []) للقراءة، "
-              "و await HH.del(\"items\") للمسح. استخدمه عشان البيانات تفضل بعد الريفريش وتشتغل من أي جهاز، واعمل fallback على localStorage لو HH مش موجود. "
+              "و await HH.del(\"items\") للمسح. استخدمه عشان البيانات تفضل بعد الريفريش وتشتغل من أي جهاز. "
+              "شرط أساسي: عند تحميل الصفحة لازم تقرا البيانات وترسمها، بالشكل ده بالظبط في آخر السكربت: "
+              "(async function(){const list = await HH.get(\"items\", []); render(list);})(); "
+              "وقبل أي تعديل قاري القايمة من HH.get وبعدها احفظها بـ HH.set، وارسم من نفس الدالة في كل مرة. "
               "ممنوع أي مكتبة خارجية أو أي طلب نت غير HH. "
               "قاعدة اتجاه صارمة: أي تطبيق محتواه أرقام أو لوحة مفاتيح (كيباد) أو جدول أو كود أو رسم بياني أو داشبورد، اعمله direction:ltr، "
               "والأرقام والأزرار من الشمال لليمين (7 8 9 أول صف من الشمال، وعمود العمليات على اليمين)، والنصوص العربي بس هي اللي direction:rtl. "
@@ -7695,10 +7698,14 @@ def _app_inject_data(html, slug, tok):
     js = ("<script>(function(){var S=" + json.dumps(slug) + ",T=" + json.dumps(tok) + ","
           "B=location.origin+\"/a/\"+S+\"/data\";"
           "window.HH={"
-          "get:function(k,d){return fetch(B+\"?key=\"+encodeURIComponent(k)+\"&t=\"+encodeURIComponent(T),{cache:\"no-store\"})"
-          ".then(function(r){return r.json()}).then(function(j){return (j&&j.value!==undefined&&j.value!==null)?j.value:d})"
-          ".catch(function(){return d})},"
-          "set:function(k,v){return fetch(B,{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},"
+          "get:function(k,d){var ls=null;try{ls=JSON.parse(localStorage.getItem(\"hh:\"+k))}catch(e){}"
+          "return fetch(B+\"?key=\"+encodeURIComponent(k)+\"&t=\"+encodeURIComponent(T),{cache:\"no-store\"})"
+          ".then(function(r){return r.json()}).then(function(j){var v=(j&&j.value!==undefined&&j.value!==null)?j.value:ls;"
+          "try{localStorage.setItem(\"hh:\"+k,JSON.stringify(v))}catch(e){}return (v===undefined||v===null)?d:v})"
+          ".catch(function(){return (ls===undefined||ls===null)?d:ls})},"
+          "getSync:function(k,d){try{var v=JSON.parse(localStorage.getItem(\"hh:\"+k));return (v===undefined||v===null)?d:v}catch(e){return d}},"
+          "set:function(k,v){try{localStorage.setItem(\"hh:\"+k,JSON.stringify(v))}catch(e){}"
+          "return fetch(B,{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},"
           "body:JSON.stringify({key:k,value:v,token:T})}).then(function(r){return r.ok}).catch(function(){return false})},"
           "del:function(k){return fetch(B+\"?key=\"+encodeURIComponent(k)+\"&t=\"+encodeURIComponent(T),{method:\"DELETE\"})"
           ".then(function(r){return r.ok}).catch(function(){return false})},"
@@ -8102,7 +8109,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-21:20"
+APP_VER = "2026-12-28-21:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
