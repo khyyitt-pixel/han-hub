@@ -3623,7 +3623,11 @@ def _profile_block(uid):
 
 
 def _profile_update(uid, user_text, reply):
-    """Refresh the profile from one exchange. Only changed keys move; the rest stays as it was."""
+    """Refresh the profile from one exchange.
+
+    Measured fields (how long he writes, how fast he comes back, what trips him up) are computed here,
+    the softer ones come from one small model call. Everything is saved once, at the end, so two updates
+    that overlap cannot wipe each other."""
     try:
         u = re.sub(r"\s+", " ", str(user_text or "")).strip()
         if not (uid and SB_URL and len(u) >= 8):
@@ -3631,84 +3635,87 @@ def _profile_update(uid, user_text, reply):
         if not _learn_state(uid).get("learning"):
             return
         old = _profile_get(uid)
-        # measured, not guessed: how long his own messages are tells us the reply length he expects
+        changed = 0
+
+        # 1) measured: how long his own messages are, and how he writes
         try:
             rows = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) +
-                          "&role=eq.user&order=ts.desc&limit=12&select=txt") or []
+                          "&role=eq.user&order=id.desc&limit=12&select=txt") or []
             lens = [len(str(r.get("txt") or "")) for r in rows if str(r.get("txt") or "").strip()]
             if lens:
                 avg = sum(lens) / float(len(lens))
                 want = ("قصير جدًا" if avg < 25 else "قصير" if avg < 60 else "متوسط" if avg < 150 else "مفصّل")
                 if old.get("reply_len") != want:
                     old["reply_len"] = want
+                    changed += 1
                 if not old.get("style"):
                     old["style"] = "بيكتب باختصار وبسرعة" if avg < 40 else "بيكتب بتفصيل"
-                _profile_save(uid, old)
-            # does he answer fast and keep going, or does he drift away? measured from the timestamps
-            seq = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) +
-                         "&order=id.desc&limit=14&select=role,ts") or []
-            seq = list(reversed(seq))
-            gaps, pairs = [], 0
-            for i in range(1, len(seq)):
-                if str(seq[i].get("role") or "") == "user" and str(seq[i - 1].get("role") or "") == "model":
-                    try:
-                        gaps.append(abs(int(seq[i].get("ts") or 0) - int(seq[i - 1].get("ts") or 0)))
-                        pairs += 1
-                    except Exception:
-                        pass
-            # what trips him up: how often he says he did not get it, or that the answer was off
-            try:
-                rows3 = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) +
-                               "&role=eq.user&order=id.desc&limit=30&select=txt") or []
-                stuck = sum(1 for r in rows3 if re.search(r"مش فاهم|مش فاهمة|مش فهماك|مش قصدي|مش كده|غلط|مش صح|مش دقيق|وضح أكتر",
-                                                          str(r.get("txt") or "")))
-                if stuck >= 2:
-                    note2 = "بيقول كتير إنه مش فاهم أو إن الرد مش دقيق — محتاج شرح أبسط ومثال"
-                    if old.get("mistakes") != note2:
-                        old["mistakes"] = note2
-                        _profile_save(uid, old)
-            except Exception as e:
-                LASTERR.append("profile-stuck: " + str(e)[:120])
-            if pairs >= 2:
-                gaps.sort()
-                med = gaps[len(gaps) // 2]
-                fast = med <= 120
-                note = ("بيرد بسرعة وبيتابع على طول" if fast else "بياخد وقت قبل ما يرد تاني")
-                if old.get("likes") != note:
-                    old["likes"] = note
-                    _profile_save(uid, old)
+                    changed += 1
         except Exception as e:
             LASTERR.append("profile-measure: " + str(e)[:120])
+
+        # 2) measured: does he come back fast, or drift away
+        try:
+            seq = list(reversed(sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) +
+                                       "&order=id.desc&limit=14&select=role,ts") or []))
+            gaps = []
+            for k in range(1, len(seq)):
+                if str(seq[k].get("role") or "") == "user" and str(seq[k - 1].get("role") or "") == "model":
+                    try:
+                        gaps.append(abs(int(seq[k].get("ts") or 0) - int(seq[k - 1].get("ts") or 0)))
+                    except Exception:
+                        pass
+            if len(gaps) >= 2:
+                gaps.sort()
+                note = ("بيرد بسرعة وبيتابع على طول" if gaps[len(gaps) // 2] <= 120 else "بياخد وقت قبل ما يرد تاني")
+                if old.get("likes") != note:
+                    old["likes"] = note
+                    changed += 1
+        except Exception as e:
+            LASTERR.append("profile-speed: " + str(e)[:120])
+
+        # 3) measured: what trips him up
+        try:
+            rows3 = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) +
+                           "&role=eq.user&order=id.desc&limit=30&select=txt") or []
+            stuck = sum(1 for r in rows3 if re.search(r"مش فاهم|مش فاهمة|مش فهماك|مش قصدي|مش كده|غلط|مش صح|مش دقيق|وضح أكتر",
+                                                      str(r.get("txt") or "")))
+            if stuck >= 2:
+                note2 = "بيقول كتير إنه مش فاهم أو إن الرد مش دقيق — محتاج شرح أبسط ومثال"
+                if old.get("mistakes") != note2:
+                    old["mistakes"] = note2
+                    changed += 1
+        except Exception as e:
+            LASTERR.append("profile-stuck: " + str(e)[:120])
+
+        # 4) softer fields from one small model call
         cur = json.dumps({k: old.get(k, "") for k in PROFILE_KEYS}, ensure_ascii=False)
         prompt = ("ده بروفايل تفكير مستخدم اتعلّم من كلامه قبل كده:\n" + cur + "\n\n"
                   "وآخر رسالة قالها: «" + u[:400] + "»\n"
                   "حدّث البروفايل لو الرسالة دي بتضيف حاجة واضحة. القواعد: "
                   "dialect = لهجته (مصري عامي / فصحى / خليجي...) ووصف أسلوب كتابته بجملة قصيرة، "
-                  "reply_len = الرد اللي يناسبه (قصير جدًا / متوسط / مفصّل)، "
                   "level = مستواه في الموضوع (مبتدئ / متوسط / فاهم)، "
                   "qtypes = نوع أسئلته، topics = المواضيع اللي بيرجع لها، "
-                  "likes = اللي بيرد عليه بسرعة، dislikes = اللي بيزهق منه، mistakes = أخطاء متكررة عنده. "
+                  "dislikes = اللي بيزهق منه. "
                   "لو حاجة اتغيرت بشكل واضح، اكتب الجديدة بدل القديمة. اللي مش اتأكدت منه سيب زي ما هو. "
                   "ارجع JSON بس بالمفاتيح اللي اتغيرت، من غير أي كلام. مثال: {\"dialect\":\"مصري عامي، بيكتب قصير\"}")
         out = _agent_llm(prompt, max_tokens=320) or ""
         m = re.search(r"\{.*\}", out, re.S)
-        if not m:
-            return
-        try:
-            delta = json.loads(m.group(0))
-        except Exception:
-            return
-        if not isinstance(delta, dict):
-            return
-        changed = 0
-        for k in PROFILE_KEYS:
-            v = delta.get(k)
-            if isinstance(v, list):
-                v = "، ".join(str(x) for x in v[:6])
-            v = str(v or "").strip()[:200]
-            if v and v != old.get(k):
-                old[k] = v
-                changed += 1
+        if m:
+            try:
+                delta = json.loads(m.group(0))
+            except Exception:
+                delta = None
+            if isinstance(delta, dict):
+                for k in PROFILE_KEYS:
+                    v = delta.get(k)
+                    if isinstance(v, list):
+                        v = "، ".join(str(x) for x in v[:6])
+                    v = str(v or "").strip()[:200]
+                    if v and v != old.get(k):
+                        old[k] = v
+                        changed += 1
+
         if changed:
             _profile_save(uid, old)
             LASTERR.append("profile-updated: " + str(changed) + " key(s)")
@@ -8469,7 +8476,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-29-09:45"
+APP_VER = "2026-12-29-10:00"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
