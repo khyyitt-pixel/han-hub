@@ -3656,6 +3656,19 @@ def _profile_update(uid, user_text, reply):
                         pairs += 1
                     except Exception:
                         pass
+            # what trips him up: how often he says he did not get it, or that the answer was off
+            try:
+                rows3 = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) +
+                               "&role=eq.user&order=id.desc&limit=30&select=txt") or []
+                stuck = sum(1 for r in rows3 if re.search(r"مش فاهم|مش فاهمة|مش فهماك|مش قصدي|مش كده|غلط|مش صح|مش دقيق|وضح أكتر",
+                                                          str(r.get("txt") or "")))
+                if stuck >= 2:
+                    note2 = "بيقول كتير إنه مش فاهم أو إن الرد مش دقيق — محتاج شرح أبسط ومثال"
+                    if old.get("mistakes") != note2:
+                        old["mistakes"] = note2
+                        _profile_save(uid, old)
+            except Exception as e:
+                LASTERR.append("profile-stuck: " + str(e)[:120])
             if pairs >= 2:
                 gaps.sort()
                 med = gaps[len(gaps) // 2]
@@ -8456,7 +8469,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-29-09:30"
+APP_VER = "2026-12-29-09:45"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
