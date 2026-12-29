@@ -3544,9 +3544,14 @@ def _profile_get(uid):
         return empty
     try:
         rows = sb_req("GET", "notes?user_id=eq.public&title=eq." + urllib.parse.quote(_profile_key(uid)) +
-                      "&select=id,body&limit=1") or []
+                      "&select=id,body&order=id.desc&limit=8") or []
         if not rows:
             return empty
+        for _extra in rows[1:]:
+            try:
+                sb_req("DELETE", "notes?id=eq." + urllib.parse.quote(str(_extra.get("id"))) + "&user_id=eq.public")
+            except Exception:
+                pass
         try:
             got = json.loads(rows[0].get("body") or "{}")
         except Exception:
@@ -3573,8 +3578,13 @@ def _profile_save(uid, prof):
         if prof.get("_id"):
             sb_req("PATCH", "notes?id=eq." + urllib.parse.quote(str(prof["_id"])) + "&user_id=eq.public", {"body": body})
         else:
-            sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": _profile_key(uid),
-                                     "body": body, "items": [], "status": None})
+            made = sb_req("POST", "notes", {"user_id": "public", "kind": "note", "title": _profile_key(uid),
+                                            "body": body, "items": [], "status": None})
+            try:
+                if isinstance(made, list) and made and isinstance(made[0], dict):
+                    prof["_id"] = made[0].get("id")
+            except Exception:
+                pass
         return True
     except Exception as e:
         LASTERR.append("profile-save: " + str(e)[:120])
@@ -3634,6 +3644,26 @@ def _profile_update(uid, user_text, reply):
                 if not old.get("style"):
                     old["style"] = "بيكتب باختصار وبسرعة" if avg < 40 else "بيكتب بتفصيل"
                 _profile_save(uid, old)
+            # does he answer fast and keep going, or does he drift away? measured from the timestamps
+            seq = sb_req("GET", "messages?user_id=eq." + urllib.parse.quote(uid) +
+                         "&order=id.desc&limit=14&select=role,ts") or []
+            seq = list(reversed(seq))
+            gaps, pairs = [], 0
+            for i in range(1, len(seq)):
+                if str(seq[i].get("role") or "") == "user" and str(seq[i - 1].get("role") or "") == "model":
+                    try:
+                        gaps.append(abs(int(seq[i].get("ts") or 0) - int(seq[i - 1].get("ts") or 0)))
+                        pairs += 1
+                    except Exception:
+                        pass
+            if pairs >= 2:
+                gaps.sort()
+                med = gaps[len(gaps) // 2]
+                fast = med <= 120
+                note = ("بيرد بسرعة وبيتابع على طول" if fast else "بياخد وقت قبل ما يرد تاني")
+                if old.get("likes") != note:
+                    old["likes"] = note
+                    _profile_save(uid, old)
         except Exception as e:
             LASTERR.append("profile-measure: " + str(e)[:120])
         cur = json.dumps({k: old.get(k, "") for k in PROFILE_KEYS}, ensure_ascii=False)
@@ -8426,7 +8456,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-28-23:20"
+APP_VER = "2026-12-29-09:30"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
