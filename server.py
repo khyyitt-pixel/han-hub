@@ -2976,6 +2976,9 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
         _tool_log(uid, name, args, res, (time.time() - _t0) * 1000, _tok_ok)
         if name == "email":
             _allow["tools"] = MAIL_PATH_TOOLS
+        if name == "tasks" and res:
+            # the tool already writes the answer in his language: answer with it now, no extra model round trip
+            _hard["msg"] = str(res).strip()
         if name in ("email", "portal") and str(res or "").startswith(("المستخدم مش رابط إيميله", "مفيش حساب مستخدم")):
             # Never let a model improvise over "not connected": say it plainly, once.
             _hard["msg"] = str(res or "").strip()
@@ -8476,7 +8479,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-29-10:00"
+APP_VER = "2026-12-30-09:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
