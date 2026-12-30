@@ -1502,6 +1502,7 @@ AGENT_GATE_RX = re.compile(
     r"ايميل|إيميل|ايميلات|إيميلات|ايميلاتي|إيميلاتي|ايميلي|إيميلي|بريد|رسايل|رسائل|رسائلي|mail|inbox|gmail|فكرني|افتكر|إفتكر|متنساش|احفظ|احفظلي|سجل|"
     r"search|look\s*up|latest|news|price|weather|forecast|find\s+me|google|"
     r"ورايا|وراي|اللي ورايا|عندي ايه|عندى ايه|ملخص يومي|ملخص اليوم|deadline|due\b|مستحق|امتحانات|امتحان|"
+    r"مهمة|مهمه|مهام|تودو|تاسك|todo|task|"
     r"لخص|لخصها|لخصهم|لخصلي|ملخصها|ملخصهم|summarize|لينكد|linkedin|بوست|post\b",
     re.I,
 )
@@ -8479,7 +8480,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-30-09:35"
+APP_VER = "2026-12-30-09:45"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
