@@ -3028,6 +3028,10 @@ def agent_stream(turns, voice=False, extra="", mem="", atts=None, uid="", srcs=N
     else:
         _plan = _PLAN_CTX.get()
         _PLAN_CTX.set(None)
+        if not _plan and _search_wanted(_utext):
+            # a search-shaped question needs no planner round trip: go straight to the search
+            _plan = {"name": "web_search", "args": {"query": _utext[:200]}}
+            LASTERR.append("agent-plan-direct-search")
         if not _plan:
             _plan = _agent_plan(turns, mem)
     if (not _plan) and _search_wanted(_utext):
@@ -8480,7 +8484,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2026-12-30-09:45"
+APP_VER = "2027-01-01-09:35"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
