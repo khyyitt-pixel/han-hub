@@ -190,7 +190,7 @@ def http_get(url, n=400000, t=7):
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=t) as r:
         return r.geturl(), r.read(n).decode("utf-8", "ignore")
-BOT_UA = {"User-Agent": "HanHubBot/1.0 (https://han-hub-omega.vercel.app; khyyitt@gmail.com) python-urllib", "Accept-Language": "ar,en;q=0.8"}
+BOT_UA = {"User-Agent": "HanHubBot/1.0 (+https://han-hub-omega.vercel.app)", "Accept-Language": "ar,en;q=0.8"}
 def bot_get(url, n=400000, t=8):
     req = urllib.request.Request(url, headers=BOT_UA)
     with urllib.request.urlopen(req, timeout=t) as r:
@@ -4099,7 +4099,7 @@ def send_push(sub, title, body, url="/"):
     try:
         from pywebpush import webpush
         webpush(subscription_info=sub, data=json.dumps({"title": title, "body": body, "url": url}),
-                vapid_private_key=VAPID_PRIV, vapid_claims={"sub": "mailto:khyyitt@gmail.com"}, timeout=8)
+                vapid_private_key=VAPID_PRIV, vapid_claims={"sub": "https://han-hub-omega.vercel.app"}, timeout=8)
         return True
     except Exception as e:
         LASTERR.append("push: " + str(e)[:150])
@@ -8484,7 +8484,7 @@ self.addEventListener('push',e=>{let d={title:'HanHub',body:'رديت على ر�
 self.addEventListener('sync',e=>{if(e.tag==='outbox')e.waitUntil(clients.matchAll().then(cs=>cs.forEach(c=>c.postMessage({type:'flush'}))))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow((e.notification.data&&e.notification.data.url)||'/'))});"""
 
-APP_VER = "2027-01-01-09:35"
+APP_VER = "2027-01-02-09:20"
 
 MOODLE_BASE_DEFAULT = os.environ.get("MOODLE_BASE", "").rstrip("/")
 MOODLE_CONNECT_OPEN = os.environ.get("MOODLE_CONNECT_OPEN", "").lower() in ("1", "true", "yes")
